@@ -1302,3 +1302,8 @@ held down no longer presses a button that gets the focus in the meantime. See xr
 
 Keys that a person typed for a field, and that come after the app has removed it, no longer go to the next control. A sheet shows
 the text with them, as it does for a label. Dictated text that the app had not heard is kept in the same way.
+
+`Ui.window` takes a `backdrop`: any element behind the title bar, the toolbar, the page and the status bar
+(xref:../windows.adoc#animated-background[An animated background]). `pacing: Ambient` draws a decorative surface at up to 30 frames a second, and
+keeps it still with Reduce Motion and in Low Power Mode. Shaders take `colors`, which follow light and dark. `Ui.overlay`
+takes `sized_by: Foreground`, and `Charts.view` a `text_color`. Stopwatch has slow folds of light behind its window.

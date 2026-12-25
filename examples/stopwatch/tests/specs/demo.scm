@@ -2,6 +2,8 @@
 (demo "stopwatch and timer"
   (setup (live-effects time))
   (steps
+    (renderer metal)
+    (frame-clock display)
     (wait 600)
     (click (button "Start"))
     (wait 1100)

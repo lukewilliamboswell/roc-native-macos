@@ -9,11 +9,12 @@
     (advance-time 1250)
     (tick-interval 47)
     (expect-text (status-item "Stopwatch") "0:01")
-    ; The clock goes on, and its text for the menu bar stays the same.
+    ; The clock goes on, and its text for the menu bar stays the same. Only the
+    ; backdrop hears of it.
     (advance-time 100)
     (mark-metrics)
     (tick-interval 47)
-    (expect-metric-delta patches_emitted 0)
+    (expect-metric-delta patches_emitted 1)
     (menu-button (status-item "Stopwatch") "Lap")
     (menu-button (status-item "Stopwatch") "Stop")
     (expect-interval 47 0)

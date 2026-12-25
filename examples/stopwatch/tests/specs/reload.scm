@@ -16,7 +16,7 @@
     (expect-text (segmented) "Stopwatch")
     (expect-visible (text "0:00.00"))
     (expect-absent (text "Lap 1"))
-    (expect-dump (window :width 470 :height 351 :title "stopwatch"
+    (expect-dump (window :width 470 :height 330 :title-bar transparent :title "stopwatch"
                    (vstack :views 1
                      (vstack :views 2
                        (vstack :views 2
@@ -25,21 +25,23 @@
                            (segmented :items ("Stopwatch" "Timer") :selected "Stopwatch")
                            (spacer))
                          (vstack :views 5
-                           (box
-                             (text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm"))
+                           (text "0:00.00" :color adaptive:121733:f4f6ff :font-size 64 :font "IBMPlexMono-Medm")
                            (hstack :views 3
                              (button "Reset")
                              (button "Lap" :enabled #f)
                              (button "Start"))
                            (hstack :views 3
-                             (text "Laps" :text-style headline)
+                             (text "Laps" :color adaptive:121733:f4f6ff :text-style headline)
                              (spacer)
-                             (text "" :color secondary-label :text-style caption1))
-                           (box :border line:1:separator
+                             (text "" :color adaptive:363e62:bcc6e6 :text-style caption1))
+                           (overlay :vertical fill
+                             (box :fill adaptive:ffffff:05081a :opacity 0.5)
                              (vstack :views 1
-                               (text "Press Lap while the watch runs." :color secondary-label)))
+                               (text "Press Lap while the watch runs." :color adaptive:363e62:bcc6e6)))
                            (shortcut)))
                        (vstack :views 0)))
+                   (backdrop
+                     (surface "" :width 470 :height 358 :pacing ambient :ticking #t :shader fallback))
                    (status-item "Stopwatch" :icon "symbol:stopwatch" :items ("Start" "Lap" "Reset" "Show Stopwatch" "Quit Stopwatch"))))
     ; Before and after the focused view, the key goes over the new page's one shortcut.
     (press "l" :heard true)

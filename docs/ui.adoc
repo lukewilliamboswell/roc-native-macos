@@ -1319,7 +1319,7 @@ size of the window. It is only there to be seen: it gets no clicks, VoiceOver sk
 controls in it. The page stays below the title bar, and the title bar and toolbar show the backdrop without a line under them. The `background` of the
 appearance is behind it, and shows where the backdrop lets it through. Sheets and popovers have their own background, and a sheet still takes the
 `Solid` colour of its window. In a window with <<window-panes,panes>> the backdrop is behind the content, and the sidebar and
-the inspector keep theirs.
+the inspector keep theirs. See xref:windows.adoc#animated-background[An animated background].
 
 [#announcements]
 === Announcements

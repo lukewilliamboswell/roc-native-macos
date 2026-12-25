@@ -106,6 +106,41 @@ A `background: Solid(color)` is behind the title and toolbar with every `title_b
 The xref:ui.adoc#window-appearance[window appearance reference] lists
 the available materials.
 
+[specs="examples/stopwatch/tests/specs/backdrop.scm"]
+[#animated-background]
+== An animated background
+
+Stopwatch has folds of coloured light behind its whole window. They drift slowly, and flow while a clock runs.
+
+. Draw them with a shader on a `Ui.surface`. Give it `pacing: Ambient`, so that it stands still with Reduce Motion and in Low Power Mode.
+. Pass the surface to `Ui.window` as its `backdrop`:
++
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=hide-window]
+----
++
+[source,roc]
+----
+include::../examples/stopwatch/src/Backdrop.roc[tag=backdrop]
+----
+. Pass the colours in `colors`, as `Adaptive` pairs for light and dark, and only mix them in the shader:
++
+[source,roc]
+----
+include::../examples/stopwatch/src/Backdrop.roc[tag=folds]
+----
+. Keep the text readable. A mixture is never lighter or darker than all of its colours. Check each text against each colour in an `expect`, as
+Stopwatch does with a contrast of 4.5:1, and it holds at every moment. The system's `SecondaryLabel` is made for the
+system's backgrounds, so give quiet text a colour of its own, and a chart a `text_color`.
+. Set `background` to one of the colours. The surface shows it until the shader is compiled, and on a Mac without a GPU.
+
+A number that only grows, like the running time here, makes the motion faster or slower without a jump. Every pixel runs the shader once a
+frame, so the cost grows with the size of the window, the frame rate and the steps of the shader. The surface draws nothing while its window is hidden, covered or in
+the Dock. It goes on while another app is in front.
+
+For a picture behind one part of the page, such as a title, put the surface behind the text with `Ui.overlay` and `sized_by: Foreground`.
+
 [specs="examples/media-player/tests/specs/full-screen.scm"]
 [#full-screen-layout]
 == Change the layout in full screen

@@ -1,0 +1,32 @@
+; The folds behind the window drift, flow while the watch runs, and stand still with
+; Reduce Motion. The window and what a person can reach stay the same.
+(test "backdrop"
+  (setup (initial-time 1700000000000))
+  (steps
+    (require-metal)
+    (renderer metal)
+    (frame 100)
+    (expect-surfaces :shown 1 :ticking 1)
+    (expect-probe (surface "") 60 60 :r 86 :g 85 :b 100 :a 100)
+    (frame 4000)
+    (expect-probe (surface "") 60 60 :r 83 :g 85 :b 100 :a 100)
+    (screenshot "stopped")
+    (click (button "Start"))
+    (advance-time 0)
+    (advance-time 6000)
+    (tick-interval 47)
+    (frame 16)
+    (expect-probe (surface "") 60 60 :r 82 :g 88 :b 100 :a 100)
+    ; A still picture, whatever the clock says.
+    (set-media "(prefers-reduced-motion: reduce)" true)
+    (expect-surfaces :shown 1 :ticking 0)
+    (advance-time 9000)
+    (tick-interval 47)
+    (frame 5000)
+    (expect-probe (surface "") 60 60 :r 82 :g 88 :b 100 :a 100)
+    (window-size 900 600)
+    (screenshot "wide")
+    (set-media "(prefers-reduced-motion: reduce)" false)
+    (expect-surfaces :shown 1 :ticking 1)
+    (close-window)
+    (expect-surfaces :ticking 0)))

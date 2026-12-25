@@ -7,7 +7,8 @@ Space activates the focused button, and Return operates the clock. L records a l
 is in the menu bar too, with a menu of the stopwatch's commands. The app has no
 Dock icon and stays in the menu bar when you close its window. *Show Stopwatch*
 in that menu, or opening the app again, brings the window back. *Quit Stopwatch*
-there ends the app.
+there ends the app. Folds of coloured light drift behind the window and flow while a clock
+runs. They stand still with Reduce Motion and in Low Power Mode.
 
 ![Stopwatch showing three laps as bars and in a list with Fastest and Slowest labels](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png)
 
@@ -28,6 +29,9 @@ explains the stopwatch's item in the menu bar.
 
 [Live in the menu bar without a Dock icon](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#without-a-dock-icon)
 explains how the app goes on without a window.
+
+[An animated background](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#animated-background)
+explains the shader behind the window, its colours and how its text stays readable.
 
 [Use your own font](https://lukewilliamboswell.github.io/roc-native-macos/files.html#use-your-own-font)
 shows how to ship a font like the IBM Plex Mono Medium face used for the

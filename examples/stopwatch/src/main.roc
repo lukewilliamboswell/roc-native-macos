@@ -12,6 +12,7 @@ import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Notifications
 import pf.Ui
+import Backdrop
 
 ## The timer posts a notification when its time is up. The clocks themselves need no grant.
 grants = Grants.use([Grants.notifications])
@@ -69,6 +70,7 @@ store = Engine.store(
 		tab: Engine.cell(initial_tab),
 		laps: Engine.cell([]),
 		timer: Engine.cell(initial_timer),
+		flow: Engine.cell(0),
 		visibility: Engine.cell(Visible),
 		commands: Engine.outbox_cell({}),
 	}.Engine.Cells,
@@ -85,6 +87,7 @@ cells : {
 	tab : Engine.Cell(_, ActiveTab),
 	laps : Engine.Cell(_, List(U64)),
 	timer : Engine.Cell(_, TimerReading),
+	flow : Engine.Cell(_, F64),
 	visibility : Engine.Cell(_, Ui.WindowVisibility),
 	commands : Engine.OutboxCell(_, [Run(Engine.Command), AskToNotify]),
 }
@@ -130,6 +133,7 @@ clocks_window = |page| Ui.window(
 		visibility: cells.visibility.signal(),
 		focus_name: Named("clocks"),
 		close: Handle(Engine.handle(|_| [cells.visibility.set(Hidden)])),
+		backdrop: Backdrop(Backdrop.view(cells.flow.signal())),
 	},
 	page,
 )
@@ -258,11 +262,7 @@ start_or_stop = |running| if (running) "Stop" else "Start"
 clock_font : Ui.TextFont
 clock_font = PackagedFont({ asset: "fonts/IBMPlexMono-Medium.ttf", family: "IBM Plex Mono" })
 
-readout = |value|
-	Ui.box(
-		{ fill: ControlBackground, radius: 16, padding: Axes({ horizontal: 18, vertical: 14 }), width: Fill },
-		Ui.text(value, { size: Fixed(60), font: clock_font, align: Center, width: Fill }),
-	)
+readout = |value| Ui.text(value, { size: Fixed(64), font: clock_font, color: Backdrop.label, align: Center, width: Fill })
 
 # end::clock-font[]
 
@@ -286,27 +286,26 @@ watch_page = || {
 			Ui.hstack(
 				{ align: FirstBaseline },
 				[
-					Ui.text("Laps", { style: Headline }),
+					Ui.text("Laps", { style: Headline, color: Backdrop.label }),
 					Ui.spacer(),
-					Ui.text(laps.map(|held| if (held.is_empty()) "" else "${held.len().to_str()} recorded"), { style: Caption1, color: SecondaryLabel }),
+					Ui.text(laps.map(|held| if (held.is_empty()) "" else "${held.len().to_str()} recorded"), { style: Caption1, color: Backdrop.secondary }),
 				],
 			),
 			Engine.when(laps.map(|times| times.len() > 1), || splits_chart(laps), Ui.empty),
-			Ui.box(
-				{ padding: Axes({ horizontal: 12, vertical: 8 }), border: Line({ color: Separator, width: 1 }) },
+			Backdrop.card(
 				Ui.vstack(
 					{ spacing: 6, align: Fill },
 					[
 						Engine.when(
 							laps.map(List.is_empty),
-							|| Ui.text("Press Lap while the watch runs.", { color: SecondaryLabel }),
+							|| Ui.text("Press Lap while the watch runs.", { color: Backdrop.secondary }),
 							|| Ui.hstack(
 								{},
 								[
-									Ui.text("Lap", { style: Caption1, color: SecondaryLabel, width: Fixed(64) }),
-									Ui.text("Split", { style: Caption1, color: SecondaryLabel }),
+									Ui.text("Lap", { style: Caption1, color: Backdrop.secondary, width: Fixed(64) }),
+									Ui.text("Split", { style: Caption1, color: Backdrop.secondary }),
 									Ui.spacer(),
-									Ui.text("Total", { style: Caption1, color: SecondaryLabel }),
+									Ui.text("Total", { style: Caption1, color: Backdrop.secondary }),
 								],
 							),
 						),
@@ -345,6 +344,7 @@ splits_chart = |laps| Charts.view(
 	{
 		numbers: Written(|seconds| Clock.format((seconds * 1000).round_to_u64_try() ?? 0)),
 		height: Fixed(150),
+		text_color: Backdrop.secondary,
 	},
 )
 
@@ -386,8 +386,8 @@ lap_row = |lap|
 	Ui.hstack(
 		{},
 		[
-			Ui.text(lap.map(|item| "Lap ${item.number.to_str()}"), { color: SecondaryLabel, width: Fixed(64) }),
-			Ui.text(lap.map(|item| Clock.format(item.split_ms)), { font: clock_font }),
+			Ui.text(lap.map(|item| "Lap ${item.number.to_str()}"), { color: Backdrop.secondary, width: Fixed(64) }),
+			Ui.text(lap.map(|item| Clock.format(item.split_ms)), { font: clock_font, color: Backdrop.label }),
 			Ui.text(
 				lap.map(
 					|item| match item.mark {
@@ -396,10 +396,10 @@ lap_row = |lap|
 						Ordinary => ""
 					},
 				),
-				{ style: Caption1, color: SecondaryLabel },
+				{ style: Caption1, color: Backdrop.secondary },
 			),
 			Ui.spacer(),
-			Ui.text(lap.map(|item| Clock.format(item.at_ms)), { font: clock_font, color: SecondaryLabel }),
+			Ui.text(lap.map(|item| Clock.format(item.at_ms)), { font: clock_font, color: Backdrop.secondary }),
 		],
 	)
 
@@ -412,10 +412,13 @@ toggle_watch = |running| [
 
 record_lap = |elapsed| [cells.laps.update(|held| held.append(elapsed))]
 
+## The backdrop flows while a clock runs, and no reset takes it back.
+flow_on = |delta| cells.flow.update(|seconds| seconds + delta.to_f64() / 1000)
+
 watch_tick = |reading, _, result| match result {
 	Ok(at) => match Clock.advance(reading.last, at) {
 		Ignored => []
-		Sampled(delta) => [cells.elapsed.set({ elapsed_ms: reading.elapsed_ms.plus_saturated(delta), last: At(at) })]
+		Sampled(delta) => [cells.elapsed.set({ elapsed_ms: reading.elapsed_ms.plus_saturated(delta), last: At(at) }), flow_on(delta)]
 	}
 	Err(_) => []
 }
@@ -423,7 +426,7 @@ watch_tick = |reading, _, result| match result {
 timer_tick = |reading, _, result| match result {
 	Ok(at) => match Clock.advance(reading.last, at) {
 		Ignored => []
-		Sampled(delta) => [cells.timer.set({ ..reading, last: At(at), clock: reading.clock.tick({ delta_ms: delta }) })]
+		Sampled(delta) => [cells.timer.set({ ..reading, last: At(at), clock: reading.clock.tick({ delta_ms: delta }) }), flow_on(delta)]
 	}
 	Err(_) => []
 }
@@ -475,7 +478,7 @@ timer_page = || {
 					Ui.vstack(
 						{ spacing: 4, align: Fill },
 						[
-							Ui.text("Minutes", { style: Caption1, color: SecondaryLabel }),
+							Ui.text("Minutes", { style: Caption1, color: Backdrop.secondary }),
 							Ui.hstack(
 								{ spacing: 4, width: Fill },
 								[
@@ -505,7 +508,7 @@ timer_page = || {
 					Ui.vstack(
 						{ spacing: 4, align: Fill },
 						[
-							Ui.text("Seconds", { style: Caption1, color: SecondaryLabel }),
+							Ui.text("Seconds", { style: Caption1, color: Backdrop.secondary }),
 							Ui.text_field(
 								duration.map(|draft| draft.seconds),
 								{
