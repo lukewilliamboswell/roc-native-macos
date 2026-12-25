@@ -241,7 +241,7 @@ Tokens := [].{
 					Ui.text(title, theme.type.quiet),
 					Ui.button("Advance", { on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
 					Ui.text_field(now.map(|held| held.name), { label: "${title} name", on_input: sample.set_value(|held, name| { ..held, name }), size, enabled, width: Fixed(130) }),
-					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, enabled }),
+					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, bezel: theme.control.menu, enabled }),
 					Ui.toggle_switch("${title} shared", { checked: now.map(|held| held.is_shared), on_change: sample.set_value(|held, is_shared| { ..held, is_shared }), size, enabled }),
 					Ui.progress_bar(now.map(|held| Determinate({ completed: held.done, total: 10 })), { label: "${title} progress", size, width: FillAtLeast(80) }),
 				])

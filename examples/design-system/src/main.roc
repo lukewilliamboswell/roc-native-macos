@@ -75,7 +75,7 @@ view = || Ui.windows([
 			startup: { size: Size({ width: 1180, height: 760 }) },
 			frame: Remember("gallery"),
 			min_size: Engine.const(Constrained({ width: Points(900), height: Points(600) })),
-			appearance: State.cells.scheme.signal().map(|scheme| Ui.WindowAppearance.{ scheme }),
+			appearance: State.cells.scheme.signal().map2(State.cells.theme.signal(), |scheme, theme| Ui.WindowAppearance.{ scheme, background: Theme.named(theme).window }),
 			status_bar: StatusBar(status_bar()),
 			close: Handle(Engine.handle(|_| [State.cells.leaving.post(App.quit())])),
 		},

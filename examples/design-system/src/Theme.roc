@@ -27,6 +27,9 @@ Theme := {
 		code : Ui.TextProps,
 	},
 
+	## The ground of the window, behind its title bar and status bar too.
+	window : Ui.WindowBackground,
+
 	## The room between groups, between the parts of a group, between the rows of a
 	## form, between rows that are only read, between lines that belong together, and between controls side by side.
 	space : { groups : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32 },
@@ -105,6 +108,7 @@ system = {
 		number: { digits: Monospaced },
 		code: { style: Caption1, design: Monospaced, color: SecondaryLabel },
 	},
+	window: Opaque,
 	space: { groups: 16, parts: 12, rows: 12, details: 8, lines: 6, controls: 12 },
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
@@ -135,6 +139,7 @@ studio = {
 			number: { style: Subheadline, design: Monospaced, color: of(studio_shades.brand) },
 			code: { style: Caption2, design: Monospaced, color: of(studio_shades.secondary) },
 		},
+		window: Solid(of(studio_shades.ground)),
 		space: { groups: 14, parts: 10, rows: 8, details: 6, lines: 5, controls: 8 },
 		group: Panel({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
@@ -150,22 +155,20 @@ Shade : { light : U32, dark : U32 }
 of : Shade -> Ui.Color
 of = |shade| Adaptive(shade)
 
-## The window keeps AppKit’s grey, so the panels are what a person looks at.
-studio_shades : { panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
+## The ground of the window, a panel on it and what stands on the panel are three
+## clear steps: up from near black in a dark window, and a white panel on grey in a light one.
+studio_shades : { ground : Shade, panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
 studio_shades = {
-	panel: { light: 0xFAFAFB, dark: 0x1E1E20 },
-	raised: { light: 0xEDEEF0, dark: 0x2C2C30 },
-	line: { light: 0xD2D3D8, dark: 0x3C3C42 },
+	ground: { light: 0xE6E7EB, dark: 0x17171A },
+	panel: { light: 0xFCFCFD, dark: 0x232327 },
+	raised: { light: 0xEDEEF1, dark: 0x323238 },
+	line: { light: 0xCFD0D6, dark: 0x3F3F47 },
 	label: { light: 0x1C1C1F, dark: 0xEDEDF0 },
 	secondary: { light: 0x55565E, dark: 0xA9A9B2 },
 	brand: { light: 0x00756A, dark: 0x2FD6C3 },
 	bezel: { light: 0x00756A, dark: 0x0A8074 },
 	danger: { light: 0xC4281C, dark: 0xFF7369 },
 }
-
-## AppKit’s grey for the back of a window.
-window : Shade
-window = { light: 0xECECEC, dark: 0x323232 }
 
 ## Whether every text can be read on every ground in light and dark.
 can_read : List(Shade), List(Shade) -> Bool
@@ -174,8 +177,8 @@ can_read = |texts, grounds| texts.all(
 )
 
 expect {
-	{ panel, raised, label, secondary, brand, danger, .. } = studio_shades
-	can_read([label, secondary, brand, danger], [panel, window]) and can_read([label, secondary], [raised])
+	{ ground, panel, raised, label, secondary, brand, danger, .. } = studio_shades
+	can_read([label, secondary, brand, danger], [ground, panel]) and can_read([label, secondary], [raised])
 }
 
 ## AppKit writes a white title on the bezel in both looks, and the bezel stands out from the panel.
