@@ -4079,6 +4079,10 @@
           "evidence": "Objective-C metaclass for AppKit NSTableCellView (https://developer.apple.com/documentation/appkit/nstablecellview; LLVM clang/lib/CodeGen/CGObjCMac.cpp), referenced by FocusListCell in host/elements/Lists.swift. `nm -m` on a linked subclass identifies AppKit."
         },
         {
+          "name": "_OBJC_METACLASS_$_NSTableRowView",
+          "evidence": "Objective-C metaclass for AppKit NSTableRowView (https://developer.apple.com/documentation/appkit/nstablerowview), referenced by its subclass in host/elements/TintedRowView.swift and named by the build's audit of the host archive."
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSTableView",
           "evidence": "Objective-C metaclass for AppKit NSTableView (https://developer.apple.com/documentation/appkit/nstableview), referenced by the ListTable subclass in host/elements/Lists.swift and listed as undefined by nm -u on the compiled Lists.o."
         },
@@ -4847,6 +4851,10 @@
           "evidence": "CGColorSpaceGetModel, whether a picture from a person's file can keep its colour space (https://developer.apple.com/documentation/coregraphics/cgcolorspace/model)"
         },
         {
+          "name": "_CGContextBeginTransparencyLayer",
+          "evidence": "CGContextBeginTransparencyLayer, which Swift calls as CGContext.beginTransparencyLayer(auxiliaryInfo:) (https://developer.apple.com/documentation/coregraphics/cgcontext/begintransparencylayer(auxiliaryinfo:))"
+        },
+        {
           "name": "_CGContextClearRect",
           "evidence": "CGContextClearRect, which Swift calls as CGContext.clear(_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/clear(_:))"
         },
@@ -4857,6 +4865,10 @@
         {
           "name": "_CGContextConcatCTM",
           "evidence": "CGContextConcatCTM, which Swift calls as CGContext.concatenate(_:) (https://developer.apple.com/documentation/coregraphics/cgcontext/concatenate(_:))"
+        },
+        {
+          "name": "_CGContextEndTransparencyLayer",
+          "evidence": "CGContextEndTransparencyLayer, which Swift calls as CGContext.endTransparencyLayer() (https://developer.apple.com/documentation/coregraphics/cgcontext/endtransparencylayer())"
         },
         {
           "name": "_CGContextFillRect",
