@@ -21,6 +21,15 @@ enum TintTests {
                 try check(button.bezelColor == nil && button.contentTintColor == nil, "The tint stayed.")
             }
         },
+        Case("TintTests.aLinkWithoutATintIsBlue") {
+            try withControl("link") { host, node in
+                let link = try require(node.view as? NSButton, "Expected a link.")
+                host.setAttr(node, "tint", "purple")
+                try check(link.contentTintColor == .systemPurple && link.bezelColor == nil, "The link has no tint.")
+                host.setAttr(node, "tint", nil)
+                try check(link.contentTintColor == .linkColor, "The link lost the colour of a link.")
+            }
+        },
         Case("TintTests.aPopUpButtonTintsItsTitleAlone") {
             for kind in ["menu-button", "dropdown"] { try withControl(kind) { host, node in
                 let button = try require(node.view as? NSPopUpButton, "Expected a pop-up button.")

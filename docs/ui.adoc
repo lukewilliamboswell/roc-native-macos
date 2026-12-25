@@ -95,7 +95,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.status_text[`status_text`] | `Signal(ctx, Str), StatusTextProps -> Elem(ctx)` | static text with optional VoiceOver announcements
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.announce[`announce`] | `Signal(ctx, AnnouncementEvent) -> Elem(ctx)` | speaks without taking space or receiving focus
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.button[`button`] | `Signal(ctx, Str), ButtonProps(ctx) -> Elem(ctx)` | `NSButton`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.link[`link`] | `Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)` | borderless `NSButton` in the system link colour
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.link[`link`] | `Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)` | borderless `NSButton` in the system link colour or a xref:#tints[tint]
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.submit_button[`submit_button`] | `Signal(ctx, Str), SubmitProps(ctx) -> Elem(ctx)` | the window's default button; submits its `form`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_field[`text_field`] | `Signal(ctx, Str), TextFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` showing the value
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.caret_field[`caret_field`] | `Signal(ctx, TextState), CaretFieldProps(ctx) -> Elem(ctx)` | editable `NSTextField` whose text and selection the app controls
@@ -445,7 +445,7 @@ the table gives a different default. Sizes are in points.
 | `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Color ?? Label, design : Design ?? Proportional, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, digits : Digits ?? Standard, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, tint : Tint ?? Standard, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
-| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
+| `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | Label placement | `label_placement : LabelPlacement ?? Hidden` on text, caret, secure and search fields, combo boxes, text areas, sliders, steppers, level indicators, switches, colour wells, date and time pickers, dropdowns, segmented controls, radio groups, progress bars and spinners
 | `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, border : FieldBorder ?? Bezel, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
@@ -1103,6 +1103,7 @@ Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
 | `button`, `submit_button`, `file_button` | `NSButton.bezelColor`, and `contentTintColor` with `bezel: Borderless` | The bezel of `Push` and `FlexiblePush`, or the title and symbol of `Borderless`. The other bezels stay as they are
 | `menu_button`, `dropdown` | `contentTintColor` | The title and symbol with `bezel: Borderless`. The other bezels stay as they are
 | `checkbox`, `aggregate_checkbox`, `radio_group` | `NSButton.contentTintColor` | The box or the button while it is on or shows a dash. The title keeps the colour of a title
+| `link` | `contentTintColor` | The title. Without a tint it has the system's link colour, not the accent colour
 | `slider` | `NSSlider.trackFillColor` | The track up to the thumb. A slider with `ticks` has none
 | `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
 | `level_indicator` | `NSLevelIndicator.fillColor` | The bar or the stars. From `warning` and `critical` on, the bar has the system's colours. `Relevancy` stays as it is
@@ -1118,14 +1119,14 @@ stand near each other a tint, or none.
 
 AppKit chooses black or white for the title on a tinted bezel, makes the colour darker or lighter during
 a press and pale while the control is disabled. In a window that is not active, a bezel, a checkbox, a radio button,
-a selected segment and a track are grey, as they are without a tint. A borderless title, and a level, keep their colour there.
+a selected segment and a track are grey, as they are without a tint. A borderless title, a link and a level keep their colour there.
 A title without a bezel has exactly the colour you give, so choose one that can be read
 on the window in light and dark: `Yellow` cannot in a light one.
 
 These controls have no `tint`, because AppKit has no public property for it: switches, steppers, disclosure
 triangles, progress bars and spinners, combo boxes, tokens, text fields, and date and time pickers. Toolbar items have a
 tint only from macOS 26 on. The buttons of an alert keep the look of every alert. A
-link keeps the system's link colour, and a colour well shows the colour that it holds.
+colour well shows the colour that it holds.
 
 [specs="tests/apps/builders/tests/specs/choice-looks.scm"]
 [#neutral-controls]

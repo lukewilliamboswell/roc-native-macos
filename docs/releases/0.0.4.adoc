@@ -1224,8 +1224,8 @@ Control-Command-F does so again. macOS no longer logs a line about `NSEventModif
 
 To-Do has one frame around its tasks, and adding the first one no longer moves the line below them.
 
-Buttons, checkboxes, radio buttons, sliders, segmented controls, tabs and level indicators take a colour of the app's own, as in
-`tint: Tinted(Purple)` (xref:../ui.adoc#tints[Tints]). Without one they keep the user's accent colour.
+Buttons, links, checkboxes, radio buttons, sliders, segmented controls, tabs and level indicators take a colour of the app's own, as in
+`tint: Tinted(Purple)` (xref:../ui.adoc#tints[Tints]). Without one they keep the system's colours.
 
 Breaking: `Design` no longer has `MonospacedDigits`. Write `digits: Monospaced` where an app has `design: MonospacedDigits`. The
 new `digits` goes with any design, also with the new ones, `Rounded` and `Serif`. See xref:../ui.adoc#ui-looks[Looks].

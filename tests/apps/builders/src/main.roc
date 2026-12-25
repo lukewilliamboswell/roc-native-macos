@@ -354,6 +354,7 @@ tints = || {
 							Ui.button(named("delete"), { tint, enabled, role: Destructive, on_press: pressed }),
 							Ui.button(named("plain"), { tint, enabled, bezel: Borderless, icon: Symbol("star.fill"), on_press: pressed }),
 							Ui.menu_button(named("menu"), { tint, enabled, bezel: Borderless, items: [] }),
+							Ui.link(named("link"), { tint, enabled, on_press: pressed }),
 						],
 					),
 					Ui.hstack(

@@ -96,7 +96,7 @@ Buttons := [].{
 				},
 				Ui.button("Help for exporting", { bezel: Help, size: theme.control.size, on_press: sample.update(|held| { ..held, is_help_open: !held.is_help_open }), enabled: Samples.enabled() }),
 			),
-			Ui.link("See the system’s colours", { size: theme.control.size, on_press: Engine.handle(|_| State.show(Tokens)), enabled: Samples.enabled() }),
+			Ui.link("See the system’s colours", { size: theme.control.size, tint: theme.control.tint, on_press: Engine.handle(|_| State.show(Tokens)), enabled: Samples.enabled() }),
 		],
 	)
 }

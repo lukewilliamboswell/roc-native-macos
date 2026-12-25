@@ -1686,18 +1686,20 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_press : HandlerOf(ctx, Engine.Click),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? Auto,
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## A clickable link in the system link colour. VoiceOver reads its
+	## A clickable link in the system link colour, or in its `tint`. VoiceOver reads its
 	## title as a link, and Space activates it when it has keyboard focus.
 	link : Signal(ctx, Str), LinkProps(ctx) -> Elem(ctx)
 	link = |title, props|
 		Engine.element(
 			"ui-link",
 			add_control([Engine.on_click(props.on_press)], props.enabled, props.size)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_frame({ width: props.width, height: Auto, squeeze: props.squeeze })
 				|> add_focus(props.focus_name),
 			[Engine.text_s(title)],

@@ -661,7 +661,7 @@ a colour, `gradient:DIRECTION:COLOUR,COLOUR`, `material:NAME` or `material-behin
 `borderless` bezel sets `isBordered = false`. The `help` bezel moves the
 button’s title to its accessibility label so AppKit draws the question mark.
 
-`tint` (button, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level)::
+`tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level)::
 `standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a
 border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor`;
 `NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button and a dropdown use only
@@ -669,7 +669,7 @@ border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor
 segmented control gets the colour for its window's appearance, again at each change of that,
 because AppKit can draw the light form of a dynamic colour in a dark window. It does the same with the title of a
 checkbox or radio button that has a `contentTintColor`, so that title gets a colour in the same way, again when it is
-enabled or disabled.
+enabled or disabled. A link has `linkColor` for `standard`.
 
 `text` (tooltip)::
 Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.

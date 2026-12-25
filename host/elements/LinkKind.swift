@@ -32,6 +32,10 @@ final class LinkKind: ElementHandler, ElementKind {
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
         guard let button = n.view as? NSButton else { return false }
+        if name == "tint" {
+            button.contentTintColor = Host.tint(value) ?? .linkColor
+            return true
+        }
         return host.applyButton(button, n, name, value)
     }
 
