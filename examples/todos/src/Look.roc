@@ -23,7 +23,7 @@ shades = {
 	ink: { light: 0x1F2650, dark: 0xE6EAF9 },
 	pencil: { light: 0x59627F, dark: 0xA6B0CE },
 	pen: { light: 0x4149C4, dark: 0xA9B1FF },
-	stamp: { light: 0x5A62E0, dark: 0x6F78F0 },
+	stamp: { light: 0x5A62E0, dark: 0x6068E2 },
 	late: { light: 0xB3202C, dark: 0xFF9296 },
 	line: { light: 0xC9D6EF, dark: 0x36405E },
 }
@@ -70,8 +70,8 @@ Look := [].{
 	pen : Ui.Tint
 	pen = Tinted(of(shades.pen))
 
-	## Controls with a surface, and selected rows, have a brighter blue, because AppKit
-	## makes it deeper where white stands on it.
+	## Controls with a surface, and selected rows, have a blue on which white can be read.
+	## With a lighter one macOS would make a selected row darker than the controls.
 	stamp : Ui.Tint
 	stamp = Tinted(of(shades.stamp))
 
@@ -143,6 +143,8 @@ contrast = |one, other| {
 
 ## Whoever changes a colour hears of it here when a text gets too faint to read.
 expect {
-	{ card, ink, pencil, pen, late, .. } = shades
+	{ card, ink, pencil, pen, late, stamp, .. } = shades
+	white = 0xFFFFFF
 	[ink, pencil, pen, late].all(|text| contrast(text.light, card.light) >= 4.5 and contrast(text.dark, card.dark) >= 4.5)
+		and contrast(white, stamp.light) >= 4.5 and contrast(white, stamp.dark) >= 4.5
 }
