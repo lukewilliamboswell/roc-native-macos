@@ -13,7 +13,7 @@
     (expect-dump (window :width 360 :height 452
                    (vstack :views 1
                      (vstack :views 2
-                       (list :rows 3 :with-views 3 :selected 1 :height 190 :visible-from 0 :visible-to 2 :columns (tree height) :headings ("Tree" "Height") :widths (138 90) :grid "solid solid" :min-row-height 40
+                       (list :rows 3 :with-views 3 :selected 1 :height 190 :visible-from 0 :visible-to 2 :columns (tree height) :headings ("Tree" "Height") :widths (138 90) :grid "solid solid" :min-row-height 40 :tint purple
                          (row
                            (text "Item 1")
                            (text "1 m"))
@@ -23,7 +23,7 @@
                          (row
                            (text "Item 3")
                            (text "3 m")))
-                       (outline :rows 3 :with-views 3 :height 190 :visible-from 0 :visible-to 2 :columns (tree height) :headings ("Tree" "Height") :widths (130 90) :grid "dashed none" :min-row-height 40
+                       (outline :rows 3 :with-views 3 :height 190 :visible-from 0 :visible-to 2 :columns (tree height) :headings ("Tree" "Height") :widths (130 90) :grid "dashed none" :min-row-height 40 :tint purple
                          (outline-row :depth 0 :disclosure leaf
                            (text "Oak")
                            (box :fill teal))

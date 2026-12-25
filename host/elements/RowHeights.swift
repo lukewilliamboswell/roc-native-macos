@@ -173,7 +173,7 @@ extension NSScrollView {
         drawsBackground = word != "clear"
     }
 
-    func showBackground(_ word: String?, behind table: NSTableView) {
+    func showBackground(_ word: String?, behind table: any RowTable) {
         paintBackground(word)
         table.backgroundColor = backgroundColor
         joinPane(table, showing: word)
@@ -182,10 +182,18 @@ extension NSScrollView {
     /// The rows of a sidebar lie on the pane itself, without a frame of their own, and
     /// without a surface unless the app gives them one. AppKit knows an automatic
     /// table's style once it is in its window.
-    func joinPane(_ table: NSTableView, showing background: String?) {
-        guard table.effectiveStyle == .sourceList else { return }
+    func joinPane(_ table: any RowTable, showing background: String?) {
+        if table.effectiveStyle == .sourceList, table.rowTint != nil {
+            // AppKit shows the selection of a source list with a material, which takes no
+            // colour. An inset row has the same shape and is drawn.
+            table.isTintedSidebar = true
+            table.style = .inset
+            if !(table is NSOutlineView) { table.noteNumberOfRowsChanged() }
+        }
+        guard table.isSidebar else { return }
         if background == nil {
             drawsBackground = false
+            if table.isTintedSidebar { table.backgroundColor = .clear }
         } else {
             // AppKit takes the surface away when the table gets this style.
             paintBackground(background)
@@ -210,6 +218,10 @@ extension NSScrollView {
 @MainActor
 protocol RowTable: NSTableView {
     var heights: RowHeights { get }
+    /// The colour that the app gave the selected rows.
+    var rowTint: NSColor? { get }
+    /// Whether this would be a source list if its selection had no colour of the app's.
+    var isTintedSidebar: Bool { get set }
     /// What the cells of a row need, or the height of a row without cells.
     func height(ofRow row: Int) -> CGFloat
     /// The cells of a row that can stand for the rows without cells, or nil for a
@@ -220,6 +232,9 @@ protocol RowTable: NSTableView {
 }
 
 extension RowTable {
+    /// Whether the rows lie on the pane itself.
+    var isSidebar: Bool { isTintedSidebar || effectiveStyle == .sourceList }
+
     /// The lines and the least height of the rows, which are as the app declared them.
     func showRows(_ owner: Node, _ name: String) {
         let words = (owner.attrs["grid"] ?? "none none").split(separator: " ", omittingEmptySubsequences: false)

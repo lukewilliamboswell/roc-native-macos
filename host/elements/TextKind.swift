@@ -159,8 +159,28 @@ class Label: NSTextField, LayoutMeasuring {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let cell = cell as? NSTextFieldCell, let text = longText(width: bounds.width) else { return super.draw(dirtyRect) }
-        text.draw(in: bounds, lines: lineLimit, area: dirtyRect, cell: copy(of: cell), view: self)
+        guard let cell = cell as? NSTextFieldCell else { return super.draw(dirtyRect) }
+        let text = longText(width: bounds.width), isMarked = isOnTint(cell)
+        guard text != nil || isMarked else { return super.draw(dirtyRect) }
+        let copy = copy(of: cell)
+        if isMarked { copy.textColor = .alternateSelectedControlTextColor }
+        if let text {
+            text.draw(in: bounds, lines: lineLimit, area: dirtyRect, cell: copy, view: self)
+        } else {
+            copy.draw(withFrame: bounds, in: self)
+        }
+    }
+
+    /// Whether the app chose the colour. AppKit shows its own label colours in white on a
+    /// selection, and leaves another one as it is.
+    var hasOwnColor = false
+
+    /// Whether the text could be lost in the colour that the app gave the selection.
+    private func isOnTint(_ cell: NSTextFieldCell) -> Bool {
+        guard hasOwnColor, cell.backgroundStyle == .emphasized, currentEditor() == nil else { return false }
+        var view = superview
+        while let next = view, !(next is NSTableRowView) { view = next.superview }
+        return view is TintedRowView
     }
 
     /// The size and baselines of one line. They are the same at any length,
@@ -254,6 +274,7 @@ extension Host {
             label.font = Host.textFont(n.attrs)
         case "color":
             label.textColor = Host.color(value ?? "label")
+            (label as? Label)?.hasOwnColor = value.map { !$0.hasSuffix("label") } ?? false
         case "overflow":
             setOverflow(label, value ?? "truncate-tail")
             n.item?.wraps = label.maximumNumberOfLines != 1

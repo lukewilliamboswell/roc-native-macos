@@ -353,9 +353,10 @@ enum WindowPanesTests {
     /// The strip under the title bar and the list are one surface.
     private static func listOfGroupsShowsThePaneBehindIt() throws {
         for (kind, row) in [("ui-list", "ui-row"), ("ui-outline", "ui-outline-row")] {
-            for (style, background, clear) in [("source-list", nil, true), ("automatic", nil, true), ("source-list", "teal", false), ("inset", nil, false)] as [(String, String?, Bool)] {
+            for (style, background, clear) in [("source-list", nil, true), ("automatic", nil, true), ("source-list tinted", nil, true), ("automatic tinted", nil, true), ("source-list", "teal", false), ("inset", nil, false)] as [(String, String?, Bool)] {
                 try withPanes(remember: "groups") { host, owner, _ in
-                    var batch: [UInt8] = [0] + AlertTests.elem(kind, 8, in: 3) + AlertTests.attr("style", style, at: 8)
+                    var batch: [UInt8] = [0] + AlertTests.elem(kind, 8, in: 3) + AlertTests.attr("style", String(style.prefix { $0 != " " }), at: 8)
+                    if style.hasSuffix("tinted") { batch += AlertTests.attr("tint", "purple", at: 8) }
                     batch += AlertTests.attr("width", "fill", at: 8) + AlertTests.attr("height", "fixed:120", at: 8)
                     batch += AlertTests.elem(row, 9, in: 8)
                     if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: 9) + AlertTests.attr("disclosure", "leaf", at: 9) }

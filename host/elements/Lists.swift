@@ -242,6 +242,8 @@ struct ListPlace {
 final class ListTable: NSTableView, RowTable {
     weak var list: ListBox?
     let heights = RowHeights()
+    var isTintedSidebar = false
+    var rowTint: NSColor? { list?.rowViews.tint }
 
     override func layout() { layoutRows { super.layout() } }
 
@@ -412,7 +414,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let self, let host, host.canTurn() else { return false }
         return host.byView[ObjectIdentifier(self)] === owner
     })
-    fileprivate let rowViews = RowViewPool()
+    let rowViews = RowViewPool()
     private var cells: [ObjectIdentifier: (row: Node, section: Bool, views: [NSTableCellView])] = [:]
     private var columns: [ListColumn] = []
     // What decides which rows are shown, and whether to start again at the top.
@@ -774,7 +776,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func showBackground(_ word: String?) {
         background = word
-        showBackground(word, behind: table)
+        showBackground(word, behind: listTable)
     }
 
     /// These properties are static in Ui, including when the list is made
@@ -798,6 +800,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
             table.sizeToFit()
         }
+        // AppKit can ask for the row views as soon as it knows the style.
+        rowViews.tint = Host.tint(owner.attrs["tint"])
         switch owner.attrs["style"] ?? "inset" {
         case "automatic": table.style = .automatic
         case "inset": break
@@ -811,7 +815,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             table.noteNumberOfRowsChanged()
         default: fatal("\(name): unknown style")
         }
-        joinPane(table, showing: background)
+        joinPane(listTable, showing: background)
         switch owner.attrs["column-order"] ?? "fixed" {
         case "fixed": table.allowsColumnReordering = false
         case "reorderable": table.allowsColumnReordering = hasColumns
@@ -988,7 +992,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             rowModel.endWait()
             decide()
         } else {
-            joinPane(table, showing: background)
+            joinPane(listTable, showing: background)
         }
     }
 

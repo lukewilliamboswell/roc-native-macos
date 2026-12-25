@@ -45,7 +45,7 @@ Layout := [].{
 			[
 				panel(
 					Ui.list(
-						{ label: "Parts", style: FullWidth, grid: { rows: Solid }, min_row_height: 34, border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
+						{ label: "Parts", style: FullWidth, grid: { rows: Solid }, min_row_height: 34, tint: Tinted(Indigo), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
 						Engine.each(
 							Engine.const(Engine.Rows.distinct(parts, |part| part.title)),
 							|row| Ui.row(

@@ -5,6 +5,8 @@ import HostCore
 final class OutlineTable: NSOutlineView, RowTable {
     weak var outline: OutlineBox?
     let heights = RowHeights()
+    var isTintedSidebar = false
+    var rowTint: NSColor? { outline?.rowViews.tint }
 
     override func layout() { layoutRows { super.layout() } }
 
@@ -95,7 +97,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     let table = OutlineTable()
     private weak var host: Host?
     private weak var owner: Node?
-    fileprivate let rowViews = RowViewPool()
+    let rowViews = RowViewPool()
     private var columns: [ListColumn] = []
     private var declaredIndex: [NSUserInterfaceItemIdentifier: Int] = [:]
     private var entries: [Entry] = []
@@ -224,6 +226,8 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
             table.removeTableColumn(placeholder)
             table.sizeToFit()
         }
+        // AppKit can ask for the row views as soon as it knows the style.
+        rowViews.tint = Host.tint(owner.attrs["tint"])
         switch owner.attrs["style"] ?? "automatic" {
         case "automatic": table.style = .automatic
         case "inset": table.style = .inset

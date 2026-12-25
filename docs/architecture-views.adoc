@@ -789,6 +789,9 @@ a text that stands for what decides which rows are shown. A change after the fir
 `min-row-height` (list, `ui-outline`)::
 the least height of a row that is no section header, in points; `16` if it is missing. AppKit: `tableView(_:heightOfRow:)`.
 
+`tint` (list, `ui-outline`)::
+the colour of the selected rows while the list has the focus: a colour, or `standard` if it is missing. The host recolours what `NSTableRowView.drawSelection(in:)` draws.
+
 `stripes` (list, `ui-outline`)::
 `plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
 

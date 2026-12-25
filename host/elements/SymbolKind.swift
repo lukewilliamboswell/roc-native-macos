@@ -66,8 +66,8 @@ final class SymbolKind: ElementHandler, ElementKind {
             if parent.name == "ui-popover", parent.popoverAnchor !== node { return false }
             if parent.view != nil {
                 guard let item = symbol.item, parent.item?.children.first === item else { return false }
-                let table = host.rowList(of: parent)?.0.table ?? host.rowOutline(of: parent)?.0.table
-                return table?.effectiveStyle == .sourceList
+                let table: NSTableView? = host.rowList(of: parent)?.0.table ?? host.rowOutline(of: parent)?.0.table
+                return (table as? any RowTable)?.isSidebar == true
             }
             node = parent
         }

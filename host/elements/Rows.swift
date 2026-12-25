@@ -174,9 +174,12 @@ final class RowViewPool {
     /// selected, and lays it out again with its next row.
     private var plain: [NSTableRowView] = [], drawnSelected: [NSTableRowView] = []
 
+    /// The colour of the selected rows, or nil for AppKit's.
+    var tint: NSColor?
+
     func take(selected: Bool) -> NSTableRowView {
         guard let view = selected ? drawnSelected.popLast() ?? plain.popLast() : plain.popLast() ?? drawnSelected.popLast() else {
-            return NSTableRowView()
+            return tint.map(TintedRowView.init) ?? NSTableRowView()
         }
         view.prepareForReuse()
         return view

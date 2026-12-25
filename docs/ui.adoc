@@ -425,7 +425,7 @@ the table gives a different default. Sizes are in points.
 | `OrderedListView(ctx, q, k, v)` | `query : Signal(ctx, q)` and `keep : (q -> (k, v -> Bool))` (both required), `initial_rows : U64 ?? 40`
 | `OrderedRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.OrderedTable(k, v))), SelectOne(SelectingOrdered(ctx, st, k, v)), SelectMany(SelectingOrdered(ctx, st, k, v))]`
 | `SelectingOrdered(ctx, st, k, v)` | the fields of `Selecting`, with an `Engine.SelectableOrderedTable(st, k, v)`, and `on_move : [Ignored, Handled(HandlerOf(ctx, Engine.Moved(k)))] ?? Ignored`, which lets the user drag rows
-| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, grid : GridLines ?? {}, min_row_height : U32 ?? 16, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, grid : GridLines ?? {}, min_row_height : U32 ?? 16, tint : Tint ?? Standard, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
 | `Selecting(ctx, st, k, v)` | `table : Engine.SelectableTable(st, k, v)` (required), `on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored, on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored, menu : (Signal(ctx, List(k)) -> List(Elem(ctx)))`, without items by default
@@ -440,7 +440,7 @@ the table gives a different default. Sizes are in points.
 | `RowSelection` | `[Selected, Unselected]`
 | `Disclosure` | `[Leaf, Collapsed, Expanded]`
 | `DiscloseRequest` | `[Expand, Collapse]`
-| `OutlineProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, style : ListStyle ?? Automatic, stripes : [Plain, Striped] ?? Plain, grid : GridLines ?? {}, min_row_height : U32 ?? 16, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240)`
+| `OutlineProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, style : ListStyle ?? Automatic, stripes : [Plain, Striped] ?? Plain, grid : GridLines ?? {}, min_row_height : U32 ?? 16, tint : Tint ?? Standard, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240)`
 | `OutlineRowProps(ctx)` | `depth : Signal(ctx, U32)`, `disclosure : Signal(ctx, Disclosure)`, `on_disclose : HandlerOf(ctx, DiscloseRequest)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (all required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `EditingMode` | `[Editable, Locked]`
@@ -2212,6 +2212,24 @@ A row is as high as its highest cell needs. `min_row_height: 40` makes each row 
 high. Rows with more in them still grow, and the cells of a row that needs less are in its middle.
 A section header keeps its own height. To make a row lower, give it less content, such as text of a
 smaller style.
+
+[#selection-tint]
+=== The colour of selected rows
+
+[specs="tests/apps/builders/tests/specs/list-lines.scm"]
+`tint: Tinted(Purple)` gives the selected rows of a list or an outline a colour of the app's own, in
+the shape that AppKit draws for the list's style. As with AppKit's colour, it shows while the list
+has the keyboard focus in the active window. Otherwise the rows are grey.
+
+The text of a selected row is white. A light colour gets darker until the text has a contrast
+of 4.5 to 1, or 7 to 1 with Increase contrast. Text to which the app gave a colour is white there too.
+Without a tint it keeps its colour, as in every Mac app, so check that it can be read on the
+accent colours.
+
+AppKit has no option for the line that shows where a dragged row goes, nor for the outline of a
+row whose menu is open. Both keep the accent colour. In a sidebar, the colour takes the place of
+the material that AppKit has there. The symbols of a sidebar have the
+`color` of their `Ui.symbol`.
 
 [#frameless]
 === Without a frame

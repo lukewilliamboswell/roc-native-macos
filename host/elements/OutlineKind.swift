@@ -27,7 +27,7 @@ final class OutlineKind: ElementHandler, ElementKind {
         guard let host else { return false }
         guard let box = n.view as? OutlineBox else { return false }
         switch name {
-        case "columns", "style", "stripes", "grid", "min-row-height":
+        case "columns", "style", "stripes", "grid", "min-row-height", "tint":
             host.markChildren(n)
         case "opening-height":
             box.openingHeight = value.map { Double(Host.points($0, name)) } ?? OutlineBox.usualOpeningHeight

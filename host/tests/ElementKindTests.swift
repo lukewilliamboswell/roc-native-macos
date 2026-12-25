@@ -764,8 +764,8 @@ enum ElementKindTests {
                 words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset))")
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
-                words.append(rows(list.table))
-            case let outline as OutlineBox: words.append(rows(outline.table))
+                words.append(rows(list.table, list.rowViews))
+            case let outline as OutlineBox: words.append(rows(outline.table, outline.rowViews))
             case let surface as Surface: words.append("\(surface.radius) \(surface.fill) \(surface.alphaValue) \(surface.backdrop != nil)")
             case let surface as DrawingSurface:
                 _ = surface.reconcileAccessibility()
@@ -806,8 +806,8 @@ enum ElementKindTests {
             return words
         }
 
-        private func rows(_ table: NSTableView) -> String {
-            "\(table.gridStyleMask.rawValue) \((table as? any RowTable)?.heights.least ?? 0)"
+        private func rows(_ table: NSTableView, _ views: RowViewPool) -> String {
+            "\(String(describing: views.tint)) \(table.gridStyleMask.rawValue) \((table as? any RowTable)?.heights.least ?? 0)"
         }
 
         /// Two names that AppKit has for its own font are the same font.
@@ -1000,7 +1000,7 @@ enum ElementKindTests {
         },
         Fixture("list", ListBox.self,
                 layout: [("columns", "one"), ("column-order", "fixed"), ("remember", "forget"), ("style", "plain"),
-                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("border", "none"), ("grid", "dashed none"), ("min-row-height", "40"), ("filter", "a"),
+                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("border", "none"), ("grid", "dashed none"), ("min-row-height", "40"), ("tint", "purple"), ("filter", "a"),
                          ("window-start", "0"), ("view-rows", "3")],
                 paint: [("label", "List"), ("selection", "many"), ("sort", "none"), ("background", "teal")]) { host, node, view in
             host.refresh(node)
@@ -1010,7 +1010,7 @@ enum ElementKindTests {
                 && view.table.allowsMultipleSelection && view.table.accessibilityLabel() == "List"
         },
         Fixture("outline", OutlineBox.self, layout: [("columns", "one"), ("style", "plain"), ("stripes", "striped"), ("opening-height", "91"), ("border", "none"),
-                                                    ("grid", "solid none"), ("min-row-height", "40")],
+                                                    ("grid", "solid none"), ("min-row-height", "40"), ("tint", "purple")],
                 paint: [("label", "Outline"), ("background", "teal")]) { host, node, view in
             host.refresh(node)
             return view.table.style == .plain && view.table.accessibilityLabel() == "Outline" && view.borderType == .noBorder
