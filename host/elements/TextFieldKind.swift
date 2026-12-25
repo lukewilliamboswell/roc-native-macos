@@ -215,10 +215,18 @@ extension Host {
     /// Without a bezel AppKit draws a text twice, over itself, but that of a combo box once. It halves a
     /// colour in a field that can't be used, but not in tokens.
     private static func faded(_ color: NSColor, in field: NSTextField) -> NSColor {
-        let shown = ButtonFace.disabledOpacity
-        let drawn = field is NSComboBox ? shown : 1 - (1 - shown).squareRoot()
-        return faint(color) { CGFloat(field is TokenField ? drawn : drawn * 2) }
+        switch field {
+        case is NSComboBox: faint(color) { CGFloat(ButtonFace.disabledOpacity * 2) }
+        case is TokenField: faint(color) { twice / 2 }
+        default: fadedTwice(color)
+        }
     }
+
+    private nonisolated static let twice = CGFloat(2 * (1 - (1 - ButtonFace.disabledOpacity).squareRoot()))
+
+    /// The colour that shows a text as faint as `fadedTitle` where AppKit halves the colour and draws the text
+    /// over itself. It does so in a control without a bezel that can't be used.
+    static func fadedTwice(_ color: NSColor) -> NSColor { faint(color) { twice } }
 
     /// The colour of a placeholder in a field that can't be used, as faint as AppKit makes a text.
     private static func faded(_ color: NSColor) -> NSColor { asFaint(as: .disabledControlTextColor, color) }

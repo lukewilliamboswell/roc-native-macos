@@ -26,8 +26,8 @@ final class MenuButtonKind: ElementHandler, ElementKind {
         case "title", "icon", "title-display": break
         case "bezel":
             host.setBezel(button, value ?? "push")
-            button.setTint(n)
-        case "tint": button.setTint(n)
+            host.setTint(button, n)
+        case "tint": host.setTint(button, n)
         case "size": host.applyControlSize(button, n, value)
         case "enabled": host.applyControlEnabled(button, n, value)
         default: return false

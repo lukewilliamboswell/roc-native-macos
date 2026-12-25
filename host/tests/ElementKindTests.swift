@@ -752,7 +752,7 @@ enum ElementKindTests {
             case let label as Label:
                 words.append("\(look(of: label.font)) \(String(describing: label.textColor?.usingColorSpace(.sRGB))) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
                 if let label = label as? EditableLabel { words.append("\(label.locked)") }
-            case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil) \(String(describing: button.bezelColor)) \(String(describing: button.contentTintColor))")
+            case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil) \(String(describing: button.bezelColor)) \(String(describing: button.contentTintColor?.usingColorSpace(.sRGB)))")
             case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.numberOfTickMarks) \(slider.allowsTickMarkValuesOnly) \(String(describing: slider.trackFillColor))")
             case let stepper as InputStepper: words.append("\(stepper.step) \(stepper.wraps)")
             case let level as NSLevelIndicator: words.append("\(level.levelIndicatorStyle.rawValue) \(level.warningValue) \(level.criticalValue) \(String(describing: level.fillColor))")
@@ -1189,7 +1189,7 @@ enum ElementKindTests {
 
     private static let choices: [Fixture] = [
         Fixture("dropdown", NSPopUpButton.self, layout: choiceLayout + [("bezel", "borderless")], paint: controlLabel + [("tint", "purple")]) { _, _, view in
-            view.contentTintColor == .systemPurple && view.itemTitles == ["First", "Second"] && view.indexOfSelectedItem == 1 && view.controlSize == .small
+            (view.contentTintColor?.usingColorSpace(.sRGB)?.alphaComponent ?? 1) < 0.6 && view.itemTitles == ["First", "Second"] && view.indexOfSelectedItem == 1 && view.controlSize == .small
                 && view.accessibilityLabel() == "Control label" && !view.isEnabled
         },
         Fixture("segmented", NSSegmentedControl.self, layout: choiceLayout + [("tint", "purple")], paint: controlLabel) { _, _, view in

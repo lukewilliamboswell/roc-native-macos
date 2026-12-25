@@ -196,6 +196,26 @@ enum TintTests {
                 try check(level.fillColor == usual.0, "The tint stayed.")
             }
         },
+        Case("TintTests.aDisabledTitleWithATintIsAsFaintAsOneWithout") {
+            for kind in ["button", "link", "menu-button", "dropdown"] {
+                var shown: [Double] = []
+                for tint in ["standard", "adaptive:ff0000:ff0000"] {
+                    try withControl(kind) { host, node in
+                        let button = try require(node.view as? NSButton, "Expected a button.")
+                        if kind == "link" { button.title = "HHHH" } else { host.setAttr(node, kind == "dropdown" ? "choices" : "title", kind == "dropdown" ? ChoiceControlsTests.indexed("HHHH", "One") : "HHHH") }
+                        if kind == "dropdown" { host.setAttr(node, "value", "0") }
+                        if kind != "link" { host.setAttr(node, "bezel", "borderless") }
+                        if tint != "standard" { host.setAttr(node, "tint", tint) }
+                        host.setAttr(node, "enabled", "false")
+                        button.frame = NSRect(x: 0, y: 0, width: 100, height: 24)
+                        shown.append(try pixels(button).map(\.alpha).max() ?? 0)
+                        host.setAttr(node, "enabled", "true")
+                        try check((button.contentTintColor?.usingColorSpace(.sRGB)?.alphaComponent ?? 1) == 1, "The tint of a \(kind) stays faint.")
+                    }
+                }
+                try check(shown.allSatisfy { abs($0 - ButtonFace.disabledOpacity) < 0.05 }, "A disabled \(kind) shows \(shown) of its title, without a tint and with one.")
+            }
+        },
         Case("TintTests.aProgressBarHasItsTintInTheShapeOfAppKit") {
             for front in [true, false] { for (size, progress) in [("regular", "2/5"), ("small", "2/5"), ("regular", "1/50"), ("regular", "5/5"), ("regular", "0/5")] {
                 let host = HostSplitTests.makeHost(nativeKeys: true)

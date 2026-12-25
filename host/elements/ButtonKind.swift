@@ -151,11 +151,12 @@ extension Host {
     }
 
     /// AppKit tints the bezel of a button that has one, and otherwise the title and symbol.
-    /// It chooses the colour of a title on a tinted bezel.
+    /// It chooses the colour of a title on a tinted bezel. AppKit leaves most bezels of a pop-up button
+    /// as they are, and keeps a dark title on those that it does tint, so only one without a bezel takes the colour.
     func setTint(_ button: NSButton, _ n: Node) {
-        let tint = Host.tint(n.attrs["tint"])
-        button.bezelColor = button.isBordered ? tint : nil
-        button.contentTintColor = button.isBordered ? nil : tint
+        let tint = Host.tint(n.attrs["tint"]) ?? (n.name == "ui-link" ? .linkColor : nil)
+        if !(button is NSPopUpButton) { button.bezelColor = button.isBordered ? tint : nil }
+        button.contentTintColor = button.isBordered ? nil : button.isEnabled ? tint : tint.map(Self.fadedTwice)
     }
 
     /// `default` answers Return (as a form's submit button does), `cancel`

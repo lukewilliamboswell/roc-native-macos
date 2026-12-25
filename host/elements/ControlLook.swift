@@ -110,7 +110,13 @@ extension Host {
             controlWindow(of: n).focusWillChange(in: control)
         }
         control.isEnabled = enabled
-        if let button = control as? NSButton { fadeBadge(button) }
+        if let button = control as? NSButton {
+            fadeBadge(button)
+            switch n.name {
+            case "ui-button", "ui-file-button", "ui-link", "ui-menu-button", "ui-dropdown": setTint(button, n)
+            default: break
+            }
+        }
         if !enabled { leavePopover(control, n) }
     }
 
