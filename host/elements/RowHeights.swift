@@ -9,8 +9,11 @@ import HostCore
 /// give the answer that lasts.
 @MainActor
 final class RowHeights {
-    /// The least height of a row.
-    static let least: CGFloat = 16
+    /// The least height of a row unless the app gives another.
+    static let usualLeast: CGFloat = 16
+    var least = RowHeights.usualLeast
+    /// The same for a cell of a named column, or 0 where the app gave none.
+    var leastOfCell: CGFloat { least == RowHeights.usualLeast ? 0 : least }
     private var changed: [RegionCell] = []
     /// AppKit has just put these in a row, which wasn't in sight before.
     private var arrived: [RegionCell] = []
@@ -217,6 +220,32 @@ protocol RowTable: NSTableView {
 }
 
 extension RowTable {
+    /// The lines and the least height of the rows, which are as the app declared them.
+    func showRows(_ owner: Node, _ name: String) {
+        let words = (owner.attrs["grid"] ?? "none none").split(separator: " ", omittingEmptySubsequences: false)
+        guard words.count == 2 else { fatal("\(name): unknown grid") }
+        var lines: NSTableView.GridLineStyle
+        switch words[0] {
+        case "none": lines = []
+        case "solid": lines = .solidHorizontalGridLineMask
+        case "dashed": lines = .dashedHorizontalGridLineMask
+        default: fatal("\(name): unknown grid")
+        }
+        switch words[1] {
+        case "none": break
+        // Without named columns there is nothing to divide.
+        case "solid": if headerView != nil { lines.insert(.solidVerticalGridLineMask) }
+        default: fatal("\(name): unknown grid")
+        }
+        gridStyleMask = lines
+        heights.least = owner.attrs["min-row-height"].map { Host.points($0, "min-row-height") } ?? RowHeights.usualLeast
+        switch owner.attrs["stripes"] ?? "plain" {
+        case "plain": break
+        case "striped": usesAlternatingRowBackgroundColors = true
+        default: fatal("\(name): unknown stripes")
+        }
+    }
+
     func layoutRows(_ layout: () -> Void) {
         heights.open(self, layout: layout)
         heights.settle(self, layout: layout)
@@ -229,9 +258,10 @@ extension RowTable {
         needsLayout = true
     }
 
-    /// What the tallest cell needs, or nil if none has been measured.
-    func tallest(of cells: [NSTableCellView]) -> CGFloat? {
+    /// What the tallest cell needs, or nil if none has been measured. A heading
+    /// keeps its own height whatever the app wants for the rows.
+    func tallest(of cells: [NSTableCellView], isHeading: Bool = false) -> CGFloat? {
         let tallest = cells.reduce(0) { max($0, ($1 as? RegionCell)?.height ?? 0) }
-        return tallest > 0 ? max(tallest, RowHeights.least) : nil
+        return tallest > 0 ? max(tallest, isHeading ? RowHeights.usualLeast : heights.least) : nil
     }
 }

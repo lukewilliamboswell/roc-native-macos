@@ -262,7 +262,7 @@ extension WindowHost {
                 let widths = outline.table.tableColumns.map { String(Int($0.width.rounded())) }.joined(separator: " ")
                 head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
             }
-            head += looks(n, ["border": "bezel", "background": "control-background"])
+            head += looks(n, ["border": "bezel", "background": "control-background", "grid": "none none", "min-row-height": "16"])
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {
                 if let c = box.rowModel.node(at: i) { items.append(.node(c)) } else { items.append(.form("(placeholder)")) }

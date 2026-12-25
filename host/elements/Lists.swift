@@ -817,11 +817,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         case "reorderable": table.allowsColumnReordering = hasColumns
         default: fatal("\(name): unknown column order")
         }
-        switch owner.attrs["stripes"] ?? "plain" {
-        case "plain": break
-        case "striped": table.usesAlternatingRowBackgroundColors = true
-        default: fatal("\(name): unknown stripes")
-        }
+        listTable.showRows(owner, name)
         let remember = owner.attrs["remember"] ?? "forget"
         if remember != "forget" {
             let prefix = "remember:".utf8
@@ -1605,6 +1601,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             let cell = FocusListCell()
             cell.list = self
             cell.row = node
+            if hasColumns, !section { cell.leastRow = listTable.heights.leastOfCell }
             cell.onHeight = { [weak self, weak cell] in
                 if let self, let cell { listTable.heights.check(cell, in: table) }
             }
@@ -1668,7 +1665,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     fileprivate func height(ofRow row: Int) -> CGFloat {
         let held = rowModel.node(at: row).flatMap { cells[ObjectIdentifier($0)] }
-        return held.flatMap { listTable.tallest(of: $0.views) } ?? table.rowHeight
+        return held.flatMap { listTable.tallest(of: $0.views, isHeading: $0.section) } ?? table.rowHeight
     }
 
     /// Keyboard access to the native column header operations.

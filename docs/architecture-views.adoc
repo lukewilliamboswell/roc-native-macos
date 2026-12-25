@@ -783,7 +783,13 @@ a sort.
 `filter` (list)::
 a text that stands for what decides which rows are shown. A change after the first value scrolls the list to its first row once the batch's rows are in place. AppKit: `scrollRowToVisible(0)`.
 
-`stripes` (list)::
+`grid` (list, `ui-outline`)::
+`ROWS COLUMNS`: `none`, `solid` or `dashed` for the lines under the rows, then `none` or `solid` for those between named columns. AppKit: `NSTableView.gridStyleMask`.
+
+`min-row-height` (list, `ui-outline`)::
+the least height of a row that is no section header, in points; `16` if it is missing. AppKit: `tableView(_:heightOfRow:)`.
+
+`stripes` (list, `ui-outline`)::
 `plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
 
 `border` (list, `ui-outline`, `ui-tiles`, `ui-text-area`)::

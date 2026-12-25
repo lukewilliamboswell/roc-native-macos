@@ -888,6 +888,13 @@ Ui := [].{
 	## A headerless list, or a table whose row children follow this declaration.
 	Columns : [OneColumn, Columns(List(Column))]
 
+	## The lines of a list or an outline: under each row, and between named columns.
+	## Without named columns there are no lines between columns.
+	GridLines := {
+		rows : [NoLine, Solid, Dashed] ?? NoLine,
+		columns : [NoLine, Solid] ?? NoLine,
+	}
+
 	## The frame around a list, an outline, tiles or a text area. `Bezel` is
 	## AppKit's own. `NoBorder` leaves it out, for one that reaches the edges of its
 	## window, pane or box.
@@ -969,6 +976,8 @@ Ui := [].{
 	## such as the search text, the chosen mailbox or both joined. The list
 	## goes to its first row when it changes, and keeps its place in any other
 	## change. Leave the sort order out of it.
+	## A row is as high as its content needs. `min_row_height` is the least height in
+	## points of each row but the section headers.
 	## `background` is what lies behind the rows. Give a list in a coloured box
 	## `background: Clear` and `border: NoBorder`, and the box shows through. The rows of a
 	## sidebar lie on the pane by themselves.
@@ -981,6 +990,8 @@ Ui := [].{
 		remember : [Forget, Remember(Str)] ?? Forget,
 		style : ListStyle ?? Inset,
 		stripes : [Plain, Striped] ?? Plain,
+		grid : GridLines ?? {},
+		min_row_height : U32 ?? 16,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		section_headers : SectionHeaders ?? Auto,
@@ -1017,6 +1028,8 @@ Ui := [].{
 		remember : [Forget, Remember(Str)] ?? Forget,
 		style : ListStyle ?? Inset,
 		stripes : [Plain, Striped] ?? Plain,
+		grid : GridLines ?? {},
+		min_row_height : U32 ?? 16,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		section_headers : SectionHeaders ?? Auto,
@@ -1362,6 +1375,9 @@ Ui := [].{
 		label : Signal(ctx, Str),
 		columns : Columns ?? OneColumn,
 		style : ListStyle ?? Automatic,
+		stripes : [Plain, Striped] ?? Plain,
+		grid : GridLines ?? {},
+		min_row_height : U32 ?? 16,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
@@ -1380,7 +1396,8 @@ Ui := [].{
 			[Engine.attr_s("label", props.label.map(label_attr_word))]
 				|> add_opening(props.opening_height, props.width, props.height)
 				|> add_area(props.border, props.background, usual.list_background)
-				|> add_list_appearance(props.columns, Fixed, Forget, props.style, Plain, Auto)
+				|> add_list_appearance(props.columns, Fixed, Forget, props.style, props.stripes, Auto)
+				|> add_rows(props.grid, props.min_row_height)
 				|> add_handler("deselect", props.on_deselect),
 			[rows],
 		)
@@ -3966,6 +3983,8 @@ usual = {
 	scroll_height: "240",
 	list_height: "320",
 	area_border: "bezel",
+	grid: "none none",
+	min_row_height: "16",
 	list_background: "control-background",
 	text_background: "text-background",
 	filter: "",
@@ -5327,6 +5346,22 @@ add_tile_layout = |attrs, size, spacing, line_spacing, padding, opening_height, 
 		|> add_opening(opening_height, width, height)
 }
 
+## A list and an outline have no lines and rows of 16 points or more unless the app
+## asks for others, and send nothing for the usual ones.
+expect {
+	batch_of = |page| {
+		(_, batch, _) = (ProgramCore.driver(Engine.program(page)).init)([])
+		Str.from_utf8_lossy(batch)
+	}
+	usual_ones = [batch_of(|| Ui.list({ label: "Rows" }, Ui.empty())), batch_of(|| Ui.outline({ label: "Tree" }, Ui.empty()))]
+	others = [
+		batch_of(|| Ui.list({ label: "Rows", grid: { rows: Solid, columns: Solid }, min_row_height: 40 }, Ui.empty())),
+		batch_of(|| Ui.outline({ label: "Tree", grid: { rows: Solid, columns: Solid }, min_row_height: 40, stripes: Striped }, Ui.empty())),
+	]
+	usual_ones.all(|batch| !batch.contains("grid") and !batch.contains("row-height") and !batch.contains("stripes"))
+		and others.all(|batch| batch.contains("grid") and batch.contains("solid solid") and batch.contains("min-row-height") and batch.contains("40"))
+}
+
 ## A list, an outline, tiles and a text area have AppKit's frame and background unless
 ## the app asks for others, and send nothing for the usual ones.
 expect {
@@ -5349,6 +5384,12 @@ expect {
 	usual_ones.all(|batch| !batch.contains("border") and !batch.contains("background"))
 		and others.all(|batch| batch.contains("border") and batch.contains("none") and batch.contains("background") and batch.contains("clear"))
 }
+
+## Add the lines of a list or an outline, and the least height of its rows.
+add_rows : List(Engine.Attr(ctx)), Ui.GridLines, U32 -> List(Engine.Attr(ctx))
+add_rows = |attrs, grid, min_row_height|
+	add_set(attrs, "grid", ListWords.grid_word(grid.rows, grid.columns), usual.grid)
+		|> add_set("min-row-height", min_row_height.to_str(), usual.min_row_height)
 
 ## Encode static list display options in either list builder context.
 add_list_appearance : List(Engine.Attr(ctx)), Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped], Ui.SectionHeaders -> List(Engine.Attr(ctx))
@@ -5420,6 +5461,7 @@ list_attrs = |props, selection|
 		|> add_opening(props.opening_height, props.width, props.height)
 		|> add_area(props.border, props.background, usual.list_background)
 		|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
+		|> add_rows(props.grid, props.min_row_height)
 		|> add_sort_handler(props.on_sort)
 		|> add_handler("deselect", props.on_deselect)
 		|> add_focus(props.focus_name)
@@ -5441,7 +5483,7 @@ table_row_elem = |{ attrs, kids }, selection|
 
 ## The props of a list that has no sort.
 unsorted : Ui.OrderedListProps(ctx) -> Ui.ListProps(ctx)
-unsorted = |{ label, columns, column_order, remember, style, stripes, border, background, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, border, background, section_headers, filter, focus_name, opening_height, height, width }
+unsorted = |{ label, columns, column_order, remember, style, stripes, grid, min_row_height, border, background, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, grid, min_row_height, border, background, section_headers, filter, focus_name, opening_height, height, width }
 
 ## What `table_list` and `ordered_list` share. The list keeps the window of its
 ## view, and `view_of` draws the table's rows in it. `moving` says whether the user
@@ -5479,6 +5521,7 @@ windowed_list = |builder, props, initial_rows, rows, moving, view_of, template| 
 					|> add_opening(props.opening_height, props.width, props.height)
 					|> add_area(props.border, props.background, usual.list_background)
 					|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
+					|> add_rows(props.grid, props.min_row_height)
 					|> add_sort_handler(
 						match props.on_sort {
 							Ignored => Ignored

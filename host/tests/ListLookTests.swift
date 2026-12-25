@@ -9,6 +9,8 @@ enum ListLookTests {
     static let cases: [Case] = [
         Case("ListLookTests.contentReachesTheEdges") { try contentReachesTheEdges() },
         Case("ListLookTests.rowsKeepInsideTheCornersOfTheirBox") { try rowsKeepInsideTheCornersOfTheirBox() },
+        Case("ListLookTests.rowsHaveALeastHeight") { try rowsHaveALeastHeight() },
+        Case("ListLookTests.linesDivideNamedColumns") { try linesDivideNamedColumns() },
     ]
 
     private static let kinds = ["ui-list", "ui-outline", "ui-tiles", "ui-text-area"]
@@ -72,6 +74,57 @@ enum ListLookTests {
                 let (right, bottom) = (picture.pixelsWide - 1, picture.pixelsHigh - 1)
                 let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)].map { picture.colorAt(x: $0.0, y: $0.1)?.alphaComponent ?? -1 }
                 try check(corners == [0, 0, 0, 0] && picture.colorAt(x: right / 2, y: 2)?.alphaComponent == 1, "With the shadow \(shadow), the corners of a \(kind) have the opacity \(corners).")
+            }
+        }
+    }
+
+    private static let columns = "many\nname\t110\t40\t180\tleading\tresizable\tunsortable\tName\ncity\t110\t40\t180\tleading\tresizable\tunsortable\tCity"
+
+    /// A low row grows to the least height, a high one keeps its own, and so does a heading.
+    private static func rowsHaveALeastHeight() throws {
+        for (kind, named) in [("ui-list", false), ("ui-list", true), ("ui-outline", false), ("ui-outline", true)] {
+            var heights: [[CGFloat]] = []
+            for least in [nil, "40"] as [String?] {
+                try AlertTests.withHost { host in
+                    var batch: [UInt8] = [0] + AlertTests.elem(kind, 1, in: 0) + AlertTests.attr("height", "fixed:300", at: 1)
+                    if named { batch += AlertTests.attr("columns", columns, at: 1) }
+                    if let least { batch += AlertTests.attr("min-row-height", least, at: 1) }
+                    let isList = kind == "ui-list"
+                    for (index, high) in [20, 80, 20].enumerated() {
+                        let row = UInt32(10 * (index + 1)), isHeading = isList && index == 2
+                        batch += AlertTests.elem(isList ? "ui-row" : "ui-outline-row", row, in: 1)
+                        if isHeading { batch += AlertTests.attr("kind", "section", at: row) }
+                        if !isList { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                        for cell in 1...(named && !isHeading ? 2 : 1) as ClosedRange<UInt32> {
+                            batch += AlertTests.elem("ui-box", row + cell, in: row) + AlertTests.attr("width", "fixed:20", at: row + cell)
+                                + AlertTests.attr("height", "fixed:\(high)", at: row + cell)
+                        }
+                    }
+                    host.apply(batch)
+                    host.sync()
+                    let table = try require((host.node(1).view as? NSScrollView)?.documentView as? NSTableView, "Missing \(kind).")
+                    table.layoutSubtreeIfNeeded()
+                    heights.append((0..<3).map { table.rect(ofRow: $0).height })
+                    let first = try require(host.node(11).view, "The first row has no box."), row = try require(table.rowView(atRow: 0, makeIfNecessary: true), "No first row.")
+                    let middle = first.convert(first.bounds, to: row).midY
+                    try check(abs(middle - row.bounds.midY) <= 0.5, "The box of a low row is at \(middle) in \(row.bounds) with \(least ?? "no") least height.")
+                }
+            }
+            let usual = heights[0], raised = heights[1]
+            try check(usual[0] == 28 && raised == [40, usual[1], kind == "ui-list" ? usual[2] : 40],
+                      "The rows of a \(kind)\(named ? " with columns" : "") are \(usual) high, and \(raised) with a least height of 40.")
+        }
+    }
+
+    /// Lines between columns need columns.
+    private static func linesDivideNamedColumns() throws {
+        for kind in ["ui-list", "ui-outline"] {
+            for (named, lines) in [(false, .dashedHorizontalGridLineMask), (true, [.dashedHorizontalGridLineMask, .solidVerticalGridLineMask])] as [(Bool, NSTableView.GridLineStyle)] {
+                try AlertTests.withHost { host in
+                    host.apply([0] + AlertTests.elem(kind, 1, in: 0) + AlertTests.attr("grid", "dashed solid", at: 1) + (named ? AlertTests.attr("columns", columns, at: 1) : []))
+                    let table = try require((host.node(1).view as? NSScrollView)?.documentView as? NSTableView, "Missing \(kind).")
+                    try check(table.gridStyleMask == lines, "A \(kind)\(named ? " with columns" : "") has the lines \(table.gridStyleMask).")
+                }
             }
         }
     }

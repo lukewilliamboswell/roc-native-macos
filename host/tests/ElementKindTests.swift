@@ -146,6 +146,8 @@ enum ElementKindTests {
         case ("ui-list", "border"), ("ui-outline", "border"), ("ui-tiles", "border"), ("ui-text-area", "border"): "area_border"
         case ("ui-list", "background"), ("ui-outline", "background"), ("ui-tiles", "background"): "list_background"
         case ("ui-text-area", "background"): "text_background"
+        case (_, "grid"): "grid"
+        case (_, "min-row-height"): "min_row_height"
         case ("ui-box", "radius"): "box_radius"
         case ("ui-drop-zone", "radius"): "drop_radius"
         case ("ui-drop-zone", "outline"): "drop_outline"
@@ -762,6 +764,8 @@ enum ElementKindTests {
                 words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset))")
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
+                words.append(rows(list.table))
+            case let outline as OutlineBox: words.append(rows(outline.table))
             case let surface as Surface: words.append("\(surface.radius) \(surface.fill) \(surface.alphaValue) \(surface.backdrop != nil)")
             case let surface as DrawingSurface:
                 _ = surface.reconcileAccessibility()
@@ -800,6 +804,10 @@ enum ElementKindTests {
             default: break
             }
             return words
+        }
+
+        private func rows(_ table: NSTableView) -> String {
+            "\(table.gridStyleMask.rawValue) \((table as? any RowTable)?.heights.least ?? 0)"
         }
 
         /// Two names that AppKit has for its own font are the same font.
@@ -992,19 +1000,22 @@ enum ElementKindTests {
         },
         Fixture("list", ListBox.self,
                 layout: [("columns", "one"), ("column-order", "fixed"), ("remember", "forget"), ("style", "plain"),
-                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("border", "none"), ("filter", "a"),
+                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("border", "none"), ("grid", "dashed none"), ("min-row-height", "40"), ("filter", "a"),
                          ("window-start", "0"), ("view-rows", "3")],
                 paint: [("label", "List"), ("selection", "many"), ("sort", "none"), ("background", "teal")]) { host, node, view in
             host.refresh(node)
             return view.table.style == .plain && view.table.usesAlternatingRowBackgroundColors
+                && view.table.gridStyleMask == .dashedHorizontalGridLineMask && (view.table as? ListTable)?.heights.least == 40
                 && view.borderType == .noBorder && view.backgroundColor == .systemTeal && view.table.backgroundColor == .systemTeal
                 && view.table.allowsMultipleSelection && view.table.accessibilityLabel() == "List"
         },
-        Fixture("outline", OutlineBox.self, layout: [("columns", "one"), ("style", "plain"), ("opening-height", "91"), ("border", "none")],
+        Fixture("outline", OutlineBox.self, layout: [("columns", "one"), ("style", "plain"), ("stripes", "striped"), ("opening-height", "91"), ("border", "none"),
+                                                    ("grid", "solid none"), ("min-row-height", "40")],
                 paint: [("label", "Outline"), ("background", "teal")]) { host, node, view in
             host.refresh(node)
             return view.table.style == .plain && view.table.accessibilityLabel() == "Outline" && view.borderType == .noBorder
-                && view.table.backgroundColor == .systemTeal
+                && view.table.backgroundColor == .systemTeal && view.table.usesAlternatingRowBackgroundColors
+                && view.table.gridStyleMask == .solidHorizontalGridLineMask && view.table.heights.least == 40
         },
         Fixture("tiles", TilesBox.self, layout: [("opening-height", "91"), ("window-start", "0"), ("view-rows", "3"), ("border", "none")],
                 paint: [("label", "Tiles"), ("background", "teal")],

@@ -17,7 +17,7 @@ gallery_page = |boot| Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_
 start : Engine.Boot -> Engine.Store(_, _)
 start = |boot| match gallery_page(boot) {
 	"list-sections" => store.with_initial(cells.sample_rows.rows, long_section({})).after([cells.sample_rows.selection.select([1])])
-	"table-tiles" => store.with_initial(cells.sample_rows.rows, long_section({}))
+	"table-tiles" | "list-lines" => store.with_initial(cells.sample_rows.rows, long_section({}))
 	"quick-rows" => store.with_initial(cells.sample_rows.rows, long_section({})).with_initial(cells.chosen, [1]).after([cells.sample_rows.selection.select([1])])
 	"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
 	"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
@@ -68,6 +68,7 @@ main = Engine.program_store(
 		"board" => board()
 		"list-columns" => list_columns()
 		"frameless" => frameless()
+		"list-lines" => list_lines()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
 		"lost-edit" => lost_edit()
@@ -2136,6 +2137,34 @@ frameless = || {
 				],
 			)
 		},
+	)
+}
+
+## Rows of 40 points with lines between them, in a table and in an outline, whose last
+## row needs more than that.
+list_lines : () -> Elem(Engine.StoreRoot(_))
+list_lines = || {
+	columns = Columns([{ key: "tree", heading: "Tree", width: 130, align: Leading }, { key: "height", heading: "Height", width: 90, align: Trailing }])
+	Ui.vstack(
+		{ width: Fixed(320), padding: All(12), align: Fill },
+		[
+			Ui.table_list(
+				{ label: "Heights", columns, style: FullWidth, grid: { rows: Solid, columns: Solid }, min_row_height: 40, width: Fill, height: Fixed(190) },
+				SelectOne({ table: cells.sample_rows }),
+				{ query: Engine.const({}), plan: |_| { keep: |key, _| key > 0 and key < 4, sort: |key, _| key } },
+				|key, label| Ui.table_row({}, [Ui.text(label.signal(), {}), Ui.text(key.map(|k| "${k.to_str()} m"), {})]),
+			),
+			Ui.outline(
+				{ label: "Trees", columns, style: Plain, stripes: Striped, grid: { rows: Dashed }, min_row_height: 40, width: Fill, height: Fixed(190) },
+				Engine.each(
+					Engine.const(Engine.Rows.distinct([("Oak", 24), ("Elm", 24), ("Ash", 60)], |(name, _)| name)),
+					|row| Ui.outline_row(
+						{ depth: Engine.const(0), disclosure: Engine.const(Leaf), selected: Engine.const(Unselected), on_select: Engine.does([]), on_disclose: Engine.does([]) },
+						[Ui.text(row.item().map(|(name, _)| name), {}), Ui.box_s(row.item().map(|(_, height)| { fill: Teal, width: Fixed(40), height: Fixed(height), padding: Zero }), Ui.empty())],
+					),
+				),
+			),
+		],
 	)
 }
 

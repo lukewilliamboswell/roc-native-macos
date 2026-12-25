@@ -233,6 +233,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         default: fatal("\(name): unknown style")
         }
         joinPane(table, showing: background)
+        table.showRows(owner, name)
     }
 
     override func viewDidMoveToWindow() {
@@ -430,6 +431,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         cells[id] = (0..<max(columns.count, 1)).map { _ in
             let cell = OutlineCell()
             cell.outline = self
+            if hasColumns { cell.leastRow = table.heights.leastOfCell }
             cell.onHeight = { [weak self, weak cell] in
                 if let self, let cell { table.heights.check(cell, in: table) }
             }

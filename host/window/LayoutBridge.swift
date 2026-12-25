@@ -580,6 +580,9 @@ class RegionCell: NSTableCellView, LayoutRegion {
     /// Hears that the app changed what is in the cell, or that the cell knows its
     /// height for the first time.
     var onContent: (() -> Void)?
+    /// The least height that the app gave the rows, for a cell of a named column.
+    /// The content is in the middle of a row that is no higher than that.
+    var leastRow: CGFloat = 0
     /// Whether the table looks at this cell's height in its next layout.
     var checksHeight = false
     private static let inset = 4.0
@@ -661,8 +664,11 @@ class RegionCell: NSTableCellView, LayoutRegion {
         case .center: slack / 2
         default: 0
         }
-        let height = item.height.clamp(max(0, Double(bounds.height) - 2 * Self.inset))
-        item.place(LayoutFrame(x: Self.inset + before, y: Self.inset, width: width, height: height),
+        let deep = max(0, Double(bounds.height) - 2 * Self.inset)
+        let isCentred = bounds.height <= leastRow && !item.height.fills
+        let height = item.height.clamp(isCentred ? min(deep, Double(self.height) - 2 * Self.inset) : deep)
+        let above = isCentred ? max(0, deep - height) / 2 : 0
+        item.place(LayoutFrame(x: Self.inset + before, y: Self.inset + above, width: width, height: height),
                    scale: Double(window?.backingScaleFactor ?? 2), mirrored: mirrored, visit: Host.applyFrame)
         item.placeAgain(Host.applyFrame)
     }
