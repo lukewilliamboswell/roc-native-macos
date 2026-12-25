@@ -179,6 +179,7 @@ extension Host {
                 }
             }
         }
+        if !opened.isEmpty { for window in windows { window.settleInChosenSize() } }
         LayoutCounts.charging(primaryWindow) { layoutResized() }
         defer {
             keepOpened()

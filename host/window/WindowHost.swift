@@ -672,6 +672,10 @@ final class WindowHost {
         }
         let room = (restoredScreen ?? screen?.1).map { usableSize(window.contentRect(forFrameRect: $0).size) } ?? windowRoom()
         let saved = savedFrame.map { usableSize(window.contentRect(forFrameRect: $0).size) }
+        // The person made the remembered window smaller than what the scroll areas ask for.
+        if let saved, sizeIsChosen || saved.height < naturalSize(makeLimits(fittingSize(at: fittingWidth), room: room)).height - 1, settleAreas() {
+            host?.layoutResized()
+        }
         let kept = (saved?.width ?? oldPanes?.width).map { max(min($0, room.width), declaration.minimum.width) }
         panes?.begin(in: kept, shownByHand: oldPanes?.shownByHand)
         oldPanes = nil
@@ -1281,6 +1285,24 @@ final class WindowHost {
                              userInfo: [.announcement: text, .priority: priority.rawValue])
     }
 
+    /// A window whose size the app or the person chose makes no room for the opening size of an area.
+    func settleInChosenSize() {
+        if startupApplied ? sizeIsChosen : declaration?.size != nil { _ = settleAreas() }
+    }
+
+    /// From now on no new scroll area asks for its opening size: the window has made room for it,
+    /// or has a size that the app or the person chose. Says whether there was one.
+    private func settleAreas() -> Bool {
+        guard let host else { return false }
+        let roots = ([page] + (panes?.pages ?? [])).compactMap { $0.document.item }
+        var settled = false
+        for box in host.opened where !box.settled && roots.contains(where: { $0 === host.byView[ObjectIdentifier(box)]?.item?.root }) {
+            box.settled = true
+            settled = true
+        }
+        return settled
+    }
+
     func measure() {
         guard let root, let host else { return }
         relayout = false
@@ -1317,12 +1339,7 @@ final class WindowHost {
         }
         panes?.open()
         // The window now has room for each new scroll area's opening sizes.
-        var settled = false
-        let roots = ([page] + (panes?.pages ?? [])).compactMap { $0.document.item }
-        for box in host.opened where roots.contains(where: { $0 === host.byView[ObjectIdentifier(box)]?.item?.root }) {
-            box.settled = true
-            settled = true
-        }
+        let settled = settleAreas()
         host.layoutResized()
         relayout = false
         // An opening size sizes the window, and the person may then make it

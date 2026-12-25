@@ -748,7 +748,7 @@ An unsigned 32-bit number of points. It is a width preference for
 preference.
 
 `opening-height` (scroll, list)::
-`N`. AppKit: a height preference (priority 300) until the window has been sized for it, then 49.
+`N`. AppKit: a height preference (priority 300) until the window has been sized for it, then 49. It is 49 from the start in a window whose size the app or the person chose.
 
 `columns` (list)::
 `one` is a headerless column. `many` is followed by one line per named

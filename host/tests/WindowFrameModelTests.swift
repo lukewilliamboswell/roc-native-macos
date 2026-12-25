@@ -1105,6 +1105,48 @@ enum WindowFrameModelTests {
                 try check(window.contentView?.frame.height == originalHeight + 130, "Content-fit windows must keep fitting after zoom.")
             }
         },
+        Case("WindowFrameModelTests.chosenSizeHoldsForNewScrollAreas") {
+            // The size of the app, and one of a person, on a page that then gets two scroll areas.
+            for byPerson in [false, true] {
+                try withPresentationHost { host, window, _ in
+                    mountWindow(host, startupSize: byPerson ? "fit" : "500,300")
+                    let owner = host.primaryWindow
+                    owner.shown()
+                    if byPerson { window.setContentSize(NSSize(width: 500, height: 300)) }
+                    var next: [UInt8] = [0] + AlertTests.remove(2)
+                    next += element("ui-vstack", 4, 1)
+                    next += attr("height", "fill", 4)
+                    next += element("ui-scroll", 3, 4)
+                    next += attr("opening-height", "400", 3)
+                    next += attr("height", "fill", 3)
+                    host.apply(next)
+                    try check(owner.usableContentSize == NSSize(width: 500, height: 300),
+                              "A new scroll area made the window \(owner.usableContentSize.height) points high, \(byPerson ? "after a person" : "after the app") chose 300.")
+                    host.apply([0] + attr("height", "fixed:350", 4))
+                    try check(owner.usableContentSize.height >= 350, "The window did not grow for content that needs more room.")
+                }
+            }
+        },
+        Case("WindowFrameModelTests.chosenSizeHoldsAtOpening") {
+            var page: [UInt8] = element("ui-vstack", 2, 1)
+            page += attr("height", "fill", 2)
+            page += element("ui-scroll", 3, 2)
+            page += attr("opening-height", "400", 3)
+            page += attr("height", "fill", 3)
+            for (size, saved) in [("fit", true), ("500,300", false), ("fit", false)] {
+                try withFrameHost { host, window in
+                    if saved { window.savedFrame = NSRect(x: 100, y: 100, width: 500, height: 300) }
+                    host.apply(commandBatch(element("ui-window", 1, 0), attr("frame-name", "main", 1), attr("startup-size", size, 1),
+                                            page))
+                    let height = host.primaryWindow.usableContentSize.height
+                    if saved {
+                        try check(window.frame.height == 300, "A remembered window of 300 points came back \(window.frame.height) points high.")
+                    } else {
+                        try check(size == "fit" ? height >= 400 : height == 300, "With the size \(size) the window opened \(height) points high.")
+                    }
+                }
+            }
+        },
         Case("WindowFrameModelTests.restoresAfterFitContentBecomesRigidTest") {
             try withPresentationHost { host, window, app in
                 mountWindow(host, child: "ui-scroll")

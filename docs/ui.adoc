@@ -1714,7 +1714,8 @@ For a plain root, without a scroll area or a list, the window fits its content e
 the top stack a `width: AtLeast(n)` for a comfortable minimum. Once a scroll
 area or list appears, the window opens tall enough for its
 `opening_height`, and from then on grows only when the content around it
-needs more room. The user can resize the window; the scroll area takes the
+needs more room. A window with a `Size`, or with a size that the person chose, keeps it, and gives the
+area what is left. The user can resize the window; the scroll area takes the
 slack, within its `height`.
 
 A `Fixed` or largest height that is less than the content needs crops it, and
