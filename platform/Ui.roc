@@ -3377,10 +3377,11 @@ Ui := [].{
 		label : Signal(ctx, Str),
 		content : () -> Elem(ctx),
 		edge : PopoverEdge ?? Below,
+		background : PaneBackground ?? Standard,
 	}
 
 	## Wrap an anchor with a popover the app opens and closes through
-	## `presentation`. Escape or a click outside calls `on_dismiss`. Set
+	## `presentation`. `background` colours all of it, with its edges and its arrow. Escape or a click outside calls `on_dismiss`. Set
 	## the signal to `Dismissed` to close and dispose of its content.
 	popover : PopoverProps(ctx), Elem(ctx) -> Elem(ctx)
 	popover = |props, anchor|
@@ -3391,7 +3392,8 @@ Ui := [].{
 				Engine.attr_s("label", props.label),
 				Engine.on("dismiss", props.on_dismiss.from_payload_by(Engine.const({}), |_, _| {})),
 			]
-				|> add_set("edge", popover_edge_word(props.edge), usual.popover_edge),
+				|> add_set("edge", popover_edge_word(props.edge), usual.popover_edge)
+				|> add_set("background", pane_background_word(props.background), usual.pane_background),
 			[
 				Engine.element("ui-popover-anchor", [], [anchor]),
 				Engine.when(props.presentation.map(|state| state == Presented), props.content, || empty()),

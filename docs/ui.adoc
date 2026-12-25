@@ -502,7 +502,7 @@ the table gives a different default. Sizes are in points.
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
 | `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `selection : [SingleFile, MultipleFiles] ?? SingleFile, filters : List(Files.FileFilter) ?? [], bezel, tint, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `folders : [Refuse, Take] ?? Refuse`, `padding : Insets ?? All(16), radius : U32 ?? 10, outline : DropOutline ?? Always, width : Length ?? Fill, height`
-| `PopoverProps(ctx)` | `presentation : Signal(ctx, PopoverPresentation), on_dismiss : HandlerOf(ctx, {}), label : Signal(ctx, Str), content : () -> Elem(ctx)` (required), `edge : PopoverEdge ?? Below`
+| `PopoverProps(ctx)` | `presentation : Signal(ctx, PopoverPresentation), on_dismiss : HandlerOf(ctx, {}), label : Signal(ctx, Str), content : () -> Elem(ctx)` (required), `edge : PopoverEdge ?? Below, background : PaneBackground ?? Standard`
 | `PopoverPresentation` | `[Presented, Dismissed]`
 | `PopoverEdge` | `[Above, Below, Leading, Trailing]`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
@@ -1366,8 +1366,8 @@ and drawing surfaces can cover the material.
 `Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))` for warm paper. The page, the
 status bar, the title bar and the toolbar all show it, with each `title_bar`, so no line
 divides them. The page stays where it is. A `Standard` title bar loses the line that AppKit draws under it.
-An inspector shows it too, and a sheet has the colour of its window. A popover and an alert
-keep the system's material, and so does a sidebar until it gets a <<window-panes,`background`>>. A colour that lets some through,
+An inspector shows it too, and a sheet has the colour of its window. An alert
+keeps the system's material, and so do a popover and a sidebar until they get a <<popover-background,`background`>>. A colour that lets some through,
 such as `Separator`, is drawn over the usual one. Check that `Label` and
 `SecondaryLabel` are easy to read on the colour in light and in dark.
 
@@ -1967,6 +1967,16 @@ presentation animation.
 
 See xref:windows.adoc#show-details-in-a-popover[Show details in a popover]
 for a controlled popover that protects a draft.
+
+[#popover-background]
+=== The colour of a popover
+
+[specs="tests/apps/builders/tests/specs/popover-background.scm"]
+`background: Solid(color)` colours the whole popover, with its edges and its arrow, in place of AppKit's
+material. The content keeps its place and size. Give an `Adaptive` colour for light and dark, and check that `Label`
+and `SecondaryLabel` are easy to read on it. A colour that lets some through is drawn over the window's usual one. A `Ui.box` with a
+`fill` around the content would end before the edges and leave the arrow as it is. When a popover that is open
+changes between `Standard` and a colour, it closes and opens again without `on_dismiss`.
 
 [#form-grid]
 == Form grids

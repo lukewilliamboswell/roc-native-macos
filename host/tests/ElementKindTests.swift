@@ -182,6 +182,7 @@ enum ElementKindTests {
         case ("ui-toolbar", "display"): "toolbar_display"
         case ("ui-alert", "style"): "alert_style"
         case ("ui-popover", "edge"): "popover_edge"
+        case ("ui-popover", "background"): "pane_background"
         case ("ui-surface", "shader-warp"), ("ui-surface", "shader-composite"), ("ui-surface", "shader-params"), ("ui-surface", "shader-colors"): "shader"
         case ("ui-surface", "background"): "background"
         case ("ui-stepper", "ends"): "stepper_ends"
@@ -801,7 +802,7 @@ enum ElementKindTests {
                 let panes = try require(host.primaryWindow.panes, "Missing panes.")
                 words.append("\(panes.has("sidebar")) \(panes.has("inspector")) \(panes.isCollapsed(node)) \(panes.pane(of: node)?.fill?.description ?? "none")")
             case "ui-row": words.append("section \(ListBox.isSectionWord(node.attrs["kind"]))")
-            case "ui-popover": words.append("\(node.popoverEdge(for: NSView()).rawValue)")
+            case "ui-popover": words.append("\(node.popoverEdge(for: NSView()).rawValue) \(node.popoverFill ?? "none")")
             case "ui-menu-item":
                 let item = try require(host.menuMirror.item(node), "Missing menu item.")
                 words.append("\(item.title) \(item.isEnabled) \(item.state.rawValue) \(item.image != nil)")
@@ -1337,7 +1338,7 @@ enum ElementKindTests {
             let popover = try require(node.parent, "Missing popover.")
             return host.shownNode(node) === child && host.shownNode(popover) === child
         },
-        Fixture("popover", paint: [("presentation", "presented")], model: [("label", "Details"), ("edge", "trailing")]) { host, node in
+        Fixture("popover", paint: [("presentation", "presented"), ("background", "solid:teal")], model: [("label", "Details"), ("edge", "trailing")]) { host, node in
             let anchor = insert(host, "ui-popover-anchor", in: node)
             let child = text(host, "Anchor", in: anchor)
             _ = text(host, "Popover content", in: node)

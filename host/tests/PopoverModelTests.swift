@@ -105,6 +105,7 @@ enum PopoverModelTests {
                 }
             }
         },
+        Case("PopoverModelTests.aColourReachesTheEdges") { try aColourReachesTheEdges() },
         Case("PopoverModelTests.dismissalBelongsToThePresentedSheet") {
             try AlertTests.withHost { host in
                 host.specSteps = SpecSteps("roc-spec 1\n")
@@ -161,6 +162,50 @@ enum PopoverModelTests {
             host.apply([0] + element("ui-popover", 10, 0) + attr("presentation", "open", 10))
         },
     ]
+
+    /// The colour is behind all of the popover, and the content has the size and the place on the screen
+    /// that it has without one. Nothing else opens the popover again.
+    private static func aColourReachesTheEdges() throws {
+        _ = NSApplication.shared
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            let window = host.primaryWindow.window
+            window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
+            window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            var batch = [0] + element("ui-popover", 10, 0) + attr("presentation", "presented", 10) + listen("dismiss", at: 10, handler: 70)
+            batch += element("ui-popover-anchor", 11, 10) + element("ui-button", 12, 11) + attr("width", "fixed:80", 12)
+            batch += element("ui-box", 13, 10) + attr("width", "fixed:160", 13) + attr("height", "fixed:90", 13)
+            host.apply(batch)
+            @MainActor func look() throws -> (popover: NSWindow, holder: NSRect, content: NSRect) {
+                let entry = try require(host.primaryWindow.popover(host.node(10)), "Missing popover.")
+                let popover = try require(entry.nativeWindow, "The popover is not shown."), holder = try require(entry.holder, "Missing holder.")
+                let content = try require(host.node(13).view, "Missing content.")
+                holder.layoutSubtreeIfNeeded()
+                return (popover, holder.convert(holder.bounds, to: nil), popover.convertToScreen(content.convert(content.bounds, to: nil)))
+            }
+            let usual = try look()
+            try check(usual.holder.size == usual.content.size && usual.holder.width < usual.popover.frame.width, "AppKit's popover has \(usual).")
+            for word in ["solid:adaptive:00ff00:00ff00", "solid:adaptive:0000ff:0000ff"] {
+                host.apply([0] + attr("background", word, 10))
+                let own = try look(), holder = try require(host.primaryWindow.popover(host.node(10))?.holder, "Missing holder.")
+                try check(own.holder.size == own.popover.frame.size && own.content == usual.content, "With \(word) the popover has \(own), and \(usual) without.")
+                let picture = try require(holder.bitmapImageRepForCachingDisplay(in: holder.bounds), "No picture.")
+                holder.cacheDisplay(in: holder.bounds, to: picture)
+                let corner = try require(picture.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB), "No colour.")
+                let (most, other) = word.contains("0000ff") ? (corner.blueComponent, corner.greenComponent) : (corner.greenComponent, corner.blueComponent)
+                try check(corner.alphaComponent == 1 && most > max(other, corner.redComponent) + 0.3, "With \(word) the edge is \(corner).")
+            }
+            host.apply([0] + attr("width", "fixed:200", 13))
+            try check(try look().content.width == 200, "Wider content has \(try look()).")
+            host.apply([0] + attr("width", "fixed:160", 13) + AlertTests.attr("presentation", "dismissed", at: 10))
+            host.apply([0] + attr("presentation", "presented", 10))
+            try check(try look().content == usual.content, "Opened again, the popover has \(try look()).")
+            host.apply([0] + attr("background", "standard", 10))
+            let after = try look()
+            try check(after.holder == usual.holder && after.content == usual.content, "Without the colour the popover has \(after).")
+            try check(AlertTests.events.isEmpty, "The app heard of a dismissal.")
+        }
+    }
 
     private static func drivenLocatorRequiresContent() throws {
         try AlertTests.withHost { host in

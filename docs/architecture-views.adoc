@@ -512,7 +512,9 @@ slot stays in place when its branch is empty. While `presentation` is
 `presented`, the engine mounts the second element child. The owning `WindowHost` lays out that
 content in a separate holder bounded to the window's room. The
 `label` names the holder for accessibility and `edge` sets AppKit's
-preferred placement.
+preferred placement. `background` is `standard`, also if it is missing, or `solid:` and a colour. With a colour
+the host sets `NSPopover.hasFullSizeContent`, so that the holder reaches under the edges and the arrow,
+and puts the content in its safe area.
 
 After batch layout, the host shows the popover only when its anchor
 has a window and nonempty bounds and its content is mounted. It

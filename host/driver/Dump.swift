@@ -165,7 +165,8 @@ extension WindowHost {
         if n.name == "ui-popover" {
             let anchor = n.popoverAnchor?.children.first { $0.layoutName != nil }
             let children = [anchor, n.popoverContent].compactMap { $0 }.map(DumpItem.node)
-            return ("popover :presentation \(n.attrs["presentation"] ?? "dismissed")", children)
+            let background = n.attrs["background"].map { " :background \($0.dropFirst("solid:".count))" } ?? ""
+            return ("popover :presentation \(n.attrs["presentation"] ?? "dismissed")\(background)", children)
         }
         if n.name == "ui-hover" {
             return (name + (hovered.contains { $0 === n } ? " :pointer-inside #t" : ""), named)

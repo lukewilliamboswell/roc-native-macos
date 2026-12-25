@@ -9,6 +9,14 @@ extension Node {
     var popoverPresented: Bool { attrs["presentation"] == "presented" }
     var popoverLabel: String { attrs["label"] ?? "" }
 
+    /// The word of the colour that the app put behind the content, or nil for AppKit's material.
+    var popoverFill: String? {
+        let word = attrs["background"] ?? "standard"
+        if word == "standard" { return nil }
+        guard word.hasPrefix("solid:") else { fatal("ui-popover: unknown background \(word)") }
+        return String(word.dropFirst("solid:".count))
+    }
+
     func popoverEdge(for anchor: NSView) -> NSRectEdge {
         let leftToRight = anchor.userInterfaceLayoutDirection == .leftToRight
         switch attrs["edge"] ?? "below" {
@@ -33,7 +41,7 @@ protocol PopoverPresenting: AnyObject {
 
 @MainActor
 final class NativePopover: NSObject, PopoverPresenting, NSPopoverDelegate {
-    let popover = NSPopover()
+    private(set) var popover = NSPopover()
     var requestDismissal: (() -> Void)?
 
     var window: NSWindow? { popover.contentViewController?.view.window }
@@ -41,6 +49,11 @@ final class NativePopover: NSObject, PopoverPresenting, NSPopoverDelegate {
     func show(anchor: NSView, edge: NSRectEdge, holder: NSView, animates: Bool) {
         let controller = NSViewController()
         controller.view = holder
+        // The content view then reaches under the edges and the arrow, and its safe area ends at them.
+        // A popover that was shown keeps its window, whose layout does not follow a change of this.
+        let reachesEdges = (holder as? PopoverContentView)?.fill != nil
+        if popover.hasFullSizeContent != reachesEdges { popover = NSPopover() }
+        popover.hasFullSizeContent = reachesEdges
         popover.contentViewController = controller
         popover.behavior = .transient
         popover.animates = animates
@@ -77,7 +90,10 @@ final class PopoverHost {
     /// Also when AppKit doesn't show the popover.
     private(set) weak var anchorView: NSView?
     private weak var shownWindow: NSWindow?
-    private(set) var holder: ContentView?
+    private var content: PopoverContentView?
+    var holder: ContentView? { content }
+    /// What the content needs, without the room that a filled holder has for the edges.
+    private var size = NSSize.zero
     private var child: NSView?
     private var page: PageView?
     let node: Node
@@ -120,11 +136,11 @@ final class PopoverHost {
         if dismissalID == id { dismissalID = nil }
     }
 
-    func sync(anchor: NSView?, content: (view: NSView, item: LayoutItem)?, owner: WindowHost, driven: Bool,
+    func sync(anchor: NSView?, content shown: (view: NSView, item: LayoutItem)?, owner: WindowHost, driven: Bool,
               measure: Bool) {
         self.driven = driven
         anchorView = anchor
-        guard alive, node.popoverPresented, let content else {
+        guard alive, node.popoverPresented, let content = shown else {
             dismissalID = nil
             close()
             unhold()
@@ -132,12 +148,16 @@ final class PopoverHost {
         }
         let targetWindow = anchor?.window
         let canShow = !driven && targetWindow != nil && anchor?.bounds.isEmpty == false
-        if shownAnchor !== anchor || shownWindow !== targetWindow || !canShow { close() }
-        let holder = holder ?? PopoverContentView(tracksPointer: false)
+        let fill = node.popoverFill
+        // AppKit decides how far the content reaches when it shows the popover.
+        let refilled = self.content.map { ($0.fill == nil) != (fill == nil) } ?? false
+        if shownAnchor !== anchor || shownWindow !== targetWindow || !canShow || refilled { close() }
+        let holder = self.content ?? PopoverContentView(tracksPointer: false)
+        holder.fill = fill
         let changed = child !== content.view
         if changed {
             unhold()
-            self.holder = holder
+            self.content = holder
             child = content.view
             let page = PageView()
             page.document.hold(content.view, content.item)
@@ -145,6 +165,7 @@ final class PopoverHost {
             page.autoresizingMask = [.width, .height]
             page.frame = holder.bounds
             holder.addSubview(page)
+            holder.page = page
             self.page = page
         }
         holder.setAccessibilityElement(true)
@@ -155,8 +176,11 @@ final class PopoverHost {
             let room = owner.windowRoom()
             // Text wraps to the room, so the width comes first.
             let width = min(max(1, page.fit().width, page.naturalWidth), room.width)
-            let size = NSSize(width: width, height: min(max(1, page.fit(width: Double(width)).height), room.height))
-            holder.setFrameSize(size)
+            size = NSSize(width: width, height: min(max(1, page.fit(width: Double(width)).height), room.height))
+            // A holder that was shown keeps its safe area for a while.
+            let edges = showing ? holder.safeAreaInsets : NSEdgeInsets()
+            holder.setFrameSize(NSSize(width: size.width + edges.left + edges.right, height: size.height + edges.top + edges.bottom))
+            holder.placePage()
             page.place()
             if showing { presenter.resize(size) }
         }
@@ -195,6 +219,9 @@ final class PopoverHost {
         holder?.windowHost = nil
         holder?.trackPointer(false)
         presenter.close()
+        // The next popover opens with the size of the content alone.
+        content?.setFrameSize(size)
+        content?.placePage()
     }
 
     private func unhold() {
@@ -203,12 +230,31 @@ final class PopoverHost {
         page = nil
         child?.removeFromSuperview()
         child = nil
-        holder = nil
+        content = nil
     }
 }
 
 @MainActor
 private final class PopoverContentView: ContentView {
+    var fill: String? { didSet { if fill != oldValue { needsDisplay = true } } }
+    weak var page: PageView?
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let fill else { return }
+        WindowFill.color(fill).setFill()
+        NSBezierPath(rect: bounds).fill()
+    }
+
+    func placePage() {
+        if let page, page.frame != safeAreaRect { page.frame = safeAreaRect }
+    }
+
+    override func layout() {
+        placePage()
+        super.layout()
+    }
+
     // AppKit owns the native popover window. Its content view is our end
     // of the responder chain for keys that the popover's controls decline.
     override func keyDown(with event: NSEvent) {

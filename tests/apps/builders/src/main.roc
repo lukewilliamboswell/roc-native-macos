@@ -73,6 +73,7 @@ main = Engine.program_store(
 		"frameless" => frameless()
 		"list-lines" => list_lines()
 		"selection-shapes" => selection_shapes()
+		"popover-background" => popover_background()
 		"list-fill" => list_fill()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
@@ -955,6 +956,29 @@ popovers = || Ui.hstack(
 		popover_sample("Trailing", Trailing),
 	],
 )
+
+## A popover of AppKit's own look, and one in a colour that is in its arrow too.
+popover_background : () -> Elem(Engine.StoreRoot(_))
+popover_background = || {
+	sample = |label, edge, background| Engine.state(
+		Bool.False,
+		|open| Ui.popover(
+			{
+				label: Engine.const(label),
+				edge,
+				background,
+				presentation: open.signal().map(|is_open| if (is_open) Presented else Dismissed),
+				on_dismiss: open.update(|_| Bool.False),
+				content: || Ui.vstack({ padding: All(12) }, [Ui.text(Engine.const("The ${label} popover"), {}), Ui.text("Oval leaves", { color: SecondaryLabel }), Ui.button(Engine.const("Close ${label}"), { on_press: open.update(|_| Bool.False) })]),
+			},
+			Ui.button(Engine.const("Open ${label}"), { on_press: open.update(|_| Bool.True) }),
+		),
+	)
+	Ui.vstack(
+		{ width: Fixed(420), height: Fixed(260), padding: All(20), align: Leading },
+		[sample("usual", Trailing, Standard), Ui.spacer(), sample("green", Trailing, Solid(Adaptive({ light: 0xdcebd2, dark: 0x24351f })))],
+	)
+}
 
 popover_sample : Str, Ui.PopoverEdge -> Elem(ctx)
 popover_sample = |label, edge| Engine.state(
