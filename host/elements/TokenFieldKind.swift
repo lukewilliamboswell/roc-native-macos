@@ -82,6 +82,16 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
             field.settle(node: n, host: host, edited: false)
             return true
         }
+        if name == "style" {
+            switch value ?? "standard" {
+            case "standard": field.tokenStyle = .default
+            case "squared": field.tokenStyle = .squared
+            case "plain-squared": field.tokenStyle = .plainSquared
+            case let other: fatal("token style \(other) is not standard, squared or plain-squared")
+            }
+            field.forgetLines()
+            return true
+        }
         return host.applyField(field, n, name, value)
     }
 

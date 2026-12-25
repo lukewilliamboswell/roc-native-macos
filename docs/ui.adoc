@@ -451,7 +451,7 @@ the table gives a different default. Sizes are in points.
 | `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
 | `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
-| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
+| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Proportional, digits : Digits ?? Standard, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
@@ -467,8 +467,8 @@ the table gives a different default. Sizes are in points.
 | `TimePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, ClockTime)` (required), `precision : [Minutes, Seconds] ?? Minutes, style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
-| `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : Signal(ctx, List(Choice))` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
-| `SegmentedProps(ctx)` | as `ChoiceProps`, with `tint : Tint ?? Standard`
+| `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : Signal(ctx, List(Choice))` and `on_change : Handler(ctx)` (required), `enabled, bezel : Bezel ?? Push, tint : Tint ?? Standard, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `SegmentedProps(ctx)` | as `ChoiceProps`, without `bezel`
 | `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : Signal(ctx, List(Choice)), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular, tint: Standard`.
 | `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, tint : Tint ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, rendering : SymbolRendering ?? Monochrome, style : TextStyle ?? Body` (the symbol is sized as that text), `weight : Weight ?? Standard` (in place of the style's), `scale : SymbolScale ?? Medium`, frame
@@ -1027,6 +1027,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title. The control gives it its colour, size and weight
 | `DateLimit` | `NoLimit` or `Limit(GregorianDate)` for an inclusive bound
+| `TokenStyle` | `Standard`, `Squared`, or `PlainSquared`
 | `DatePickerStyle` | `FieldAndStepper`, `Field`, or `Calendar`
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
 | `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`
@@ -1096,7 +1097,7 @@ Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
 | Control | AppKit property | What has the colour
 
 | `button`, `submit_button`, `file_button` | `NSButton.bezelColor`, and `contentTintColor` with `bezel: Borderless` | The bezel of `Push` and `FlexiblePush`, or the title and symbol of `Borderless`. The other bezels stay as they are
-| `menu_button` | `contentTintColor` | The title and symbol with `bezel: Borderless`. The other bezels stay as they are
+| `menu_button`, `dropdown` | `contentTintColor` | The title and symbol with `bezel: Borderless`. The other bezels stay as they are
 | `checkbox`, `aggregate_checkbox`, `radio_group` | `NSButton.contentTintColor` | The box or the button while it is on or shows a dash. The title keeps the colour of a title
 | `slider` | `NSSlider.trackFillColor` | The track up to the thumb. A slider with `ticks` has none
 | `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
@@ -1112,15 +1113,35 @@ selected have the bezel of a button, and the control is a few points smaller, as
 stand near each other a tint, or none.
 
 AppKit chooses black or white for the title on a tinted bezel, makes the colour darker or lighter during
-a press and pale while the control is disabled. In a window that is not active, a bezel, a selected
-segment and a track are grey, as they are without a tint. A borderless title, and a level, keep their colour there.
+a press and pale while the control is disabled. In a window that is not active, a bezel, a checkbox, a radio button,
+a selected segment and a track are grey, as they are without a tint. A borderless title, and a level, keep their colour there.
 A title without a bezel has exactly the colour you give, so choose one that can be read
 on the window in light and dark: `Yellow` cannot in a light one.
 
 These controls have no `tint`, because AppKit has no public property for it: switches, steppers, disclosure
-triangles, progress bars and spinners, dropdowns, text fields, and date and time pickers. Toolbar items have a
+triangles, progress bars and spinners, combo boxes, tokens, text fields, and date and time pickers. Toolbar items have a
 tint only from macOS 26 on. The buttons of an alert keep the look of every alert. A
 link keeps the system's link colour, and a colour well shows the colour that it holds.
+
+[specs="tests/apps/builders/tests/specs/choice-looks.scm"]
+[#neutral-controls]
+==== Without the accent colour
+
+A dropdown and a token field have the user's accent colour in them, or a light form of it. Beside a tint of
+your own, a look without that colour can fit better:
+
+[source,roc]
+----
+Ui.dropdown(unit, { label: "Units", choices, on_change: pick, bezel: Toolbar })
+Ui.token_field(tags, { label: "Tags", on_change: save, style: PlainSquared })
+----
+
+* A dropdown with the bezel `Push` has the accent colour behind its arrows. `FlexiblePush`, `Toolbar`,
+  `AccessoryBar`, `Badge` and `SmallSquare` have grey arrows, and `Borderless` shows only the title and the
+  arrows, in the `tint` if it has one. `Badge` looks the same while it is disabled. `Circular` and `Help`
+  have no room for the title.
+* `style: PlainSquared` draws tokens without a fill, with a comma between them. They are still tokens: the
+  user selects, deletes and drags each one as a whole.
 
 VoiceOver does not say a colour, so say with a title, a symbol or a value what a tint stands for.
 

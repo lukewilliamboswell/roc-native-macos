@@ -49,6 +49,7 @@ main = Engine.program_store(
 		"number-controls" => number_controls()
 		"slider-marks" => slider_marks()
 		"tints" => tints()
+		"choice-looks" => choice_looks()
 		"live-choices" => live_choices()
 		"pickers" => pickers()
 		"toggles" => toggles()
@@ -378,6 +379,44 @@ tints = || {
 			tinted("Off", Tinted(Purple), Engine.const(Bool.False)),
 			Ui.form({ on_submit: Engine.does([]) }, [Ui.submit_button("Submit", { tint: Tinted(Teal) })]),
 			Ui.tabs("One", { label: "Pages", tint: Tinted(Teal), choices: Ui.choices(["One", "Two"]), on_change: Engine.does([]), page: |page| Ui.text(Engine.const(page), {}) }),
+		],
+	)
+}
+
+## Each bezel of a dropdown and each style of tokens, enabled and disabled.
+choice_looks : () -> Elem(Engine.StoreRoot(_))
+choice_looks = || {
+	on = Engine.const(Bool.True)
+	off = Engine.const(Bool.False)
+	choices = Engine.const(Ui.choices(["Apple", "Pear"]))
+	dropdown = |name, bezel, tint, enabled| Ui.dropdown(cells.fruit.signal(), { label: Engine.const(name), choices, bezel, tint, enabled, on_change: Engine.handle(|key| [cells.fruit.set(key)]) })
+	pair = |name, bezel, tint| Ui.form_row([
+		Ui.text(Engine.const(name), {}),
+		Ui.hstack({}, [dropdown(name, bezel, tint, on), dropdown("${name} off", bezel, tint, off)]),
+	])
+	tokens = |name, style| Ui.form_row([
+		Ui.text(Engine.const(name), {}),
+		Ui.token_field(Engine.const(["Ash", "Elm tree"]), { label: Engine.const(name), style, on_change: Engine.handle(|_| []), width: Fixed(220) }),
+	])
+	Ui.vstack(
+		{ padding: All(12) },
+		[
+			Ui.form_grid(
+				{},
+				[
+					pair("Push", Push, Standard),
+					pair("Flexible push", FlexiblePush, Standard),
+					pair("Toolbar", Toolbar, Standard),
+					pair("Accessory bar", AccessoryBar, Standard),
+					pair("Badge", Badge, Standard),
+					pair("Small square", SmallSquare, Standard),
+					pair("Borderless", Borderless, Standard),
+					pair("Borderless purple", Borderless, Tinted(Purple)),
+					tokens("Standard tokens", Standard),
+					tokens("Squared tokens", Squared),
+					tokens("Plain tokens", PlainSquared),
+				],
+			),
 		],
 	)
 }

@@ -647,15 +647,15 @@ apply to the system font.
 `outline` (drop zone)::
 `always, while-dragging`. AppKit: the dashed stroke of the zone, or none. The stroke while files are over it is the same with both.
 
-`bezel` (button)::
+`bezel` (button, menu button, dropdown)::
 `push, flexible-push, toolbar, accessory-bar, badge`, `circular, small-square, borderless, help`. AppKit: `NSButton.bezelStyle`. The
 `borderless` bezel sets `isBordered = false`. The `help` bezel moves the
 button’s title to its accessibility label so AppKit draws the question mark.
 
-`tint` (button, file button, menu button, checkbox, radio group, slider, segmented, level)::
+`tint` (button, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level)::
 `standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a
 border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor`;
-`NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button uses only
+`NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button and a dropdown use only
 `contentTintColor`, because AppKit keeps a dark title on the bezels of a pop-up button that it tints. A
 segmented control gets the colour for its window's appearance, again at each change of that,
 because AppKit can draw the light form of a dynamic colour in a dark window. It does the same with the title of a
@@ -665,6 +665,9 @@ enabled or disabled.
 `text` (tooltip)::
 Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.
 Empty text clears both. A text change alone skips layout.
+
+`style` (token field)::
+`standard, squared, plain-squared`. AppKit: `NSTokenField.tokenStyle`.
 
 `bezel` (text field)::
 `square, rounded`. AppKit: `NSTextField.bezelStyle`.

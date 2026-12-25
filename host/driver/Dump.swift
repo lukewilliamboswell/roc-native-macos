@@ -267,7 +267,7 @@ extension WindowHost {
             if box.rowCount > 3 { items.append(.form("(more)")) }
             return (head, items)
         case let popup as NSPopUpButton:
-            return ("\(name) \(Host.quote(popup.titleOfSelectedItem ?? "")) :items (\(popup.itemTitles.map(Host.quote).joined(separator: " ")))", [])
+            return ("\(name) \(Host.quote(popup.titleOfSelectedItem ?? "")) :items (\(popup.itemTitles.map(Host.quote).joined(separator: " ")))\(looks(n, ["bezel": "push", "tint": "standard"]))", [])
         case let control as NSSegmentedControl:
             let titles = (0..<control.segmentCount).map { Host.quote(control.label(forSegment: $0) ?? "") }
             let chosen = control.selectedSegment >= 0 ? " :selected \(Host.quote(control.label(forSegment: control.selectedSegment) ?? ""))" : ""
@@ -292,7 +292,7 @@ extension WindowHost {
         case let field as TokenField:
             let label = Host.quote(n.controlLabel)
             let tokens = field.committed.map(Host.quote).joined(separator: " ")
-            return ("\(name) \(label) :tokens (\(tokens))\(field.isEnabled ? "" : " :enabled #f")", [])
+            return ("\(name) \(label) :tokens (\(tokens))\(looks(n, ["style": "standard"]))\(field.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-secure-field":
             let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])

@@ -66,6 +66,12 @@ final class TokenField: NSTokenField, LayoutMeasuring, TypedControl {
         }
     }
 
+    /// The tokens take another space from now on.
+    func forgetLines() {
+        laid = nil
+        onResize?()
+    }
+
     private func linesHeight(width: CGFloat) -> CGFloat {
         guard let cell = cell as? NSTextFieldCell else { return 0 }
         let bounds = NSRect(x: 0, y: 0, width: frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: 0)).width,

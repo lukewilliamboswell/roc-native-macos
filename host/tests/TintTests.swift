@@ -21,14 +21,16 @@ enum TintTests {
                 try check(button.bezelColor == nil && button.contentTintColor == nil, "The tint stayed.")
             }
         },
-        Case("TintTests.aMenuButtonTintsItsTitleAlone") {
-            try withControl("menu-button") { host, node in
+        Case("TintTests.aPopUpButtonTintsItsTitleAlone") {
+            for kind in ["menu-button", "dropdown"] { try withControl(kind) { host, node in
                 let button = try require(node.view as? NSPopUpButton, "Expected a pop-up button.")
                 host.setAttr(node, "tint", "purple")
                 try check(button.bezelColor == nil && button.contentTintColor == nil, "AppKit keeps the title dark on the bezel, so it takes no tint.")
                 host.setAttr(node, "bezel", "borderless")
                 try check(button.contentTintColor == .systemPurple, "Without a bezel the title has no tint.")
-            }
+                host.setAttr(node, "bezel", nil)
+                try check(button.isBordered && button.bezelStyle == .push && button.contentTintColor == nil, "The bezel came back with a tint on the title.")
+            } }
         },
         Case("TintTests.aSelectedSegmentHasTheColourForItsWindow") {
             try withControl("segmented") { host, node in

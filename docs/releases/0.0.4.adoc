@@ -1238,3 +1238,6 @@ new `digits` goes with any design, also with the new ones, `Rounded` and `Serif`
 popovers, and `(screenshot "name" :inactive)` shows it behind another app's window. It showed the content alone, always
 as inactive. A demo's frames have the title bar too. See
 xref:../specs.adoc#what-a-screenshot-shows[what a screenshot shows].
+
+`Ui.dropdown` takes a `bezel`, and `Ui.token_field` a `style`, for a look without the accent colour
+(xref:../ui.adoc#neutral-controls[Without the accent colour]).

@@ -145,6 +145,7 @@ enum ElementKindTests {
         case ("ui-drop-zone", "radius"): "drop_radius"
         case ("ui-drop-zone", "outline"): "drop_outline"
         case ("ui-drop-zone", _): nil
+        case ("ui-token-field", "style"): "token_style"
         case ("ui-grid", "columns"): "grid_columns"
         case ("ui-form-grid", "columns"): "form_columns"
         case ("ui-split", "axis"): "split_axis"
@@ -739,6 +740,7 @@ enum ElementKindTests {
             case let radio as RadioGroup: words.append("\(radio.vertical)")
             case let search as NSSearchField:
                 words.append("\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue)")
+            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.tokenStyle.rawValue)")
             case let field as NSTextField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue)")
             case let image as NSImageView: words.append("\(String(describing: image.symbolConfiguration).replacing(#/0x[0-9a-f]+/#, with: "")) \(String(describing: image.contentTintColor))")
             case let picture as RocHost.Picture: words.append(picture.scaling)
@@ -1127,9 +1129,9 @@ enum ElementKindTests {
                 && editor?.isEditable == false && editor?.isSelectable == false && editor?.isAccessibilityEnabled() == false
                 && editor?.accessibilityLabel() == "Control label"
         },
-        Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen")] + controlLayout,
+        Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout,
                 paint: controlLabel, model: [("completions", "Brown\nBlack")]) { _, _, view in
-            view.committed == ["Blue", "Green"] && view.placeholderString == "Add tags" && !view.isEnabled
+            view.tokenStyle == .squared && view.committed == ["Blue", "Green"] && view.placeholderString == "Add tags" && !view.isEnabled
                 && view.accessibilityLabel() == "Control label"
         },
     ]
@@ -1146,8 +1148,8 @@ enum ElementKindTests {
     }
 
     private static let choices: [Fixture] = [
-        Fixture("dropdown", NSPopUpButton.self, layout: choiceLayout, paint: controlLabel) { _, _, view in
-            view.itemTitles == ["First", "Second"] && view.indexOfSelectedItem == 1 && view.controlSize == .small
+        Fixture("dropdown", NSPopUpButton.self, layout: choiceLayout + [("bezel", "borderless")], paint: controlLabel + [("tint", "purple")]) { _, _, view in
+            view.contentTintColor == .systemPurple && view.itemTitles == ["First", "Second"] && view.indexOfSelectedItem == 1 && view.controlSize == .small
                 && view.accessibilityLabel() == "Control label" && !view.isEnabled
         },
         Fixture("segmented", NSSegmentedControl.self, layout: choiceLayout + [("tint", "purple")], paint: controlLabel) { _, _, view in

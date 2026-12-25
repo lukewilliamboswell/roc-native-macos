@@ -17,6 +17,8 @@
     (choose (radio-group "Paper") "Letter")
     (expect-tree (radio-group "Paper") (radio-group "Paper" :items ("A4" "Letter") :selected "Letter" :tint purple))
     (expect-tree (checkbox "Print a proof") (checkbox "Print a proof" :checked #t :tint purple))
+    (choose (dropdown "Tray") "Lower tray")
+    (expect-tree (dropdown "Tray") (dropdown "Lower tray" :items ("Upper tray" "Lower tray") :bezel borderless :tint purple))
     (screenshot "selection")
     (slide (slider "Opacity") 35)
     (expect-visible (text "35%"))

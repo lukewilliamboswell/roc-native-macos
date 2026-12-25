@@ -44,6 +44,10 @@ final class Popup: NSPopUpButton, NSMenuDelegate, ChoiceControl {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { contextMenu }
+
+    /// AppKit leaves most bezels of a pop-up button as they are, and keeps a dark title on
+    /// those that it does tint, so only a button without one takes the colour.
+    func setTint(_ n: Node) { contentTintColor = isBordered ? nil : Host.tint(n.attrs["tint"]) }
 }
 
 @MainActor
@@ -60,7 +64,7 @@ final class DropdownKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "tint": return true
         default: return false
         }
     }
@@ -73,6 +77,10 @@ final class DropdownKind: ElementHandler, ElementKind {
             host.applyChoices(n, popup)
         case "value":
             host.applyChoice(popup, value)
+        case "bezel":
+            host.setBezel(popup, value ?? "push")
+            popup.setTint(n)
+        case "tint": popup.setTint(n)
         case "size":
             host.applyControlSize(popup, value)
         case "enabled":

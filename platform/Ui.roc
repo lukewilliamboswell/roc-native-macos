@@ -1754,6 +1754,10 @@ Ui := [].{
 		on_typing : Handler(ctx),
 	}
 
+	## How a token is drawn (NSTokenField.TokenStyle). `Standard` and `Squared` have
+	## a fill in a light form of the accent colour. `PlainSquared` has none.
+	TokenStyle : [Standard, Squared, PlainSquared]
+
 	## The handler receives the entire requested list after a token edit.
 	TokenFieldProps(ctx) := {
 		label : Signal(ctx, Str),
@@ -1761,6 +1765,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_change : HandlerOf(ctx, List(Str)),
 		completions : [NoCompletions, Completing(TokenCompletions(ctx))] ?? NoCompletions,
+		style : TokenStyle ?? Standard,
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
@@ -1778,6 +1783,7 @@ Ui := [].{
 			.append(Engine.attr_s("tokens", tokens.map(UiWords.token_lines)))
 			.append(Engine.on("change", props.on_change.from_payload_by(Engine.const({}), |_, word|
 				UiWords.parse_token_lines(word))))
+			|> add_set("style", token_style_word(props.style), usual.token_style)
 			|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 			|> add_control(props.enabled, props.size)
 		wrap_labeled(
@@ -2337,20 +2343,28 @@ Ui := [].{
 		choices : Signal(ctx, List(Choice)),
 		on_change : Handler(ctx),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		bezel : Bezel ?? Push,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? Auto,
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Show the label for the selected key in a pop-up menu.
+	## Show the label for the selected key in a pop-up menu. Only the bezel `Push`
+	## has the accent colour behind its arrows. With `Borderless` it takes a `tint`.
 	## VoiceOver names the control from `props.label`.
 	dropdown : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
 	dropdown = |selected, props| {
 		labeled = { tag: "ui-dropdown", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
-		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
+		wrap_labeled(
+			labeled,
+			choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
+				|> add_set("bezel", bezel_word(props.bezel), usual.button_bezel)
+				|> add_set("tint", tint_word(props.tint), usual.tint),
+		)
 	}
 
-	## As `ChoiceProps`, with a colour for the selected segment.
+	## The choices of a segmented control, with a colour for the selected segment.
 	SegmentedProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
@@ -3878,6 +3892,7 @@ usual = {
 	spoken: "",
 	ticks: "none",
 	field_bezel: "square",
+	token_style: "standard",
 	placement: "leading",
 	step: "1",
 	stepper_ends: "stops",
@@ -4193,6 +4208,15 @@ labelled_field = |name, value, props, suggestions| {
 		},
 	)
 }
+
+token_style_word : Ui.TokenStyle -> Str
+token_style_word = |style| match style {
+	Standard => "standard"
+	Squared => "squared"
+	PlainSquared => "plain-squared"
+}
+
+expect [Standard, Squared, PlainSquared].map(token_style_word) == ["standard", "squared", "plain-squared"]
 
 date_limit_word : Ui.DateLimit -> Str
 date_limit_word = |limit| match limit {
