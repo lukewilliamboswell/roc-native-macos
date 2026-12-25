@@ -441,8 +441,10 @@ Ui := [].{
 	## control to VoiceOver, so an icon-only button keeps one.
 	TitleDisplay : [Visible, Hidden]
 
-	## The line around a box: none, solid or dashed, in points.
-	Border : [NoBorder, Line({ color : Color, width : U32 }), Dashed({ color : Color, width : U32 })]
+	## The line around a box: none, solid or dashed, in points. `Sides` draws
+	## a straight line along each edge that has a width, and the box's rounded
+	## corners cut off their ends.
+	Border : [NoBorder, Line({ color : Color, width : U32 }), Dashed({ color : Color, width : U32 }), Sides({ color : Color, widths : Edges })]
 
 	## The scale of an SF Symbol relative to its text style. Images default
 	## to `Medium`.
@@ -640,11 +642,73 @@ Ui := [].{
 	form_row : List(Elem(ctx)) -> Elem(ctx)
 	form_row = |cells| Engine.element("ui-form-row", [], cells)
 
+	## What a box is filled with: a colour by its name, a colour that the app
+	## already holds as a `Color`, a material, or a gradient. `Material` blurs
+	## what the window shows behind the box, and `MaterialBehindWindow` what
+	## lies behind the window.
+	BoxFill : [
+		Solid(Color),
+		Material(Material),
+		MaterialBehindWindow(Material),
+		Gradient(LinearGradient),
+		Label,
+		SecondaryLabel,
+		TertiaryLabel,
+		QuaternaryLabel,
+		Accent,
+		Link,
+		PlaceholderText,
+		Separator,
+		WindowBackground,
+		ControlBackground,
+		UnderPageBackground,
+		TextBackground,
+		SelectedContentBackground,
+		Red,
+		Orange,
+		Yellow,
+		Green,
+		Mint,
+		Teal,
+		Cyan,
+		Blue,
+		Indigo,
+		Purple,
+		Pink,
+		Brown,
+		Gray,
+		Clear,
+		Adaptive({ light : U32, dark : U32 }),
+	]
+
+	## Where a gradient's last colour is. Leading and trailing follow the language.
+	GradientDirection : [ToBottom, ToTrailing, ToBottomTrailing, ToTopTrailing]
+
+	## Colours at even distances, the first one at the top or the leading edge.
+	LinearGradient := { colors : List(Color), direction : GradientDirection ?? ToBottom }
+
+	## A soft shadow around a box, or none. It takes no room.
+	Shadow : [NoShadow, DropShadow(ShadowProps)]
+
+	## The softness and offset of a shadow in points, each at most 100. A
+	## positive `down` moves it down, and a positive `across` to the trailing
+	## side. `opacity` goes from 0 to 1.
+	ShadowProps := {
+		blur : U32 ?? 8,
+		down : I32 ?? 2,
+		across : I32 ?? 0,
+		color : Color ?? Adaptive({ light: 0x000000, dark: 0x000000 }),
+		opacity : F64 ?? 0.25,
+	}
+
 	## A surface around one child: a fill, a border and rounded corners,
-	## with `padding` between them and the child.
+	## with `padding` between them and the child. `opacity` goes from 0 to 1 and
+	## fades the box with all that is in it, which can still be clicked and read.
 	BoxProps := {
-		fill : Color ?? ControlBackground,
+		fill : BoxFill ?? ControlBackground,
 		border : Border ?? NoBorder,
+		shadow : Shadow ?? NoShadow,
+		opacity : F64 ?? 1,
 		radius : U32 ?? 8,
 		padding : Insets ?? All(12),
 		width : Length ?? Auto,
@@ -658,15 +722,17 @@ Ui := [].{
 	box = |props, content|
 		Engine.element(
 			"ui-box",
-			add_set([], "fill", color_word(props.fill), usual.box_fill)
+			add_set([], "fill", fill_word(props.fill), usual.box_fill)
 				|> add_set("border", border_word(props.border), usual.border)
+				|> add_set("shadow", shadow_word(props.shadow), usual.shadow)
+				|> add_set("opacity", num(props.opacity), usual.opacity)
 				|> add_set("radius", props.radius.to_str(), usual.box_radius)
 				|> add_set("padding", insets_word(props.padding), usual.box_padding)
 				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[content],
 		)
 
-	## Like `box`, with fill, border, corners and padding that can follow state.
+	## Like `box`, with a look and padding that can follow state.
 	box_s : Signal(ctx, BoxProps), Elem(ctx) -> Elem(ctx)
 	box_s = |props, content|
 		match EngineHost.constant_value(props) {
@@ -3798,12 +3864,17 @@ hstack_values = |p| [
 ]
 
 box_names : List(Engine.AttrName)
-box_names = ["fill", "border", "radius", "padding", "width", "height", "squeeze"]
+box_names = ["fill", "border", "shadow", "opacity", "radius", "padding", "width", "height", "squeeze"]
 
 box_values : Ui.BoxProps -> List([Absent, Present(Str)])
 box_values = |p| [
-	Present(color_word(p.fill)),
+	Present(fill_word(p.fill)),
 	Present(border_word(p.border)),
+	match p.shadow {
+		NoShadow => Absent
+		shadow => Present(shadow_word(shadow))
+	},
+	if (p.opacity == 1) Absent else Present(num(p.opacity)),
 	Present(p.radius.to_str()),
 	Present(insets_word(p.padding)),
 	Present(length_word(p.width)),
@@ -3872,6 +3943,8 @@ usual = {
 	baseline: "first-baseline",
 	box_fill: "control-background",
 	border: "none",
+	shadow: "none",
+	opacity: "1",
 	box_radius: "8",
 	box_padding: "12 12 12 12",
 	drop_radius: "10",
@@ -4533,7 +4606,98 @@ border_word = |border|
 		NoBorder => "none"
 		Line({ color, width }) => "line:${width.to_str()}:${color_word(color)}"
 		Dashed({ color, width }) => "dashed:${width.to_str()}:${color_word(color)}"
+		Sides({ color, widths }) => "sides:${insets_word(Each(widths))}:${color_word(color)}"
 	}
+
+fill_word : Ui.BoxFill -> Str
+fill_word = |fill|
+	match fill {
+		Solid(color) => color_word(color)
+		Material(material) => "material:${Ui.encode_window_background(Material(material))}"
+		MaterialBehindWindow(material) => "material-behind-window:${Ui.encode_window_background(Material(material))}"
+		Gradient({ colors, direction }) => "gradient:${gradient_direction_word(direction)}:${Str.join_with(colors.map(color_word), ",")}"
+		Label => color_word(Label)
+		SecondaryLabel => color_word(SecondaryLabel)
+		TertiaryLabel => color_word(TertiaryLabel)
+		QuaternaryLabel => color_word(QuaternaryLabel)
+		Accent => color_word(Accent)
+		Link => color_word(Link)
+		PlaceholderText => color_word(PlaceholderText)
+		Separator => color_word(Separator)
+		WindowBackground => color_word(WindowBackground)
+		ControlBackground => color_word(ControlBackground)
+		UnderPageBackground => color_word(UnderPageBackground)
+		TextBackground => color_word(TextBackground)
+		SelectedContentBackground => color_word(SelectedContentBackground)
+		Red => color_word(Red)
+		Orange => color_word(Orange)
+		Yellow => color_word(Yellow)
+		Green => color_word(Green)
+		Mint => color_word(Mint)
+		Teal => color_word(Teal)
+		Cyan => color_word(Cyan)
+		Blue => color_word(Blue)
+		Indigo => color_word(Indigo)
+		Purple => color_word(Purple)
+		Pink => color_word(Pink)
+		Brown => color_word(Brown)
+		Gray => color_word(Gray)
+		Clear => color_word(Clear)
+		Adaptive(pair) => color_word(Adaptive(pair))
+	}
+
+gradient_direction_word : Ui.GradientDirection -> Str
+gradient_direction_word = |direction|
+	match direction {
+		ToBottom => "to-bottom"
+		ToTrailing => "to-trailing"
+		ToBottomTrailing => "to-bottom-trailing"
+		ToTopTrailing => "to-top-trailing"
+	}
+
+## The blur, the offset across and down, the opacity and the colour.
+shadow_word : Ui.Shadow -> Str
+shadow_word = |shadow|
+	match shadow {
+		NoShadow => "none"
+		DropShadow({ blur, across, down, opacity, color }) => "drop:${blur.to_str()} ${across.to_str()} ${down.to_str()} ${num(opacity)}:${color_word(color)}"
+	}
+
+## Each fill of a box in its grammar. A colour has the same word however it is given.
+expect {
+	fills : List(Ui.BoxFill)
+	fills = [
+		TextBackground,
+		Solid(TextBackground),
+		Adaptive({ light: 0x24404b, dark: 0xF0F0F0 }),
+		Material(HudWindow),
+		MaterialBehindWindow(Sidebar),
+		Gradient({ colors: [Blue, Adaptive({ light: 0x24404b, dark: 0xF0F0F0 }), Clear] }),
+		Gradient({ colors: [], direction: ToTopTrailing }),
+	]
+	fills.map(fill_word)
+		== [
+			"text-background",
+			"text-background",
+			"adaptive:24404b:f0f0f0",
+			"material:hud-window",
+			"material-behind-window:sidebar",
+			"gradient:to-bottom:blue,adaptive:24404b:f0f0f0,clear",
+			"gradient:to-top-trailing:",
+		]
+}
+
+## A shadow and lines on single sides in their grammar.
+expect shadow_word(NoShadow) == "none"
+	and shadow_word(DropShadow({})) == "drop:8 0 2 0.25:adaptive:000000:000000"
+	and shadow_word(DropShadow({ blur: 12, across: -3, down: 4, opacity: 0.5, color: Accent })) == "drop:12 -3 4 0.5:accent"
+	and border_word(Sides({ color: Separator, widths: { bottom: 1, leading: 3 } })) == "sides:0 3 1 0:separator"
+
+## A box with the usual look sends no attribute of its own, also when its props
+## are a signal and the look has a shadow or an opacity.
+expect box_values({}).keep_if(|value| value == Absent).len() == 2
+	and box_values({ shadow: DropShadow({}), opacity: 0.5 }).all(|value| value != Absent)
+	and num(1) == usual.opacity
 
 ## The scale of a symbol, and after a colon a weight in place of the style's.
 symbol_scale_word : Ui.SymbolScale, Ui.Weight -> Str
@@ -5079,7 +5243,7 @@ expect {
 	}
 	v = Ui.VStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
 	h = Ui.HStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
-	b = Ui.BoxProps.{ fill: Orange, border: Line({ color: Separator, width: 2 }), radius: 3, padding: All(4), width: Fill, height: Fixed(30), squeeze: Resist }
+	b = Ui.BoxProps.{ fill: Orange, border: Line({ color: Separator, width: 2 }), shadow: DropShadow({}), opacity: 0.5, radius: 3, padding: All(4), width: Fill, height: Fixed(30), squeeze: Resist }
 	i = Ui.ImageProps.{ description: Described("Star"), color: Orange, rendering: ThreeColors(Red, Blue), style: Headline, weight: Heavy, scale: Large, width: Fill, height: Fixed(30), squeeze: Resist }
 	a = Ui.AssetImageProps.{ description: Described("Map"), scaling: Stretch, width: Fill, height: Fixed(30), squeeze: Resist }
 	sent(|| Ui.vstack(v, [])) == sent(|| Ui.vstack_s(Engine.const(v), []))

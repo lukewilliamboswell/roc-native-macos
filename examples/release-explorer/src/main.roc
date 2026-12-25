@@ -538,7 +538,7 @@ details = |place, item| {
 
 badge : Release.ReleaseStatus -> Ui.BoxProps
 badge = |status| {
-	fill : Ui.Color
+	fill : Ui.BoxFill
 	fill = if (status == Prerelease) Adaptive({ light: 0xffe8bb, dark: 0x634204 }) else Adaptive({ light: 0xc9f3d9, dark: 0x145537 })
 	{ fill, radius: 5, padding: Axes({ horizontal: 7, vertical: 3 }) }
 }

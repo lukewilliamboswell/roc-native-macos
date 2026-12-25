@@ -15,6 +15,8 @@
     (expect-visible (text "A document for the web has pictures of 144 dots per inch."))
     (scroll-to (text "Packaging"))
     (screenshot "flow")
+    (scroll-to (text "A caption over a picture"))
+    (screenshot "panels")
     (scroll-to (scroll 2))
     (scroll-to (text "8, 8"))
     (expect-visible (text "8, 8"))

@@ -17,6 +17,7 @@ Layout := [].{
 			Samples.group("Settings", [settings(sample)]),
 			Samples.group("Pages of the same kind", [pages(sample)]),
 			Samples.group("What fits in the window", [flow(), swatches()]),
+			Samples.group("Panels", [panels()]),
 			Samples.group("Larger than its space", [drawing()]),
 		]),
 	)
@@ -95,6 +96,38 @@ Layout := [].{
 			|(title, fill)| Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [Ui.box({ fill, width: Fill, height: Fixed(32) }, Ui.empty()), Ui.text(Engine.const(title), { style: Caption1, color: SecondaryLabel })]),
 		),
 	)
+
+	## Most panels need no more than a fill and a line. A shadow lifts one off the page,
+	## a line on one side marks it, and a gradient or a material sets it apart.
+	panels : () -> Elem(ctx)
+	panels = || {
+		panel = |look, title, use| Ui.box(
+			{ ..look, width: Fill, height: Fixed(84) },
+			Ui.vstack({ spacing: 2, width: Fill }, [Ui.text(Engine.const(title), { style: Headline }), Ui.text(Engine.const(use), { style: Callout, overflow: Wrap, width: Fill })]),
+		)
+		Ui.vstack(
+			{ spacing: 16, align: Fill, width: Fill },
+			[
+				Ui.grid(
+					# A shadow takes no room, so the space around the panels leaves it some.
+					{ columns: AutoFill({ min_width: 170 }), spacing_x: 16, spacing_y: 16, padding: All(8) },
+					[
+						panel({ fill: TextBackground, shadow: DropShadow({ blur: 10, down: 3 }) }, "Raised", "A card that can be picked up."),
+						panel({ fill: TextBackground, border: Sides({ color: Orange, widths: { leading: 4 } }) }, "Marked", "A note to read first."),
+						panel({ fill: Gradient({ colors: [Adaptive({ light: 0xd8ecff, dark: 0x123a5c }), Adaptive({ light: 0xf1e4ff, dark: 0x3c2358 })], direction: ToBottomTrailing }) }, "Coloured", "A welcome, once in a window."),
+						panel({ fill: TextBackground, border: Line({ color: Separator, width: 1 }), opacity: 0.5 }, "Faded", "A draft that is not in use."),
+						panel({ fill: Clear, radius: 0, border: Sides({ color: Separator, widths: { top: 1, bottom: 1 } }) }, "Ruled", "One part of a longer page."),
+					],
+				),
+				# The material blurs the colours that it stands on.
+				Ui.overlay(
+					{ horizontal: Trailing, vertical: Center },
+					Ui.box({ fill: Gradient({ colors: [Teal, Indigo, Pink], direction: ToTrailing }), width: Fill, height: Fixed(96) }, Ui.empty()),
+					Ui.box({ fill: Material(Popover), shadow: DropShadow({}) }, Ui.text("A caption over a picture", {})),
+				),
+			],
+		)
+	}
 
 	## The sheet is wider and higher than the area that shows it.
 	drawing : () -> Elem(ctx)

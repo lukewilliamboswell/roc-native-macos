@@ -67,7 +67,7 @@ Words := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	backing = ||
 		Store.cells.picture.facts.signal().map(
-			|facts| { fill: if (Words.solid(facts)) WindowBackground else Visual.backing, padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
+			|facts| { fill: if (Words.solid(facts)) WindowBackground else Solid(Visual.backing), padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
 		)
 
 	## The current line, large, and the next one beneath, on their backing.

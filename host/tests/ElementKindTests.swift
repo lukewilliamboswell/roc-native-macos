@@ -176,7 +176,7 @@ enum ElementKindTests {
         case ("ui-surface", "background"): "background"
         case ("ui-stepper", "ends"): "stepper_ends"
         case (_, "text-style"), (_, "font-size"), (_, "text-align"), (_, "title-display"): attribute.replacing("-", with: "_")
-        case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "divider"), (_, "filter"), (_, "sort"),
+        case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "shadow"), (_, "opacity"), (_, "divider"), (_, "filter"), (_, "sort"),
              (_, "weight"), (_, "design"), (_, "color"), (_, "overflow"), (_, "editing"), (_, "announcement"), (_, "scaling"), (_, "enabled"),
              (_, "size"), (_, "role"), (_, "icon"), (_, "placeholder"), (_, "step"), (_, "precision"), (_, "direction"), (_, "detail"),
              (_, "spoken"), (_, "ticks"), (_, "tint"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
@@ -758,7 +758,7 @@ enum ElementKindTests {
                 words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset))")
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
-            case let surface as Surface: words.append("\(surface.radius) \(surface.fill)")
+            case let surface as Surface: words.append("\(surface.radius) \(surface.fill) \(surface.alphaValue) \(surface.backdrop != nil)")
             case let surface as DrawingSurface:
                 _ = surface.reconcileAccessibility()
                 words += ["\(surface.displayPaced) \(surface.regionCount)"] + (try kept(surface, ["space", "background", "trail", "resetWord", "shaders"]))
@@ -962,7 +962,7 @@ enum ElementKindTests {
             return (parent.view as? GridBox)?.numberOfRows == 1
         },
         Fixture("box", Surface.self, layout: [("padding", "1 2 3 4")],
-                paint: [("fill", "blue"), ("border", "line:2:red"), ("radius", "17")]) { host, node, view in
+                paint: [("fill", "blue"), ("border", "line:2:red"), ("shadow", "drop:8 0 2 0.25:accent"), ("opacity", "0.5"), ("radius", "17")]) { host, node, view in
             let child = text(host, "Boxed", in: node)
             host.refresh(node)
             return view.fill == .systemBlue && view.radius == 17 && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4) && view.child === child.view

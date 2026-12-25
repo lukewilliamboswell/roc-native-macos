@@ -145,7 +145,7 @@ badge_text = |outcome|
 ## answer, grey otherwise.
 badge_look : Outcome -> Ui.BoxProps
 badge_look = |outcome| {
-	fill : Ui.Color
+	fill : Ui.BoxFill
 	fill = match outcome {
 		Answered(code) if code >= 200 and code < 300 => Green
 		Answered(code) if code >= 400 => Red

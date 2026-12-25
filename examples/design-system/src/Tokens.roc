@@ -164,7 +164,7 @@ Tokens := [].{
 						Filled => Ui.box_s(
 							look.map(
 								|shown| match shown {
-									Ok(Fill(fill)) => { fill, border: Line({ color: Separator, width: 1 }), radius: 4, padding: Zero, width: Fixed(64), height: Fixed(14) }
+									Ok(Fill(ink)) => { fill: Solid(ink), border: Line({ color: Separator, width: 1 }), radius: 4, padding: Zero, width: Fixed(64), height: Fixed(14) }
 									_ => {}
 								},
 							),

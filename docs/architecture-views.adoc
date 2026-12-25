@@ -77,7 +77,7 @@ and native wrappers.
 | `ui-wrap, ui-grid` | `Flow` places children by frame inside one `NSView`
 | `ui-form` | A vertical stack whose Return action submits the form
 | `ui-form-grid, ui-form-row` | `GridBox` holds the cells. The row is a viewless group of cells
-| `ui-box` | `Surface` draws a rounded fill and border around one child
+| `ui-box` | `Surface` draws a rounded fill and border around one child. A `BoxBackdrop` behind the child draws a material, gradient, shadow or lines on single sides
 | `ui-group-box` | `GroupBox` holds its child in the titled box's content view
 | `ui-split` | `SplitBox` expects exactly two children
 | `ui-panes, ui-pane` | viewless. The window's `WindowPanes`, an `NSSplitViewController`, shows each pane's one child
@@ -639,7 +639,16 @@ apply to the system font.
 `label, secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor, .secondaryLabelColor`, `.controlAccentColor, .systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
 
 `border`::
-`none, line:W:COLOUR, dashed:W:COLOUR`. AppKit: stroked by the surface.
+`none, line:W:COLOUR, dashed:W:COLOUR`, `sides:TOP LEADING BOTTOM TRAILING:COLOUR`. AppKit: stroked by the surface. The lines of `sides` are layers in its `BoxBackdrop`.
+
+`fill` (box)::
+a colour, `gradient:DIRECTION:COLOUR,COLOUR`, `material:NAME` or `material-behind-window:NAME`. AppKit: `CAGradientLayer`, or `NSVisualEffectView` that blends within or behind the window.
+
+`shadow`::
+`none, drop:BLUR ACROSS DOWN OPACITY:COLOUR`. Core Graphics draws one small picture of it, whose middle a layer stretches.
+
+`opacity`::
+`N`, held to 0 to 1. AppKit: `NSView.alphaValue`.
 
 `radius`::
 `N`. AppKit: the surface's corner radius.
@@ -796,10 +805,13 @@ a text that stands for what decides which rows are shown. A change after the fir
 `view-rows` (list)::
 `N`, set by the engine's `table_view` on its parent (`count: Counted("view-rows")`): how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
 
-A surface (`Surface`, for `ui-box` and `ui-drop-zone`) draws its fill and
-border in `draw(_:)` with `NSColor`s, where AppKit has set the view's
-appearance, so a semantic or adaptive colour follows light and dark mode
-without the host doing anything. A layer's `CGColor` would not.
+A surface (`Surface`, for `ui-box` and `ui-drop-zone`) sets its fill and
+border in `updateLayer()`, and draws a dashed one in `draw(_:)`. AppKit has set the
+view's appearance there, so a semantic or adaptive colour resolves for light or dark
+mode. It draws again when its appearance changes, because a layer's `CGColor` stays as it is.
+A `BoxBackdrop` does the same for its layers. It is made for the first option that needs it
+and goes with the last. Boxes with the same shadow share its picture, which is
+drawn without the part under the box.
 
 Stack distribution:: A stack whose `distribution` is `gravity` packs its
 children at the start. A child that fills along it takes the spare room: a

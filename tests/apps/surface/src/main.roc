@@ -351,7 +351,7 @@ plot = |mode| {
 	)
 	caption = Engine.when(
 		cells.caption.signal(),
-		|| Ui.box({ fill: black, radius: 6, padding: Axes({ horizontal: 10, vertical: 4 }) }, Ui.text("Echo, echo, fading slow: the old light under the new.", { color: white, overflow: Wrap, align: Center, width: Fill })),
+		|| Ui.box({ fill: Solid(black), radius: 6, padding: Axes({ horizontal: 10, vertical: 4 }) }, Ui.text("Echo, echo, fading slow: the old light under the new.", { color: white, overflow: Wrap, align: Center, width: Fill })),
 		|| Ui.empty(),
 	)
 	Ui.overlay({ vertical: Bottom, padding: All(8) }, surface, caption)

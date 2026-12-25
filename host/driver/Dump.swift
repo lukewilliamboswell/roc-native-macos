@@ -360,7 +360,7 @@ extension WindowHost {
         case is DropZoneView:
             return ("\(name)\(looks(n, ["outline": "always"]))", named)
         case is Surface:
-            return ("\(name)\(looks(n, ["fill": "control-background", "border": "none"]))", named)
+            return ("\(name)\(looks(n, ["fill": "control-background", "border": "none", "shadow": "none", "opacity": "1"]))", named)
         default:
             return (name + rowSelection, [])
         }

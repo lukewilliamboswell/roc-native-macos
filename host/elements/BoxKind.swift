@@ -12,13 +12,28 @@ class Surface: NSView {
     var border: Stroke = .none { didSet { lookChanged() } }
     /// The border when the app gives none.
     var usualBorder: Stroke { .none }
+    /// A material or a gradient in place of the fill.
+    var backing: BoxBacking? { didSet { lookChanged() } }
+    var dropShadow: BoxShadow? {
+        didSet {
+            updateBackdrop()
+            clip()
+            needsDisplay = true
+        }
+    }
+    private(set) var backdrop: BoxBackdrop?
+    /// Holds the child of a box with a shadow, which reaches out of the box, and
+    /// cuts the child off in its place.
+    private(set) var inside: BoxInside?
+    private var mustClip = false
     /// What is drawn, which a drop zone changes while a file is over it.
     var shownFill: NSColor { fill }
     var shownBorder: Stroke { border }
 
     func lookChanged() {
+        updateBackdrop()
         // Drawn from here on: the layer stops drawing its own fill.
-        if case .dashed = shownBorder, let layer {
+        if !wantsUpdateLayer, let layer {
             layer.backgroundColor = nil
             layer.borderWidth = 0
             layer.cornerRadius = 0
@@ -26,9 +41,69 @@ class Surface: NSView {
         needsDisplay = true
     }
 
+    /// The view behind the child, for a look that the layer of the box can't draw.
+    private func updateBackdrop() {
+        var look = BoxBackdrop.Look(backing: backing, shadow: dropShadow)
+        switch shownBorder {
+        case .none: look.radius = radius
+        case let .solid(_, width): look.radius = radius + width / 2
+        case let .dashed(_, width):
+            look.radius = radius + width / 2
+            if backing != nil { look.border = shownBorder }
+        case .sides:
+            look.radius = radius
+            look.border = shownBorder
+        }
+        look.pathRadius = radius
+        inside?.radius = look.radius
+        if case .none = look.border, backing == nil, dropShadow == nil {
+            backdrop?.removeFromSuperview()
+            backdrop = nil
+            return
+        }
+        let view = backdrop ?? BoxBackdrop()
+        view.look = look
+        guard backdrop == nil else { return }
+        backdrop = view
+        view.frame = bounds
+        addSubview(view, positioned: .below, relativeTo: nil)
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        backdrop?.frame = bounds
+        inside?.frame = bounds
+    }
+
+    override var clipsToBounds: Bool {
+        get { super.clipsToBounds }
+        set {
+            mustClip = newValue
+            super.clipsToBounds = newValue && dropShadow == nil
+        }
+    }
+
+    /// AppKit moves a view to another parent in its window without ending an edit in it.
+    private func clip() {
+        guard (dropShadow != nil) != (inside != nil) else { return }
+        if dropShadow != nil {
+            let view = BoxInside(frame: bounds)
+            view.radius = backdrop?.look.radius ?? radius
+            addSubview(view)
+            if let child { view.addSubview(child) }
+            inside = view
+            super.clipsToBounds = false
+        } else {
+            if let child { addSubview(child) }
+            inside?.removeFromSuperview()
+            inside = nil
+            super.clipsToBounds = mustClip || radius > 0
+        }
+    }
+
     /// The radius when the app gives none.
     class var usualRadius: Double { 8 }
-    lazy var radius: Double = type(of: self).usualRadius { didSet { needsDisplay = true } }
+    lazy var radius: Double = type(of: self).usualRadius { didSet { lookChanged() } }
     private(set) var child: NSView?
 
     init() {
@@ -46,7 +121,7 @@ class Surface: NSView {
         if child === view { return }
         child?.removeFromSuperview()
         child = view
-        if let view { addSubview(view) }
+        if let view { (inside ?? self).addSubview(view) }
     }
 
     nonisolated override var isFlipped: Bool { true }
@@ -56,7 +131,7 @@ class Surface: NSView {
     /// Core Animation memory and most of the first frame's time. A dashed
     /// border is drawn (`draw(_:)`).
     override var wantsUpdateLayer: Bool {
-        if case .dashed = shownBorder { return false }
+        if backing == nil, case .dashed = shownBorder { return false }
         return true
     }
 
@@ -71,9 +146,11 @@ class Surface: NSView {
         // As `draw(_:)` strokes a path inset by half the line: the outer
         // corner radius is the radius plus half the line.
         layer.cornerRadius = radius + lineWidth / 2
-        layer.backgroundColor = shownFill.cgColor
+        layer.backgroundColor = backing == nil ? shownFill.cgColor : nil
         layer.borderWidth = lineWidth
         layer.borderColor = stroke.cgColor
+        // A corner radius makes AppKit cut off the content of the layer.
+        if inside != nil { layer.masksToBounds = false }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -84,7 +161,7 @@ class Surface: NSView {
     override func draw(_ dirtyRect: NSRect) {
         var lineWidth: Double = 0
         switch shownBorder {
-        case .none: break
+        case .none, .sides: break
         case let .solid(_, width), let .dashed(_, width): lineWidth = width
         }
         let rect = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
@@ -96,7 +173,7 @@ class Surface: NSView {
             path.fill()
         }
         switch shownBorder {
-        case .none:
+        case .none, .sides:
             break
         case let .solid(color, width):
             path.lineWidth = width
@@ -121,7 +198,7 @@ final class BoxKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "fill", "border", "radius": return true
+        case "fill", "border", "shadow", "opacity", "radius": return true
         default: return false
         }
     }
@@ -168,9 +245,15 @@ extension Host {
     func applyBox(_ surface: Surface, _ name: String, _ value: String?) -> Bool {
         switch name {
         case "fill":
-            surface.fill = value.map { Host.color($0) } ?? type(of: surface).usualFill
+            let backing = value.flatMap(Host.backing)
+            if backing != nil || surface.backing != nil { surface.backing = backing }
+            if backing == nil { surface.fill = value.map { Host.color($0) } ?? type(of: surface).usualFill }
         case "border":
             surface.border = value.map { Host.stroke($0) } ?? surface.usualBorder
+        case "shadow":
+            surface.dropShadow = value.flatMap(Host.shadow)
+        case "opacity":
+            surface.alphaValue = value.map(Host.fraction) ?? 1
         case "radius":
             surface.radius = value.map { Double(Host.points($0, name)) } ?? type(of: surface).usualRadius
         case "padding":

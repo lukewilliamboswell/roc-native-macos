@@ -44,6 +44,7 @@ main = Engine.program_store(
 		"usual-props" => usual_props()
 		"designs" => designs()
 		"unlike-rows" => unlike_rows()
+		"panels" => panels()
 		"announcements" => announcements()
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
@@ -872,7 +873,7 @@ swatch : (Str, Ui.Color) -> Elem(Engine.StoreRoot(_))
 swatch = |(name, color)|
 	Ui.hover(
 		{ on_hover: Engine.handle(|inside| [cells.pointed.update(|shown| if (inside) name else if (shown == name) "" else shown)]) },
-		Ui.box({ fill: color, radius: 6, padding: Zero, width: Fixed(26), height: Fixed(26) }, Ui.spacer()),
+		Ui.box({ fill: Solid(color), radius: 6, padding: Zero, width: Fixed(26), height: Fixed(26) }, Ui.spacer()),
 	)
 
 ## The shortcut count also changes the look of the enclosing native views.
@@ -1426,6 +1427,36 @@ usual_samples = |varying| {
 				Ui.date_picker(cells.picked_date.signal(), { enabled, label: "Date", min: given(varying, NoLimit), max: given(varying, NoLimit), on_change: Engine.handle(|_| []) }),
 			],
 		),
+	)
+}
+
+## Boxes with a material, a gradient, a shadow, lines on single sides and an opacity.
+## The first one gets and loses them all, and the last one can't be seen.
+panels : () -> Elem(Engine.StoreRoot(_))
+panels = || {
+	styled = cells.grid_optional.signal()
+	name = |title| Ui.text(Engine.const(title), {})
+	Ui.vstack(
+		{ spacing: 24, padding: All(24), align: Leading },
+		[
+			Ui.checkbox("Styled", { checked: styled, on_change: Engine.handle(|on| [cells.grid_optional.set(on)]) }),
+			Ui.box_s(
+				styled.map(
+					|on| if on {
+						{ fill: Gradient({ colors: [Blue, Purple], direction: ToTrailing }), shadow: DropShadow({ blur: 12, down: 4 }), border: Sides({ color: Orange, widths: { leading: 4 } }), opacity: 0.8 }
+					} else {
+						{}
+					},
+				),
+				name("Changing"),
+			),
+			Ui.box({ fill: Material(Popover), border: Line({ color: Separator, width: 1 }), shadow: DropShadow({}) }, name("Material")),
+			Ui.box({ fill: MaterialBehindWindow(Sidebar), radius: 0 }, name("Sidebar material")),
+			Ui.box({ fill: Gradient({ colors: [Red, Yellow, Green] }), border: Dashed({ color: Label, width: 2 }) }, name("Three colours")),
+			Ui.box({ fill: Clear, radius: 0, border: Sides({ color: Separator, widths: { top: 1, bottom: 1 } }) }, name("Ruled")),
+			Ui.box({ opacity: 0 }, Ui.button("Unseen", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) })),
+			Ui.text("Pressed ${cells.presses.signal()}", {}),
+		],
 	)
 }
 

@@ -77,7 +77,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical stack; Return in a text field, or its `submit_button`, runs `on_submit`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_grid[`form_grid`] | `FormGridProps, List(Elem(ctx)) -> Elem(ctx)` | a grid for aligning labels and controls, or the lines of a card
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_row[`form_row`] | `List(Elem(ctx)) -> Elem(ctx)` | a row of cells inside a `form_grid`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface around one child: a rounded fill, a border and, if asked for, a <<box-looks,material, gradient or shadow>>
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.panes[`panes`] | `PanesProps(ctx), Elem(ctx) -> Elem(ctx)` | a sidebar and an inspector beside the window's content, in an `NSSplitViewController`
@@ -411,7 +411,7 @@ the table gives a different default. Sizes are in points.
 | `GridProps` | `columns : GridColumns ?? AutoFill({ min_width: 220 }), spacing_x : U32 ?? 8, spacing_y : U32 ?? 8, padding : Insets ?? Zero, width : Length ?? Fill`
 | `FormProps(ctx)` | `on_submit : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading`, frame
 | `FormGridProps` | `columns : List(ColumnPlacement) ?? [Trailing, Leading], row_spacing : U32 ?? 8, column_spacing : U32 ?? 8, baseline : GridBaseline ?? FirstBaseline, width : Length ?? Auto`
-| `BoxProps` | `fill : Color ?? ControlBackground, border : Border ?? NoBorder, radius : U32 ?? 8, padding : Insets ?? All(12)`, frame
+| `BoxProps` | `fill : BoxFill ?? ControlBackground, border : Border ?? NoBorder, shadow : Shadow ?? NoShadow, opacity : F64 ?? 1, radius : U32 ?? 8, padding : Insets ?? All(12)`, frame. See <<box-looks,Fill, border and shadow of a box>>.
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
 | `PanesProps(ctx)` | `sidebar : SidePane(ctx) ?? NoPane, inspector : SidePane(ctx) ?? NoPane, remember : [Forget, Remember(Str)] ?? Forget`
 | `SidePane(ctx)` | `NoPane` or `Pane(SidePaneProps, Elem(ctx))`
@@ -1032,7 +1032,10 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TokenStyle` | `Standard`, `Squared`, or `PlainSquared`
 | `DatePickerStyle` | `FieldAndStepper`, `Field`, or `Calendar`
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
-| `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`
+| `BoxFill` | any `Color` by its name (`TextBackground`), `Solid(color)`, `Gradient({ colors, direction })`, `Material(material)` or `MaterialBehindWindow(material)`
+| `GradientDirection` | `ToBottom` (default), `ToTrailing, ToBottomTrailing, ToTopTrailing`
+| `Border` | `NoBorder, Line({ color, width }), Dashed({ color, width })`, or `Sides({ color, widths })` with a width for each edge that has a line
+| `Shadow` | `NoShadow`, or `DropShadow({ blur, down, across, color, opacity })`, where each field has a default
 | `DropOutline` | `Always` draws a dashed outline until files are over the zone. `WhileDragging` draws none, so that a zone can wrap a card or a whole page. With both, the zone has a light fill and an outline in the accent colour while files are over it, with corners of its `radius`.
 | `Description` | `Decorative` skips the graphic in VoiceOver. `Described(text)` names it. Empty text also skips it.
 | `SymbolScale` | `Small, Medium, Large`
@@ -1075,9 +1078,8 @@ text on screen together.
 
 AppKit controls keep their system fonts, bezels, focus rings and selection, and their
 colours except for a xref:ui.adoc#tints[tint].
-The platform also leaves out
-shadows, gradients, opacity, animation, absolute positions and per-side
-borders. AppKit draws controls to match the system. There is no cascade: a
+AppKit draws controls to match the system. The platform leaves out animation
+and absolute positions. There is no cascade: a
 text inside a box does not inherit anything from the box, so one call site
 says everything about its element.
 
@@ -1178,6 +1180,59 @@ So use a light background in a light window and a dark one in a dark window. A `
 box, not behind its arrows, and a search field has none, so give those two a box instead.
 
 VoiceOver does not say a colour, so say with a title, a symbol or a value what a tint stands for.
+
+[specs="tests/apps/builders/tests/specs/panels.scm"]
+[#box-looks]
+=== Fill, border and shadow of a box
+
+A box is where an app shows a look of its own. The defaults are the plain
+panel of most Mac apps, and every option below is off until you set it.
+
+[source,roc]
+----
+Ui.box({ fill: TextBackground, shadow: DropShadow({ blur: 10, down: 3 }) }, card)
+Ui.box({ fill: Clear, radius: 0, border: Sides({ color: Separator, widths: { bottom: 1 } }) }, header)
+Ui.box({ fill: Gradient({ colors: [Teal, Indigo], direction: ToTrailing }) }, banner)
+Ui.box({ fill: Material(Popover) }, caption)
+Ui.box({ fill: Solid(theme.tint), opacity: 0.5 }, draft)
+----
+
+*Fill.* Name a colour as for a text. A colour that the app already holds as a
+`Color` goes in `Solid`. The colours of a `Gradient` are spread evenly from the
+first to the last, and each follows light and dark mode. An empty list draws
+nothing. `ToTrailing` goes the other way in a right-to-left language.
+
+*Materials.* `Material` blurs what the window shows behind the box, such as a
+picture in a `Ui.overlay`. Over an even background it looks like one colour.
+`MaterialBehindWindow` shows the desktop and other windows through the box, as
+a sidebar does. Both take the <<window-appearance,materials of a window>>, and
+AppKit draws them. With Reduce Transparency they become opaque, and with
+increased contrast AppKit adapts them as in its own windows. Text on a material
+keeps its colour, so choose `Label` or `SecondaryLabel`.
+
+*Border.* `Sides` draws a straight line along each edge that has a width. The
+rounded corners of the box cut off the ends of the lines, so a wide line at the
+leading edge follows the outline. Set `radius: 0` for a line from corner to corner.
+
+*Shadow.* A shadow is drawn only outside the box, so it doesn't darken a `Clear`
+or translucent fill. It takes no room in the layout. The box's
+neighbours, a scroll area and the window can cover or cut it off. Leave as much
+space around the box as `blur` plus the offset, with the `padding` or `spacing` of
+the stack or grid around it. `blur`, `down` and `across` are held to 100 points.
+
+*Opacity.* `opacity` fades the box, its shadow and everything in it as one
+picture. It changes nothing else: what is inside still takes clicks and
+keys, and VoiceOver still reads it, at 0 too. Disable a control that can't be used, and use
+`Engine.when` for something that isn't there. A number outside 0 to 1 is held to that
+range, and a NaN reads 0.
+
+Use these with restraint. Give one panel in a window a shadow or a gradient, not
+each. Check that text stays readable in light, dark and increased contrast on the
+palest and the darkest colour of a gradient, and don't fade text that has to be
+read. A <<window-panes,sidebar>>, a popover and a sheet have their material and shadow from
+AppKit already. A `Ui.group_box` has no such options, because `NSBox` draws it.
+
+A plain box is one view. The options add one more to it, or two with a shadow.
 
 [#window-appearance]
 === Window appearance

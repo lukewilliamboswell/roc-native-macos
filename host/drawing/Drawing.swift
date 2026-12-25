@@ -485,7 +485,7 @@ extension DrawingSurface {
     }
 
     /// Change a layer at once, without the animation that Core Animation adds.
-    static func withoutActions(_ change: () -> Void) {
+    package static func withoutActions(_ change: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         change()

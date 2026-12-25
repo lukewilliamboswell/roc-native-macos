@@ -208,7 +208,7 @@ meter_surface = ||
 	)
 
 meter_panel : () -> Elem(ctx)
-meter_panel = || Ui.box({ fill: meter_background, padding: Zero, width: Fill, height: Fixed(32) }, Ui.spacer())
+meter_panel = || Ui.box({ fill: Solid(meter_background), padding: Zero, width: Fill, height: Fixed(32) }, Ui.spacer())
 
 meter_background : Ui.Color
 meter_background = Adaptive({ light: 0xE2EBE8, dark: 0x233330 })

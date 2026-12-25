@@ -7,6 +7,8 @@ enum Stroke {
     case none
     case solid(NSColor, Double)
     case dashed(NSColor, Double)
+    /// Straight lines along the edges, where left is leading.
+    case sides(NSColor, NSEdgeInsets)
 }
 
 extension Host {
@@ -125,16 +127,52 @@ extension Host {
         return color(word)
     }
 
-    /// `none`, `line:WIDTH:COLOUR` or `dashed:WIDTH:COLOUR`.
+    /// The fills of a box that are no colour, or nil for a colour.
+    static func backing(_ word: String) -> BoxBacking? {
+        if word.hasPrefix("gradient:") {
+            let parts = word.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3, let direction = GradientDirection(rawValue: parts[1]) else {
+                fatal("fill \(word) is not gradient:DIRECTION:COLOUR,COLOUR")
+            }
+            return .gradient(parts[2].split(separator: ",").map { color(String($0)) }, direction)
+        }
+        let blending: NSVisualEffectView.BlendingMode
+        if word.hasPrefix("material:") { blending = .withinWindow }
+        else if word.hasPrefix("material-behind-window:") { blending = .behindWindow }
+        else { return nil }
+        guard let name = word.split(separator: ":").last, let material = WindowMaterial(rawValue: String(name)) else {
+            fatal("fill \(word) names no material")
+        }
+        return .material(material, blending)
+    }
+
+    /// `none`, or `drop:BLUR ACROSS DOWN OPACITY:COLOUR`.
+    static func shadow(_ word: String) -> BoxShadow? {
+        if word == "none" { return nil }
+        let parts = word.split(separator: ":", maxSplits: 2).map(String.init)
+        let numbers = parts.count == 3 ? parts[1].split(separator: " ").compactMap { Double(String($0)) } : []
+        guard numbers.count == 4, parts[0] == "drop" else { fatal("shadow \(word) is not none or drop:BLUR ACROSS DOWN OPACITY:COLOUR") }
+        return BoxShadow(color: color(parts[2]), opacity: fraction(parts[1].split(separator: " ").last.map(String.init) ?? ""),
+                         blur: min(numbers[0], 100), across: max(-100, min(numbers[1], 100)), down: max(-100, min(numbers[2], 100)))
+    }
+
+    /// A number held to 0 to 1, where NaN is 0.
+    static func fraction(_ word: String) -> Double {
+        guard let value = Double(word) else { fatal("\(word) is not a number") }
+        return value > 0 ? min(value, 1) : 0
+    }
+
+    /// `none`, `line:WIDTH:COLOUR`, `dashed:WIDTH:COLOUR` or `sides:TOP LEADING BOTTOM TRAILING:COLOUR`.
     static func stroke(_ word: String) -> Stroke {
         if word == "none" { return .none }
         let parts = word.split(separator: ":", maxSplits: 2).map(String.init)
-        guard parts.count == 3 else { fatal("border \(word) is not none, line:W:COLOUR or dashed:W:COLOUR") }
+        guard parts.count == 3 else { fatal("border \(word) is not none, line:W:COLOUR, dashed:W:COLOUR or sides:T L B T:COLOUR") }
+        if parts[0] == "sides" { return .sides(color(parts[2]), insets(parts[1])) }
         let width = points(parts[1], "border width")
         switch parts[0] {
         case "line": return .solid(color(parts[2]), width)
         case "dashed": return .dashed(color(parts[2]), width)
-        default: fatal("border \(word) is not none, line:W:COLOUR or dashed:W:COLOUR")
+        default: fatal("border \(word) is not none, line:W:COLOUR, dashed:W:COLOUR or sides:T L B T:COLOUR")
         }
     }
 }
