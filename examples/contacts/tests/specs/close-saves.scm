@@ -9,6 +9,6 @@
     (fill (text-field "Company") "Analytical Engines")
     (hold-answers)
     (click (button "Save"))
-    (expect-workers :running 1)
+    (expect-absent (window "Ada Bell"))
     (await-work)
     (expect-exit)))

@@ -1,11 +1,11 @@
-; Jobs fill every core while the page takes input. All of them still run after
-; the last press, so each press met a full Mac. Such short turns get no samples:
+; Jobs without end fill every core while the page takes input, so each press meets a
+; full Mac. Such short turns get no samples:
 ; the made-up captures of tests/tool/observe_queries.py test what is charged.
 (test "every-core"
   (setup (worker-pool 31))
   (expect-jobs :cancelled 31)
   (steps
-    (click (button "Count on every core"))
+    (click (button "Endless jobs on every core"))
     (click (button "Press"))
     (click (button "Press"))
     (click (button "Press"))

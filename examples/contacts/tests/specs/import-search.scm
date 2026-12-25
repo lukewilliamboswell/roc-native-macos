@@ -4,6 +4,7 @@
   (setup (worker-pool 2))
   (steps
     (await-work)
+    (hold-answers)
     (drop "tests/fixtures/directory.vcf")
     (fill (toolbar-search) "Alma Ruiz")
     (click (toolbar-item "New Contact"))

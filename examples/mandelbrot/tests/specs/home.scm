@@ -1,6 +1,6 @@
 ; Two worker threads draw the preview and sharpen it in two passes.
 (test "home"
-  (setup (worker-pool 2))
+  (setup (worker-pool 2) (hold-answers))
   (steps
     (expect-announcements 0)
     (await-work)

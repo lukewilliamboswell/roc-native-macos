@@ -1,6 +1,6 @@
 ; Clear stops a check, also when no download was ever added.
 (test "signature-cleared"
-  (setup (live-effects cmd))
+  (setup (live-effects cmd) (hold-answers))
   (expect-jobs :cancelled 1)
   (steps
     (files (file-button "Check Signature…") "tests/fixtures/Guide.txt")

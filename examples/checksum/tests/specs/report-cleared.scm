@@ -5,6 +5,7 @@
   (steps
     (drop "tests/fixtures/SHA256SUMS" "tests/fixtures/Guide.txt")
     (await-work)
+    (hold-answers)
     (click (button "Save Report…"))
     (expect-visible (text "Preparing Checksums.csv…"))
     (click (button "Clear"))
