@@ -1525,7 +1525,11 @@ A menu item's idle key listener emits property 4. The host reads its
 chord as an AppKit key equivalent and dispatches `select` or `change`.
 Key presses and menu dumps use the equivalent that the installed item has.
 AppKit can clear or change it when the system owns the chord, so the mirror
-also keeps the declared key. When an app's item changes, `lostKeys` compares
+also keeps the declared key. On a Mac with a Globe key, AppKit moves Enter Full Screen to
+Globe-F and leaves Control-Command-F to a hidden item with `allowsKeyEquivalentWhenHidden`. The host
+runs such hidden items by their key. The event of every arrow and function key says that Globe is held, so
+AppKit decides about items with Globe, on copies that stay its own. It can tell only for the event that it
+sent, so a key made again for another window never runs one of an arrow or a function key. A plain F or Control-Left is the app's. When an app's item changes, `lostKeys` compares
 the two, and looks earlier in the menu bar for a command with the same chord
 that is always available, such as Hide. The host writes one sentence to standard
 error for each key that is lost and keeps it in `keyProblems`, which the spec

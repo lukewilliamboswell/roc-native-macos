@@ -287,10 +287,10 @@ enum Menus {
         init(in bar: NSMenu) {
             var place = 0
             func add(_ menu: NSMenu) {
-                for item in menu.items where !item.isHidden && !(item is DevelopmentMenuItem) {
+                for item in menu.items where !(item is DevelopmentMenuItem) {
                     if let submenu = item.submenu {
-                        add(submenu)
-                    } else if item.action != nil, !item.keyEquivalent.isEmpty, item.userKeyEquivalent.isEmpty {
+                        if !item.isHidden { add(submenu) }
+                    } else if item.action != nil, hearsKeys(item), !needsGlobe(item), item.userKeyEquivalent.isEmpty {
                         let key = Keymap.MenuKey(item.keyEquivalent, flags: keyFlags(item.keyEquivalentModifierMask))
                         place += 1
                         items[key, default: []].append((place, item))
@@ -322,6 +322,20 @@ enum Menus {
         mutating func letGo() { items = [:] }
     }
 
+    /// Whether AppKit runs the item by a key. On a Mac with a Globe key, it moves
+    /// Enter Full Screen to Globe-F, and leaves Control-Command-F to a hidden item.
+    private static func hearsKeys(_ item: NSMenuItem) -> Bool {
+        !item.keyEquivalent.isEmpty && (!item.isHidden || item.allowsKeyEquivalentWhenHidden)
+    }
+
+    /// Whether the key is held with Globe (fn), which only a system command can ask for.
+    private static func needsGlobe(_ item: NSMenuItem) -> Bool { item.keyEquivalentModifierMask.contains(.function) }
+
+    /// An arrow, F1, Home and the like, in the range that AppKit keeps for them.
+    private static func hasFunctionKey(_ item: NSMenuItem) -> Bool {
+        item.keyEquivalent.unicodeScalars.contains { (0xF700...0xF8FF).contains($0.value) }
+    }
+
     /// AppKit can claim a disabled equivalent and can dispatch hidden
     /// items. Match only eligible entries by the equivalents AppKit kept,
     /// preserving the original sender. `chosen` gets the item before it runs.
@@ -330,12 +344,12 @@ enum Menus {
         var eligible: [NSMenuItem] = []
         func collect(_ menu: NSMenu) {
             menu.update()
-            for item in menu.items where !item.isHidden {
+            for item in menu.items {
                 if let submenu = item.submenu {
-                    collect(submenu)
+                    if !item.isHidden { collect(submenu) }
                     continue
                 }
-                guard item.action != nil, !item.keyEquivalent.isEmpty, !(item is DevelopmentMenuItem) else { continue }
+                guard item.action != nil, hearsKeys(item), !(item is DevelopmentMenuItem) else { continue }
                 if let appItem = item as? AppMenuItem, let mirror = appItem.mirror {
                     guard mirror.validateMenuItem(appItem) else { continue }
                 } else {
@@ -357,25 +371,28 @@ enum Menus {
 
     private static func perform(_ event: NSEvent, by eligible: [NSMenuItem], using commands: any MenuCommands,
                                 chosen: @escaping (NSMenuItem) -> Void = { _ in }) -> Bool {
-        guard !eligible.isEmpty else { return false }
-
-        let enabledMenu = NSMenu()
-        enabledMenu.autoenablesItems = false
         let actions = MenuKeyActions(commands, chosen: chosen)
-        for item in eligible {
+        let copies = eligible.filter { !needsGlobe($0) }.map { item in
             // AppKit finds a letter with Shift by its capital in every key event,
             // and by the small letter only in one that a keyboard made.
             var key = item.keyEquivalent
             if item.keyEquivalentModifierMask.contains(.shift), let letter = Keymap.asciiLetter(key) {
                 key = String(UnicodeScalar(letter - 32))
             }
-            let equivalent = enabledMenu.addItem(withTitle: item.title, action: #selector(MenuKeyActions.run(_:)),
-                                                 keyEquivalent: key)
+            let equivalent = NSMenuItem(title: item.title, action: nil, keyEquivalent: key)
             equivalent.keyEquivalentModifierMask = item.keyEquivalentModifierMask
-            equivalent.target = actions
-            equivalent.representedObject = item
+            return (item, equivalent)
         }
-        return enabledMenu.performKeyEquivalent(with: event) && actions.handled
+        if actions.perform(event, by: copies) { return true }
+
+        // AppKit's copy of its own item keeps Globe, and hears no key without it.
+        // The event of an arrow or a function key always says that Globe is held.
+        // AppKit sees through that in the event it got, but not in one that was made
+        // for another window, so there such a key belongs to the app.
+        guard event.modifierFlags.contains(.function) else { return false }
+        let isOriginal = event === NSApp?.currentEvent
+        let own = eligible.filter { needsGlobe($0) && (isOriginal || !hasFunctionKey($0)) }
+        return actions.perform(event, by: own.compactMap { item in (item.copy() as? NSMenuItem).map { (item, $0) } })
     }
 
     /// The positions of the longest run of `places` that rises, so that
@@ -546,6 +563,19 @@ private final class MenuKeyActions: NSObject {
     init(_ commands: any MenuCommands, chosen: @escaping (NSMenuItem) -> Void) {
         self.commands = commands
         self.chosen = chosen
+    }
+
+    /// Runs the item whose copy AppKit finds by the key.
+    func perform(_ event: NSEvent, by copies: [(item: NSMenuItem, copy: NSMenuItem)]) -> Bool {
+        guard !copies.isEmpty else { return false }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for (item, copy) in copies {
+            (copy.isHidden, copy.isEnabled) = (false, true)
+            (copy.target, copy.action, copy.representedObject) = (self, #selector(run(_:)), item)
+            menu.addItem(copy)
+        }
+        return menu.performKeyEquivalent(with: event) && handled
     }
 
     @objc func run(_ sender: NSMenuItem) {

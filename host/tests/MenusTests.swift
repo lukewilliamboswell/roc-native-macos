@@ -23,6 +23,10 @@ enum MenusTests {
         Case("MenusTests.oneSearchForAKey", process: .own) { try verifyOneSearch(development: false) },
         Case("MenusTests.oneSearchWithReload", process: .own) { try verifyOneSearch(development: true) },
         Case("MenusTests.standardKeysAreReported", process: .own) { try verifyStandardKeys() },
+        Case("MenusTests.globeKeys", process: .own { child in
+            try child.checkPassed()
+            try check(!child.errorText.contains("NSEventModifierFlagFunction"), "AppKit refused a key of a copied item.\n\(child.errorText)")
+        }) { try verifyGlobeKeys() },
         Case("MenusTests.keysChosenInSystemSettings", process: .own) { try verifyUserKeys() },
         Case("MenusTests.specRunsStandardCommands", process: .own) { try verifySpecCommands() },
         Case("MenusTests.nativeToolbarVisibility", process: .own) { try verifyNativeToolbarVisibility() },
@@ -577,6 +581,61 @@ enum MenusTests {
         }
     }
 
+    /// On a Mac with a Globe key, AppKit gives Enter Full Screen Globe-F, and Control-Command-F
+    /// to a hidden item beside it. F alone belongs to the app, and so does an arrow, whose events
+    /// always say that Globe is held.
+    private static func verifyGlobeKeys() throws {
+        final class Chosen: MenuCommands {
+            var items: [NSMenuItem] = []
+            func isAvailable(_ item: NSMenuItem) -> Bool { item.action == #selector(NSWindow.toggleFullScreen(_:)) }
+            func perform(_ item: NSMenuItem) -> Bool { items.append(item); return true }
+        }
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        let bar = try require(app.mainMenu, "Missing the menu bar."), view = try require(bar.item(withTitle: "View")?.submenu, "Missing View.")
+        let globe = try require(view.item(withTitle: "Enter Full Screen"), "Missing Enter Full Screen.")
+        let hidden = NSMenuItem(title: globe.title, action: globe.action, keyEquivalent: "f")
+        globe.keyEquivalentModifierMask = .function
+        hidden.keyEquivalentModifierMask = [.control, .command]
+        (hidden.isHidden, hidden.allowsKeyEquivalentWhenHidden) = (true, true)
+        view.addItem(hidden)
+        let arrow = "\u{F702}", tile = NSMenuItem(title: "Tile", action: globe.action, keyEquivalent: arrow)
+        tile.keyEquivalentModifierMask = [.function, .control]
+        view.addItem(tile)
+        try check(globe.keyEquivalentModifierMask == .function && tile.keyEquivalentModifierMask == [.function, .control], "AppKit did not keep the Globe key of its own commands.")
+        for (key, code, modifiers, items): (String, UInt16, NSEvent.ModifierFlags, [NSMenuItem]) in
+            [("f", 3, [], []), ("f", 3, .command, []), ("f", 3, .function, [globe]), ("f", 3, [.control, .command], [hidden]),
+             (arrow, 123, [.control, .function, .numericPad], [])] {
+            let made = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                                                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                                                    keyCode: code), "Could not create a key event.")
+            // As the keyboard's event, which AppKit reads more closely.
+            let source = try require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true), "Could not make a system event.")
+            source.flags = CGEventFlags(rawValue: UInt64(modifiers.rawValue))
+            let native = try require(NSEvent(cgEvent: source), "Could not make a key event of a system event.")
+            for (event, isCurrent) in [(made, false), (native, true)] {
+                app.testCurrentEvent = isCurrent ? event : nil
+                let chosen = Chosen()
+                let isTaken = Menus.performKeyEquivalent(event, in: bar, using: chosen)
+                try check(chosen.items == items && isTaken == !items.isEmpty,
+                          "Key \(code) with modifiers \(modifiers.rawValue), current \(isCurrent), chose \(chosen.items), not \(items).")
+            }
+            app.testCurrentEvent = nil
+        }
+
+        let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200), styleMask: [.titled, .resizable],
+                                backing: .buffered, defer: false)
+        window.collectionBehavior = .fullScreenPrimary
+        let host = HostSplitTests.makeHost(window: window)
+        defer { host.stop(); window.close() }
+        for (id, map) in [(UInt32(1), "pa-----1:f"), (2, "paC---P1:f")] {
+            host.apply([0] + AlertTests.elem("ui-shortcut", id, in: 0) + AlertTests.attr("keymap-down", map, at: id)
+                       + listenForKey(at: id, handler: id, document: true))
+        }
+        try check(host.keyProblems == ["the shortcut \"ctrl+cmd+f\" runs the standard menu item \"Enter Full Screen\", so choose another key"],
+                  "The app hears of these keys: \(host.keyProblems)")
+    }
+
     /// An app is told of each key that it cannot have, until it chooses another.
     private static func verifyStandardKeys() throws {
         let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
@@ -902,6 +961,8 @@ private final class MenuEditingApplication: NSApplication {
     var editingWindow: NSWindow?
     override var keyWindow: NSWindow? { editingWindow }
     override var mainWindow: NSWindow? { editingWindow }
+    var testCurrentEvent: NSEvent?
+    override var currentEvent: NSEvent? { testCurrentEvent ?? super.currentEvent }
 
     /// AppKit's answer about Hide while the app is hidden or behind another.
     var refusesHide = false

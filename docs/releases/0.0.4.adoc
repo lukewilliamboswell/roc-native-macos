@@ -1216,3 +1216,6 @@ said `ok` for all of these, so the count of failed requests in `effects.sql` was
 The toolbar buttons that show and hide the sidebar and the inspector no longer draw "Hide Sidebar" over their icon.
 
 Contacts says that nobody matches a search in the middle of the list, which keeps its place.
+
+On a Mac with a Globe key, F alone no longer puts the window in full screen while a list or a picker has the focus, and
+Control-Command-F does so again. macOS no longer logs a line about `NSEventModifierFlagFunction` for each key press.
