@@ -36,6 +36,7 @@ enum RowWindowModelTests {
             }
         },
         Case("RowWindowModelTests.scrollPastWindowTest") { try scrollPastWindow() },
+        Case("RowWindowModelTests.tilesComeBackWithTheirHeight") { try tilesComeBackWithTheirHeight() },
         Case("RowWindowModelTests.firstRequestAtTheTopTest") { try firstRequestAtTheTop() },
         Case("RowWindowModelTests.filterShrinksUnderScrollTest") { try filterShrinksUnderScroll() },
         Case("RowWindowModelTests.staleWindowAnswerTest") { try staleWindowAnswer() },
@@ -779,6 +780,39 @@ enum RowWindowModelTests {
         box.tile()
         box.layoutSubtreeIfNeeded()
         box.collection.layoutSubtreeIfNeeded()
+    }
+
+    /// The window gets too short for the grid under a box, then wider, then tall again.
+    private static func tilesComeBackWithTheirHeight() throws {
+        try AlertTests.withHost(deferredWindow: false) { host in
+            let window = host.primaryWindow.window
+            @MainActor func size(_ width: CGFloat, _ height: CGFloat) throws {
+                window.setContentSize(NSSize(width: width, height: height))
+                window.contentView?.layoutSubtreeIfNeeded()
+                try drainPosted(host)
+            }
+            var page = AlertTests.elem("ui-vstack", 10, in: 0) + AlertTests.elem("ui-box", 11, in: 10) + AlertTests.elem("ui-tiles", 12, in: 10)
+            for (name, value, id) in [("width", "fill", 10), ("height", "fill", 10), ("height", "fixed:100", 11), ("tile-size", "40 20", 12),
+                                      ("width", "fill", 12), ("height", "fill", 12), ("window-start", "0", 12), ("view-rows", "400", 12)] {
+                page += AlertTests.attr(name, value, at: UInt32(id))
+            }
+            host.apply(commandBatch(page))
+            let box = try require(host.node(12).view as? TilesBox, "Missing the tiles.")
+            try size(360, 200)
+            box.scroll(toRow: 200)
+            let tall = box.contentView.frame.height
+            for left in [0, 1] as [CGFloat] {
+                try size(360, 200)
+                try size(360, 200 - tall + left)
+                try size(500, 200 - tall + left)
+                try check(box.contentView.frame.height == left, "The short window left the grid \(box.contentView.frame.height) points.")
+                try size(500, 200)
+                let wanted = box.visibleRowRange()
+                let shown = Set(box.collection.indexPathsForVisibleItems().map(\.item))
+                try check(wanted.lowerBound > 0 && !wanted.isEmpty && wanted.allSatisfy(shown.contains),
+                          "The grid has room for tiles \(wanted) after \(left) points, and shows \(shown.sorted()).")
+            }
+        }
     }
 
     private static func drainPosted(_ host: Host) throws {

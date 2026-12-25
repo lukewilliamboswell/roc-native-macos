@@ -221,6 +221,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     /// A key acts for itself, also while the button is down.
     fileprivate var takesKey = false
     private var viewportWidth: CGFloat = -1
+    private var viewportIsFlat = true
     private var configured = false
     private var releasing: [ObjectIdentifier: Node] = [:]
     private var releaseQueued = false
@@ -270,7 +271,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         selectionRoom = NSSize(width: min(Self.mostRoom, flow.minimumInteritemSpacing / 2, padding.left, padding.right),
                                height: min(Self.mostRoom, flow.minimumLineSpacing / 2, padding.top, padding.bottom))
         configured = true
-        updateWidth()
+        updateViewport()
     }
 
     func showBackground(_ word: String?) {
@@ -284,12 +285,15 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         collection.setAccessibilityLabel(value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 })
     }
 
-    private func updateWidth() {
+    private func updateViewport() {
         guard configured else { return }
         let documentWidth = clip.bounds.width
         let width = min(bounds.width, documentWidth)
-        let changed = viewportWidth != width
+        let isFlat = clip.bounds.height <= 0
+        // A flow layout made without any height, away from the top, shows no items at any height.
+        let changed = viewportWidth != width || (viewportIsFlat && !isFlat)
         viewportWidth = width
+        viewportIsFlat = isFlat
         let insets = flow.sectionInset.left + flow.sectionInset.right
         perLine = Self.columns(width: width, insets: insets, tile: flow.itemSize.width, spacing: flow.minimumInteritemSpacing)
         if collection.frame.width != documentWidth {
@@ -304,13 +308,13 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     override func tile() {
         super.tile()
-        updateWidth()
+        updateViewport()
         rowModel.queueReport()
     }
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
-        updateWidth()
+        updateViewport()
         rowModel.queueReport()
         let visible = visibleRowRange()
         if visible != focusViewport {
