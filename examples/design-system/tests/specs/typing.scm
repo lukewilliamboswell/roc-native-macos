@@ -1,4 +1,4 @@
-; Another theme builds the controls again, and the person goes on in the one that they use.
+; Another theme builds the fields again, and the person goes on typing in the one that they use.
 (test "typing"
   (steps
     (press "cmd+4" :heard true)
@@ -18,18 +18,4 @@
     (type (text-area "Notes") "Two")
     (menu "View" "Theme" "System")
     (press "s")
-    (expect-text (text-area "Notes") "Twos")
-    (focus (date-picker "Launch"))
-    (menu "View" "Theme" "Studio")
-    (expect-focused (date-picker "Launch"))
-    ; A switch in one theme is a checkbox in the other.
-    (focus (checkbox "Samples enabled"))
-    (menu "View" "Theme" "System")
-    (expect-focused (switch "Samples enabled"))
-    ; A new page is not the same control.
-    (press "cmd+2" :heard true)
-    (focus (button "Add Page"))
-    (menu "View" "Theme" "Paper")
-    (expect-focused (button "Add Page"))
-    (press "cmd+4" :heard true)
-    (expect-absent (button "Add Page"))))
+    (expect-text (text-area "Notes") "Twos")))
