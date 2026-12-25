@@ -4,12 +4,12 @@
   (setup (worker-pool 2))
   (steps
     (await-work)
-    (expect-probe (surface "" 1) 589 19 :r 14 :g 35 :b 46 :a 100)
+    (expect-probe (surface "" 2) 589 19 :r 14 :g 35 :b 46 :a 100)
     (expect-visible (text "Drawn in 3 passes and 0 ms of work"))
     ; The place under the pointer goes with it: 80 points are an eighth of the picture.
     (drag (surface "Mandelbrot set") 300 100 220 100 10)
     (expect-work (roc-turn = 4) (mark-draw = 0))
-    (expect-probe (surface "" 1) 509 19 :r 14 :g 35 :b 46 :a 100)
+    (expect-probe (surface "" 2) 509 19 :r 14 :g 35 :b 46 :a 100)
     (expect-visible (text "Centre -0.22500000000000003, 0   ·   1×"))
     (expect-visible (text "Drawn in 3 passes and 0 ms of work"))
     (hold-answers)
@@ -28,9 +28,10 @@
     (menu "View" "Home")
     (expect-visible (text "Centre -0.65, 0   ·   1×"))
     (await-work)
-    ; A click brings its place to the centre.
+    (hold-answers)
+    ; A click brings its place to the centre, and its bands are asked for at once.
     (drag (surface "Mandelbrot set") 400 200 400 200)
     (expect-visible (text "Centre -0.22500000000000003, 0   ·   1×"))
-    (advance-time 150)
+    (expect-visible (text "Drawing preview…"))
     (await-work)
     (expect-visible (text "Drawn in 3 passes and 0 ms of work"))))

@@ -21,7 +21,9 @@ roc run macos star
 
 One stream draws the coarse picture, and then one stream for each of the five layers
 sharpens it. With a stream for each of the 20 bands, the first bands would be sharp
-while the last ones are still blank, because only a few streams run at once.
+while the last ones are still blank, because only a few streams run at once. A last
+stream draws a coarse backdrop of all that is near, so a click, a drag or a zoom out has
+something to show at the sides.
 
 Enter full screen to hide the control strip. The keyboard shortcuts still work.
 See [Change the layout in full screen](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#full-screen-layout).

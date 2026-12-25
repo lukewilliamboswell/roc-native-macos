@@ -1,7 +1,7 @@
 ; With a single worker, a new place stops a running stream and drops its queue.
 (test "supersede"
   (setup (worker-pool 1))
-  (expect-jobs :cancelled 6)
+  (expect-jobs :cancelled 7)
   (steps
     (await-work)
     (hold-answers)

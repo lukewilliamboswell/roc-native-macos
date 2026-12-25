@@ -113,6 +113,15 @@ sharper = [2, 1]
 piece_count : U32
 piece_count = band_count * (1 + sharper.len().to_u32_wrap())
 
+## How many times as wide as the view the backdrop is, and the side of its samples. At
+## twice the width, a click anywhere and one step out stay inside it. Its marks come in
+## one turn, so its samples are large.
+backdrop_reach : F64
+backdrop_reach = 2
+
+backdrop_cell : U32
+backdrop_cell = 4
+
 ## Save the view, so relaunching never depends on old worker replies.
 storage_key = "mandelbrot-view"
 
@@ -126,6 +135,7 @@ store = Engine.store(
 		place: Engine.cell("Home"),
 		serial: Engine.cell(0.U64),
 		picture: Engine.cell(first_picture(View.home)),
+		backdrop: Engine.cell(first_picture(around(View.home))),
 		progress: Engine.cell(just_asked),
 		presented: Engine.cell(Normal),
 	}.Engine.Cells,
@@ -144,6 +154,7 @@ cells : {
 	place : Engine.Cell(_, Str),
 	serial : Engine.Cell(_, U64),
 	picture : Engine.Cell(_, Picture),
+	backdrop : Engine.Cell(_, Picture),
 	progress : Engine.Cell(_, Progress),
 	presented : Engine.Cell(_, Ui.WindowState),
 }
@@ -166,6 +177,11 @@ blank_drawing = { view: View.home, cell: U32.highest, marks: [] }
 ## them at once. The bands of the new view wait in `coming` until all of the preview
 ## is there, and then take their place together.
 Picture : { view : View, bands : List(Drawing), coming : List(Drawing) }
+
+## The backdrop is a coarse picture of all that is near the view. It lies under the
+## picture, so a click, a drag or a zoom has something to show at once at the sides.
+around : View -> View
+around = |view| { ..view, span: view.span * backdrop_reach }
 
 first_picture : View -> Picture
 first_picture = |view| { view, bands: blank, coming: blank }
@@ -209,6 +225,7 @@ start = |boot| {
 		.with_initial(cells.view, view)
 		.with_initial(cells.asked, view)
 		.with_initial(cells.picture, first_picture(view))
+		.with_initial(cells.backdrop, first_picture(around(view)))
 		.with_initial(cells.place, place_of(view))
 }
 
@@ -218,12 +235,24 @@ start = |boot| {
 render_site : () -> Elem(Engine.StoreRoot(_))
 render_site = || Engine.watch_latest(cells.asked.signal(), plan, Engine.react(received))
 
+## The backdrop has a stream of its own, so the picture never waits for it.
+backdrop_site : () -> Elem(Engine.StoreRoot(_))
+backdrop_site = || Engine.watch_latest(
+	cells.asked.signal(),
+	|view| [draw.ask({ view: View.data(around(view)), first: 0, every: 1, cells: [backdrop_cell] })],
+	Engine.react(
+		|view, answer| match answer {
+			Ok(Updates(pieces)) => [cells.backdrop.update(|backdrop| show(backdrop, around(view), pieces))]
+			_ => []
+		},
+	),
+)
+
 # end::band-watch[]
 
 # tag::gesture-rest[]
 ## A gesture moves the view many times a second. Ask for new bands only when the view
-## has rested, because each new request stops the drawing that is under way. A click waits
-## as well, because a scroll or a pinch often follows it.
+## has rested, because each new request stops the drawing that is under way.
 rest_site : () -> Elem(Engine.StoreRoot(_))
 rest_site = || {
 	moved = { view: cells.view.signal(), asked: cells.asked.signal() }.Signal
@@ -319,6 +348,7 @@ ask = |view, serial| [
 	cells.asked.set(view),
 	cells.serial.set(serial + 1),
 	cells.picture.update(|picture| { ..picture, coming: blank }),
+	cells.backdrop.update(|backdrop| { ..backdrop, coming: blank }),
 	cells.progress.set(just_asked),
 ]
 
@@ -381,20 +411,23 @@ apply = |current, serial, result|
 # tag::gestures[]
 ## The gestures move the picture that is there. `area` says which part of it the
 ## person sees, in the units that the surface reports.
-drag : { view : View, area : Ui.Area }, Ui.SurfacePointer -> List(Engine.Write(_))
+Hand : { view : View, area : Ui.Area, serial : U64 }
+
+## A click is one change, so it asks for its bands at once. A drag goes on.
+drag : Hand, Ui.SurfacePointer -> List(Engine.Write(_))
 drag = |shown, pointer|
 	match pointer {
 		Drag({ by, .. }) => slide(shown, by)
 		Release({ at, after: Click }) => {
 			{ nx, ny } = fraction(shown.area, at)
-			move(View.pan_by(shown.view, { dx_frac: nx, dy_frac: ny }))
+			apply(shown.view, shown.serial, Ok(View.pan_by(shown.view, { dx_frac: nx, dy_frac: ny })))
 		}
 		_ => []
 	}
 
 ## Fingers on a trackpad drag the picture. A wheel with notches can't do that well, so it
 ## zooms.
-scroll : { view : View, area : Ui.Area }, Ui.SurfaceScroll -> List(Engine.Write(_))
+scroll : Hand, Ui.SurfaceScroll -> List(Engine.Write(_))
 scroll = |shown, { by, at, unit }|
 	match unit {
 		Points => slide(shown, by)
@@ -402,8 +435,8 @@ scroll = |shown, { by, at, unit }|
 	}
 
 ## The place under the pointer stays there. A pinch outwards stops at the widest view.
-magnify : { view : View, area : Ui.Area }, Ui.SurfaceZoom -> List(Engine.Write(_))
-magnify = |{ view, area: seen }, { factor, at }| {
+magnify : Hand, Ui.SurfaceZoom -> List(Engine.Write(_))
+magnify = |{ view, area: seen, .. }, { factor, at }| {
 	{ nx, ny } = fraction(seen, at)
 	match View.zoom_at(view, { factor: factor.max(view.span / View.max_span), nx, ny }) {
 		Ok(next) => move(next)
@@ -411,8 +444,8 @@ magnify = |{ view, area: seen }, { factor, at }| {
 	}
 }
 
-slide : { view : View, area : Ui.Area }, Ui.Point -> List(Engine.Write(_))
-slide = |{ view, area: seen }, by| move(View.pan_by(view, { dx_frac: -by.x / seen.width, dy_frac: -by.y / seen.height }))
+slide : Hand, Ui.Point -> List(Engine.Write(_))
+slide = |{ view, area: seen, .. }, by| move(View.pan_by(view, { dx_frac: -by.x / seen.width, dy_frac: -by.y / seen.height }))
 
 ## A place as a fraction of what the person sees, from its centre.
 fraction : Ui.Area, Ui.Point -> { nx : F64, ny : F64 }
@@ -547,6 +580,7 @@ page = || {
 				),
 			),
 			render_site(),
+			backdrop_site(),
 			rest_site(),
 		],
 	)
@@ -556,9 +590,8 @@ page = || {
 ## bands spreads a dense part of the picture across multiple surfaces.
 plot : () -> Elem(Engine.StoreRoot(_))
 plot = || {
-	base = layer_view(0)
-	(1.U32).until(layer_count).fold(
-		base,
+	(0.U32).until(layer_count).fold(
+		backdrop_view(),
 		|under, index| Ui.overlay({ padding: Zero, vertical: Fill, width: Fill, height: FillAtLeast(400) }, under, layer_view(index)),
 	)
 }
@@ -571,8 +604,28 @@ layer_count = 5
 bands_per_layer : U32
 bands_per_layer = 4
 
-## The base layer supplies the dark background. The others are transparent
-## outside the bands they own, so every surface can share one transform.
+## Far from the set all points escape at once and have this colour. It shows only
+## where not even the backdrop reaches, as after two quick steps out.
+far : Ui.Color
+far = paint_colors.get(Palette.index(1, View.home.limit, Palette.size).to_u64()) ?? Clear
+
+backdrop_view : () -> Elem(Engine.StoreRoot(_))
+backdrop_view = || Engine.derive(
+	cells.backdrop.signal().map(|backdrop| backdrop.bands),
+	|scene| Ui.surface(
+		scene.map(|bands| bands.map(|drawing| drawing.marks).join()),
+		{
+			description: Decorative,
+			space: cells.backdrop.signal().map2(cells.view.signal(), |backdrop, shown| Fit(area(shown, backdrop.view))),
+			background: Engine.const(far),
+			width: Fill,
+			height: Fill,
+		},
+	),
+)
+
+## A layer is transparent outside the bands it owns, so all of them can lie on the
+## backdrop.
 layer_view : U32 -> Elem(Engine.StoreRoot(_))
 layer_view = |index| {
 	# A result redraws only the surface that owns its band, because the
@@ -583,7 +636,7 @@ layer_view = |index| {
 	)
 	view = cells.view.signal()
 	seen = cells.picture.signal().map2(view, |picture, shown| area(shown, picture.view))
-	hand = { view, area: seen }.Signal
+	hand = { view, area: seen, serial: cells.serial.signal() }.Signal
 	Engine.derive(
 		drawings,
 		|scene| Ui.surface(
@@ -597,7 +650,6 @@ layer_view = |index| {
 				on_pointer: if (index == layer_count - 1) Handled(Engine.handle_by(hand, drag)) else Ignored,
 				on_scroll: if (index == layer_count - 1) Handled(Engine.handle_by(hand, scroll)) else Ignored,
 				on_zoom: if (index == layer_count - 1) Handled(Engine.handle_by(hand, magnify)) else Ignored,
-				background: Engine.const(if (index == 0) Adaptive({ light: 0x091321, dark: 0x091321 }) else Clear),
 				width: Fill,
 				height: Fill,
 			},

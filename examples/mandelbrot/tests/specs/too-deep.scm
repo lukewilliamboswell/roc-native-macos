@@ -12,7 +12,7 @@
     (expect-visible (text "This is as far as the numbers go"))
     (press "=" :heard true)
     (await-work)
-    (expect-workers :answered 12)
+    (expect-workers :answered 14)
     (click (button "Zoom Out"))
     (await-work)
     (expect-disabled (button "Zoom In") false)

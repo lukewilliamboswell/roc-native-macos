@@ -1,7 +1,7 @@
 ; Only the last view is drawn. Each key replaces the streams of the view before.
 (test "keyboard"
   (setup (worker-pool 2) (hold-answers))
-  (expect-jobs :cancelled 48)
+  (expect-jobs :cancelled 56)
   (steps
     (expect-visible (text "Centre -0.65, 0   ·   1×"))
     (press "ArrowRight" :heard true)

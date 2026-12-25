@@ -195,17 +195,18 @@ include::../examples/mandelbrot/src/main.roc[tag=band-plan]
 sequenceDiagram
     participant Page
     participant Pool as Worker pool
-    Page->>Pool: One stream for the preview, five for the layers
+    Page->>Pool: Streams for the preview, the five layers and the backdrop
     Pool-->>Page: The whole picture, coarse
     Pool-->>Page: Some bands, sharper
     Note over Page: Pan
     Page->>Pool: Stop the open streams
-    Page->>Pool: Six streams for the new view
+    Page->>Pool: Seven streams for the new view
     Pool-->>Page: The new picture, coarse
 ----
 
 Watch the view with `Engine.watch_latest`. A new view then stops the streams of the
-one before, and what they had sent never reaches the app.
+one before, and what they had sent never reaches the app. The backdrop, which is explained
+below, has a stream and a reaction of its own.
 
 [source,roc]
 ----
@@ -236,9 +237,15 @@ shows now. That is the surface's `space`, so a pan moves the picture and sends n
 include::../examples/mandelbrot/src/main.roc[tag=picture]
 ----
 
+A picture that moves uncovers a part that nobody has drawn. So a surface under the layers
+shows a backdrop: one coarse pass over an area twice as wide and high as the view. It
+is there for the next click, drag or zoom out, and has a sixteenth of the points of the last
+pass. Where not even the backdrop reaches, the surface has the colour of the plane far from the set.
+
 A drag, a scroll and a pinch change the view many times a second. Asking for each of
 those views would stop every drawing before it had shown anything. The picture moves at
-once, and a timer asks for the new bands when the view has rested:
+once, and a timer asks for the new bands when the view has rested. A click, a key and a button
+make one change, so they ask at once.
 
 [source,roc]
 ----

@@ -31,7 +31,7 @@ Runs := [].{
 	Patch : { x : U32, y : U32, width : U32, height : U32, palette_index : U8 }
 
 	## Merge runs with matching spans and colours in consecutive rows.
-	## Palette zero is the plot's background, so it needs no rectangle.
+	## Together the rectangles cover every point, so nothing under them shows.
 	patches : List(RowRuns) -> List(Patch)
 	patches = |rows| {
 		var $complete = []
@@ -40,22 +40,20 @@ Runs := [].{
 			var $next = List.with_capacity(row.runs.len())
 			var $at = 0.U64
 			for run in row.runs {
-				if run.palette_index != 0 {
-					var $patch = { x: run.x, y: row.y, width: run.width, height: 1.U32, palette_index: run.palette_index }
-					while $at < $active.len() {
-						previous = $active.get($at) ?? crash "A patch index escaped the active row."
-						if previous.x > run.x {
-							break
-						}
-						$at = $at + 1
-						if previous.x == run.x and previous.y + previous.height == row.y and previous.width == run.width and previous.palette_index == run.palette_index {
-							$patch = { ..previous, height: previous.height + 1 }
-							break
-						}
-						$complete = $complete.append(previous)
+				var $patch = { x: run.x, y: row.y, width: run.width, height: 1.U32, palette_index: run.palette_index }
+				while $at < $active.len() {
+					previous = $active.get($at) ?? crash "A patch index escaped the active row."
+					if previous.x > run.x {
+						break
 					}
-					$next = $next.append($patch)
+					$at = $at + 1
+					if previous.x == run.x and previous.y + previous.height == row.y and previous.width == run.width and previous.palette_index == run.palette_index {
+						$patch = { ..previous, height: previous.height + 1 }
+						break
+					}
+					$complete = $complete.append(previous)
 				}
+				$next = $next.append($patch)
 			}
 			for previous in $active.drop_first($at) {
 				$complete = $complete.append(previous)
@@ -122,7 +120,7 @@ expect Runs.of([100, 100, 1], { y: 7, limit: 100, palette_size: 18 }) == { y: 7,
 expect Runs.of([], { y: 2, limit: 100, palette_size: 18 }) == { y: 2, runs: [] }
 
 ## Adjacent spans merge only while their position, width and colour agree.
-## The background is supplied by the surface and a gap cannot be bridged.
+## A missing row cannot be bridged.
 expect {
 	palette_size = 18.U8
 	limit = 100.U32
@@ -134,9 +132,11 @@ expect {
 	patches = Runs.patches(bands)
 	patches.sort_by(|p| p.y * 4 + p.x) == [
 		{ x: 0, y: 4, width: 2, height: 2, palette_index: 2 },
+		{ x: 2, y: 4, width: 1, height: 2, palette_index: 0 },
 		{ x: 3, y: 4, width: 1, height: 1, palette_index: 3 },
 		{ x: 3, y: 5, width: 1, height: 1, palette_index: 2 },
 		{ x: 0, y: 7, width: 2, height: 1, palette_index: 2 },
+		{ x: 2, y: 7, width: 1, height: 1, palette_index: 0 },
 		{ x: 3, y: 7, width: 1, height: 1, palette_index: 2 },
 	]
 }

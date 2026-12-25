@@ -1,6 +1,6 @@
 (test "the dark plot reaches the title bar without covering the controls"
   (setup (worker-pool 2) (hold-answers))
-  (expect-jobs :cancelled 6)
+  (expect-jobs :cancelled 7)
   (steps
     (click (button "Zoom In"))
     (window-size 901 701)
@@ -11,8 +11,11 @@
                          (overlay :vertical fill
                            (overlay :vertical fill
                              (overlay :vertical fill
-                               (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
-                                 (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6))
+                               (overlay :vertical fill
+                                 (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                                   (space :fit 120.0 75.0 80.0 50.0 :scale 11.263 :offset -1351.5 -811.8))
+                                 (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
+                                   (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6)))
                                (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
                                  (space :fit 80.0 50.0 160.0 100.0 :scale 5.631 :offset -450.5 -248.6)))
                              (surface "" :width 901 :height 629 :top-offset 0 :pacing on-demand
