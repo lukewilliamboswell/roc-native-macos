@@ -196,6 +196,31 @@ enum TintTests {
                 try check(level.fillColor == usual.0, "The tint stayed.")
             }
         },
+        Case("TintTests.aProgressBarHasItsTintInTheShapeOfAppKit") {
+            for front in [true, false] { for (size, progress) in [("regular", "2/5"), ("small", "2/5"), ("regular", "1/50"), ("regular", "5/5"), ("regular", "0/5")] {
+                let host = HostSplitTests.makeHost(nativeKeys: true)
+                defer { host.stop() }
+                let window = try require(host.primaryWindow.window as? HostWindow, "Missing the window.")
+                window.appearance = NSAppearance(named: .aqua)
+                window.pictured = (front, front)
+                if front { window.becomeKey(); window.becomeMain() }
+                host.apply([[0], AlertTests.elem("ui-vstack", 9, in: 0)].flatMap { $0 })
+                for id in [1, 2] as [UInt32] {
+                    host.apply([[0], AlertTests.elem("ui-progress", id, in: 9), AlertTests.attr("label", "Done", at: id), AlertTests.attr("width", "fixed:100", at: id), AlertTests.attr("size", size, at: id),
+                                AlertTests.attr("progress", progress, at: id)].flatMap { $0 })
+                }
+                host.setAttr(host.node(2), "tint", "adaptive:000080:000080")
+                let (plain, tinted) = try (pixels(host.node(1).view), pixels(host.node(2).view))
+                try check(plain.count == tinted.count && plain.contains { $0.alpha > 0.02 }, "The bar shows nothing.")
+                let filled = plain.filter { $0.blue - $0.red > 0.6 }.count
+                try check(front && progress != "0/5" ? filled > 0 : filled == 0, "\(filled) pixels of the \(progress) bar have the accent colour.")
+                for (own, new) in zip(plain, tinted) {
+                    let isFilled = own.alpha > 0.99 && own.blue - own.red > 0.9, isGrey = abs(own.blue - own.red) < 0.02
+                    try check(abs(own.alpha - new.alpha) < 0.01 && (!isFilled || (new.red < 0.08 && new.green < 0.08 && abs(new.blue - 0.5) < 0.08))
+                        && (!isGrey || (abs(own.red - new.red) < 0.03 && abs(own.blue - new.blue) < 0.03)), "A pixel \(own) of the \(size) \(progress) bar is \(new) with a tint, \(front ? "in front" : "behind").")
+                }
+            } }
+        },
         Case("TintTests.aSliderTintsItsTrack") {
             try withControl("slider") { host, node in
                 let slider = try require(node.view as? NSSlider, "Expected a slider.")
@@ -241,5 +266,15 @@ enum TintTests {
         host.nodes[1] = node
         host.insert(node, parent: 0, before: 0, createView: true)
         try body(host, node)
+    }
+
+    private static func pixels(_ view: NSView?) throws -> [(red: Double, green: Double, blue: Double, alpha: Double)] {
+        let view = try require(view, "Missing the view.")
+        view.window?.contentView?.layoutSubtreeIfNeeded()
+        let bitmap = try require(view.bitmapImageRepForCachingDisplay(in: view.bounds), "No bitmap.")
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return (0..<bitmap.pixelsHigh).flatMap { y in (0..<bitmap.pixelsWide).compactMap { x in
+            bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map { (Double($0.redComponent), Double($0.greenComponent), Double($0.blueComponent), Double($0.alphaComponent)) }
+        } }
     }
 }

@@ -11,7 +11,7 @@ final class ProgressKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "progress": return true
+        case "label", "progress", "tint": return true
         default: return false
         }
     }
@@ -27,6 +27,7 @@ final class ProgressKind: ElementHandler, ElementKind {
             indicator.apply(state)
         case "label":
             indicator.setAccessibilityLabel(Host.controlLabel(value))
+        case "tint": indicator.tint = Host.tint(value)
         case "size":
             indicator.controlSize = Host.controlSize(value ?? "regular")
         default: return false

@@ -484,7 +484,7 @@ the table gives a different default. Sizes are in points.
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, rendering : SymbolRendering ?? Monochrome, style : TextStyle ?? Body` (the symbol is sized as that text), `weight : Weight ?? Standard` (in place of the style's), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio). The picture is decoded in the background, and its place stays empty until then
 | `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
-| `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, width : Length ?? FillAtLeast(160)`
+| `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, tint : Tint ?? Standard, width : Length ?? FillAtLeast(160)`
 | `ProgressSpinnerProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular`
 | `ToolbarProps` | `style : ToolbarStyle ?? Automatic`, `display : ToolbarDisplay ?? Standard`
 | `ToolbarButtonProps` | `key : Str` (required)
@@ -1153,6 +1153,7 @@ Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
 | `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
 | `level_indicator` | `NSLevelIndicator.fillColor` | The bar or the stars. From `warning` and `critical` on, the bar has the system's colours. `Relevancy` stays as it is
 | `text_field`, `caret_field`, `secure_field`, `search_field`, `combo_box`, `token_field`, `text_area` | `NSTextView.insertionPointColor` and `selectedTextAttributes` | The caret and, in a pale form, the ground of selected text, with any `border`. The tokens and the arrows of a combo box keep the accent colour
+| `progress_bar` | None. The host puts the colour in the place of the accent colour in what AppKit draws | The filled part. With the accent colour Graphite the bar stays grey
 | `disclosure` | None. The host gives AppKit's triangle the colour | The triangle, which is grey without a tint. The title keeps the colour of a title, and fades with the triangle while the disclosure is disabled
 |===
 
@@ -1167,12 +1168,12 @@ stand near each other a tint, or none.
 AppKit chooses black or white for the title on a tinted bezel. It can choose white on a bright colour such as
 `0x2FD6C3`, where the title is hard to read, so give a bezel a darker one. AppKit makes the colour darker or lighter during
 a press and pale while the control is disabled. The selected segment is then grey, like a checkbox. In a window that is not active, a bezel, a checkbox, a radio button,
-a selected segment, a track and selected text are grey, as they are without a tint. A borderless title, a link, a level and a disclosure triangle keep their colour there.
+a selected segment, a track, a progress bar and selected text are grey, as they are without a tint. A borderless title, a link, a level and a disclosure triangle keep their colour there.
 A title without a bezel has exactly the colour you give, so choose one that can be read
 on the window in light and dark: `Yellow` cannot in a light one.
 
 These controls have no `tint`, because AppKit has no public property for it: switches, steppers,
-progress bars and spinners, and date and time pickers. Toolbar items have a
+spinners, and date and time pickers. Toolbar items have a
 tint only from macOS 26 on. The buttons of an alert keep the look of every alert. A
 colour well shows the colour that it holds.
 

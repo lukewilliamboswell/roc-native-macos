@@ -349,7 +349,7 @@ extension WindowHost {
             return ("\(name)\(named)\(picture.isRefused ? " :missing #t" : "")\(wide > 0 ? " :pixels \(wide)x\(high)" : "") :width \(Int(picture.frame.width)) :height \(Int(picture.frame.height))\(looks(n, ["scaling": "fit", "label": ""]))", [])
         case is NSProgressIndicator:
             let label = Host.quote(n.controlLabel)
-            return ("\(name) \(label) \(Host.progressText(n))", [])
+            return ("\(name) \(label) \(Host.progressText(n))\(tint(n))", [])
         case let surface as DrawingSurface:
             // A drawing surface, and its last frame's scene (Drawing.swift).
             surface.produceIfDue()

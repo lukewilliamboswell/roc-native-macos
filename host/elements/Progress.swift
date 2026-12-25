@@ -54,6 +54,15 @@ class ProgressIndicator: NSProgressIndicator {
     private var observingMotion = false
     private var animating = false
 
+    var tint: NSColor? {
+        didSet { if tint != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirty: NSRect) {
+        guard let tint else { return super.draw(dirty) }
+        AccentSwap.draw(tint, in: self) { super.draw(bounds) }
+    }
+
     init(style: Style, reduceMotion: @escaping () -> Bool = {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }, notifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {

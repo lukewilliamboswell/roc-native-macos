@@ -1178,11 +1178,11 @@ enum ElementKindTests {
 
     private static let choiceLayout: Words = [("choices", ChoiceControlsTests.indexed("First", "Second")), ("value", "1")] + controlLayout
     private static let numberLayout: Words = [("range", "2 18")] + controlLayout
-    private static let progressPaint: Words = [("progress", "3/8")] + controlLabel
+    private static let progressPaint: Words = [("progress", "3/8"), ("tint", "purple")] + controlLabel
 
     private static func progress(_ name: String, _ style: NSProgressIndicator.Style) -> Fixture {
         Fixture(name, ProgressIndicator.self, layout: [("size", "small")], paint: progressPaint) { _, _, view in
-            view.style == style && view.doubleValue == 3 && view.maxValue == 8 && view.controlSize == .small
+            view.style == style && view.tint == .systemPurple && view.doubleValue == 3 && view.maxValue == 8 && view.controlSize == .small
                 && view.accessibilityLabel() == "Control label"
         }
     }

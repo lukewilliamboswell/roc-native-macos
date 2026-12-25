@@ -372,6 +372,7 @@ tints = || {
 							Ui.segmented("Week", { label: named("span"), tint, enabled, choices, on_change: Engine.handle(|_| []) }),
 							Ui.slider(level, { label: named("slider"), tint, enabled, range: Engine.const({ min: 0, max: 100 }), width: Fixed(120), on_input: Engine.handle(|value| [cells.level.set(value)]) }),
 							Ui.level_indicator(level, { label: named("level"), tint, enabled, range: Engine.const({ min: 0, max: 100 }), warning: Engine.const(From(90)), width: Fixed(80) }),
+							Ui.progress_bar(Engine.const(Determinate({ completed: 2, total: 5 })), { label: named("done"), tint, width: Fixed(80) }),
 							Ui.checkbox(named("check"), { tint, enabled, checked: Engine.const(Bool.True), on_change: Engine.handle(|_| []) }),
 							Ui.aggregate_checkbox(named("some"), { tint, enabled, state: Engine.const(Mixed), on_change: Engine.handle(|_| []) }),
 							Ui.radio_group("Week", { label: named("days"), tint, enabled, choices, direction: Horizontal, on_change: Engine.handle(|_| []) }),

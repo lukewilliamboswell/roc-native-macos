@@ -2838,11 +2838,13 @@ Ui := [].{
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 		width : Length ?? FillAtLeast(160),
 	}
 
 	## Show an empty bar for `Idle`, an animated bar for `Indeterminate`
-	## and a filled fraction for `Determinate`.
+	## and a filled fraction for `Determinate`. A `tint` takes the place of the
+	## accent colour in the bar.
 	progress_bar : Signal(ctx, Progress), ProgressBarProps(ctx) -> Elem(ctx)
 	progress_bar = |progress, props| {
 		labeled = { tag: "ui-progress", label: props.label, size: props.size, placement: props.label_placement, enabled: Engine.const(Bool.True), frame: Framed({ width: props.width, height: Auto, squeeze: Standard }), focus_name: Unnamed }
@@ -2850,7 +2852,8 @@ Ui := [].{
 			labeled,
 			control_attrs(labeled, 1)
 				.append(Engine.attr_s("progress", progress.map(UiWords.progress_word)))
-				|> add_set("size", control_size_word(props.size), usual.size),
+				|> add_set("size", control_size_word(props.size), usual.size)
+				|> add_set("tint", tint_word(props.tint), usual.tint),
 		)
 	}
 
