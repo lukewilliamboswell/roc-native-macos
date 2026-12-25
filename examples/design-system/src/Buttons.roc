@@ -32,18 +32,27 @@ Buttons := [].{
 		),
 	)
 
+	## The bezels are on the first line, and the buttons with a symbol on the second.
 	bezels : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	bezels = |theme, sample| Ui.wrap(
-		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
-		[("Push", Push), ("Flexible push", FlexiblePush), ("Toolbar", Toolbar), ("Accessory bar", AccessoryBar), ("Badge", Badge), ("Small square", SmallSquare), ("Borderless", Borderless)].map(
-			|(title, bezel)| Ui.button(Engine.const(title), { bezel, size: theme.control.size, on_press: did(sample, title), enabled: Samples.enabled() }),
-		).concat([
-			# A button without a title says its name in a tooltip.
-			Ui.tooltip("Share", Ui.button("Share", { bezel: Circular, icon: Symbol("square.and.arrow.up"), title_display: Hidden, size: theme.control.size, on_press: did(sample, "Share"), enabled: Samples.enabled() })),
-			Ui.button("Add Page", { bezel: theme.control.button, icon: Symbol("plus"), size: theme.control.size, on_press: did(sample, "Add Page"), enabled: Samples.enabled() }),
-		]),
-	)
+	bezels = |theme, sample| {
+		line = |buttons| Ui.wrap({ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center }, buttons)
+		Ui.vstack(
+			{ spacing: theme.space.controls, align: Fill, width: Fill },
+			[
+				line(
+					[("Push", Push), ("Flexible push", FlexiblePush), ("Toolbar", Toolbar), ("Accessory bar", AccessoryBar), ("Badge", Badge), ("Small square", SmallSquare), ("Borderless", Borderless)].map(
+						|(title, bezel)| Ui.button(Engine.const(title), { bezel, size: theme.control.size, on_press: did(sample, title), enabled: Samples.enabled() }),
+					),
+				),
+				line([
+					# A button without a title says its name in a tooltip.
+					Ui.tooltip("Share", Ui.button("Share", { bezel: Circular, icon: Symbol("square.and.arrow.up"), title_display: Hidden, size: theme.control.size, on_press: did(sample, "Share"), enabled: Samples.enabled() })),
+					Ui.button("Add Page", { bezel: theme.control.button, icon: Symbol("plus"), size: theme.control.size, on_press: did(sample, "Add Page"), enabled: Samples.enabled() }),
+				]),
+			],
+		)
+	}
 
 	## The colour marks what belongs together here. AppKit writes a
 	## white or a black title on it, and each control still says in words what it does.

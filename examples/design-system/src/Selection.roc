@@ -109,12 +109,21 @@ Selection := [].{
 		now = sample.signal()
 		size = theme.control.size
 		tint = Tinted(theme.palette.brand_bezel)
-		Ui.wrap(
-			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
+		Ui.form_grid(
+			{ row_spacing: theme.space.rows },
 			[
-				Ui.checkbox("Print a proof", { checked: now.map(|{ proof, .. }| proof), on_change: sample.set_value(|held, proof| { ..held, proof }), size, tint, enabled: Samples.enabled() }),
-				Ui.radio_group(now.map(|{ paper, .. }| paper), { label: "Paper", choices: Engine.const(Ui.choices(["A4", "Letter"])), direction: Horizontal, on_change: sample.set_value(|held, paper| { ..held, paper }), size, tint, enabled: Samples.enabled() }),
-				Ui.dropdown(now.map(|{ tray, .. }| tray), { label: "Tray", choices: Engine.const(Ui.choices(["Upper tray", "Lower tray"])), on_change: sample.set_value(|held, tray| { ..held, tray }), bezel: Borderless, size, tint: Tinted(theme.palette.brand), enabled: Samples.enabled() }),
+				Ui.form_row([
+					Samples.control_label(theme, "Paper"),
+					Ui.radio_group(now.map(|{ paper, .. }| paper), { label: "Paper", choices: Engine.const(Ui.choices(["A4", "Letter"])), direction: Horizontal, on_change: sample.set_value(|held, paper| { ..held, paper }), size, tint, enabled: Samples.enabled() }),
+				]),
+				Ui.form_row([
+					Samples.control_label(theme, "Tray"),
+					Ui.dropdown(now.map(|{ tray, .. }| tray), { label: "Tray", choices: Engine.const(Ui.choices(["Upper tray", "Lower tray"])), on_change: sample.set_value(|held, tray| { ..held, tray }), bezel: Borderless, size, tint: Tinted(theme.palette.brand), enabled: Samples.enabled() }),
+				]),
+				Ui.form_row([
+					Samples.control_label(theme, "Options"),
+					Ui.checkbox("Print a proof", { checked: now.map(|{ proof, .. }| proof), on_change: sample.set_value(|held, proof| { ..held, proof }), size, tint, enabled: Samples.enabled() }),
+				]),
 			],
 		)
 	}
