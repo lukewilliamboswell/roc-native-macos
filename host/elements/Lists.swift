@@ -757,7 +757,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         documentView = table
         hasVerticalScroller = true
         autohidesScrollers = true
-        borderType = .bezelBorder
+        showBorder(nil)
         let notices = NotificationCenter.default
         notices.addObserver(self, selector: #selector(willStartLiveScroll),
                             name: NSScrollView.willStartLiveScrollNotification, object: self)
@@ -768,6 +768,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     required init?(coder: NSCoder) { fatal("ListBox is not archived") }
+
+    /// What the app put behind the rows, if it did.
+    private var background: String?
+
+    func showBackground(_ word: String?) {
+        background = word
+        showBackground(word, behind: table)
+    }
 
     /// These properties are static in Ui, including when the list is made
     /// from a template. Read them together before the first row refresh.
@@ -803,7 +811,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             table.noteNumberOfRowsChanged()
         default: fatal("\(name): unknown style")
         }
-        joinPane(table)
+        joinPane(table, showing: background)
         switch owner.attrs["column-order"] ?? "fixed" {
         case "fixed": table.allowsColumnReordering = false
         case "reorderable": table.allowsColumnReordering = hasColumns
@@ -984,7 +992,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             rowModel.endWait()
             decide()
         } else {
-            joinPane(table)
+            joinPane(table, showing: background)
         }
     }
 

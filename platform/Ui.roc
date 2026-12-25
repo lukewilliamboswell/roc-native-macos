@@ -888,6 +888,11 @@ Ui := [].{
 	## A headerless list, or a table whose row children follow this declaration.
 	Columns : [OneColumn, Columns(List(Column))]
 
+	## The frame around a list, an outline, tiles or a text area. `Bezel` is
+	## AppKit's own. `NoBorder` leaves it out, for one that reaches the edges of its
+	## window, pane or box.
+	AreaBorder : [Bezel, NoBorder]
+
 	## The table's native style. Automatic follows the list's placement.
 	ListStyle : [Automatic, Inset, FullWidth, Plain, SourceList]
 
@@ -964,6 +969,9 @@ Ui := [].{
 	## such as the search text, the chosen mailbox or both joined. The list
 	## goes to its first row when it changes, and keeps its place in any other
 	## change. Leave the sort order out of it.
+	## `background` is what lies behind the rows. Give a list in a coloured box
+	## `background: Clear` and `border: NoBorder`, and the box shows through. The rows of a
+	## sidebar lie on the pane by themselves.
 	## `on_deselect` is for a `list`, whose app hears of each row by itself. A
 	## `table_list` or a `paged_list` stops with a message if it is given one.
 	ListProps(ctx) := {
@@ -973,6 +981,8 @@ Ui := [].{
 		remember : [Forget, Remember(Str)] ?? Forget,
 		style : ListStyle ?? Inset,
 		stripes : [Plain, Striped] ?? Plain,
+		border : AreaBorder ?? Bezel,
+		background : Color ?? ControlBackground,
 		section_headers : SectionHeaders ?? Auto,
 		sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted),
 		on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored,
@@ -1007,6 +1017,8 @@ Ui := [].{
 		remember : [Forget, Remember(Str)] ?? Forget,
 		style : ListStyle ?? Inset,
 		stripes : [Plain, Striped] ?? Plain,
+		border : AreaBorder ?? Bezel,
+		background : Color ?? ControlBackground,
 		section_headers : SectionHeaders ?? Auto,
 		filter : Signal(ctx, Str) ?? Engine.const(""),
 		focus_name : FocusName(ctx) ?? Unnamed,
@@ -1350,6 +1362,8 @@ Ui := [].{
 		label : Signal(ctx, Str),
 		columns : Columns ?? OneColumn,
 		style : ListStyle ?? Automatic,
+		border : AreaBorder ?? Bezel,
+		background : Color ?? ControlBackground,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		opening_height : U32 ?? 320,
 		height : Length ?? AtLeast(120),
@@ -1365,6 +1379,7 @@ Ui := [].{
 			"ui-outline",
 			[Engine.attr_s("label", props.label.map(label_attr_word))]
 				|> add_opening(props.opening_height, props.width, props.height)
+				|> add_area(props.border, props.background, usual.list_background)
 				|> add_list_appearance(props.columns, Fixed, Forget, props.style, Plain, Auto)
 				|> add_handler("deselect", props.on_deselect),
 			[rows],
@@ -1396,6 +1411,8 @@ Ui := [].{
 		spacing : U32 ?? 8,
 		line_spacing : U32 ?? 8,
 		padding : Insets ?? Zero,
+		border : AreaBorder ?? Bezel,
+		background : Color ?? ControlBackground,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		opening_height : U32 ?? 320,
 		height : Length ?? AtLeast(120),
@@ -1410,6 +1427,7 @@ Ui := [].{
 			List.with_capacity(5)
 				.append(Engine.attr_s("label", props.label.map(label_attr_word)))
 				|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
+				|> add_area(props.border, props.background, usual.list_background)
 				|> add_handler("deselect", props.on_deselect),
 			[items],
 		)
@@ -1440,6 +1458,7 @@ Ui := [].{
 						.append(Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())))
 						.append(Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_tiles: invalid window \"${asked}\"")))
 						|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
+						|> add_area(props.border, props.background, usual.list_background)
 						|> add_handler(
 							"deselect",
 							match props.on_deselect {
@@ -2004,6 +2023,8 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		design : Design ?? Proportional,
 		digits : Digits ?? Standard,
+		border : AreaBorder ?? Bezel,
+		background : Color ?? TextBackground,
 		width : Length ?? FillAtLeast(220),
 		height : Length ?? AtLeast(96),
 	}
@@ -2019,6 +2040,7 @@ Ui := [].{
 			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
 				|> add_set("design", design_word(props.design, props.digits), usual.design)
+				|> add_area(props.border, props.background, usual.text_background)
 				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)
 	}
@@ -3943,6 +3965,9 @@ usual = {
 	scroll_width: "320",
 	scroll_height: "240",
 	list_height: "320",
+	area_border: "bezel",
+	list_background: "control-background",
+	text_background: "text-background",
 	filter: "",
 	sort: "none",
 	row_kind: "item",
@@ -4052,6 +4077,12 @@ add_opening : List(Engine.Attr(ctx)), U32, Ui.Length, Ui.Length -> List(Engine.A
 add_opening = |attrs, opening_height, width, height|
 	add_set(attrs, "opening-height", opening_height.to_str(), usual.list_height)
 		|> add_frame({ width, height, squeeze: Standard })
+
+## Add the frame that AppKit draws around a scrolling area, and what is behind its content.
+add_area : List(Engine.Attr(ctx)), Ui.AreaBorder, Ui.Color, Str -> List(Engine.Attr(ctx))
+add_area = |attrs, border, background, usual_background|
+	add_set(attrs, "border", ListWords.area_border_word(border), usual.area_border)
+		|> add_set("background", color_word(background), usual_background)
 
 ## Add a frame whose lengths are fixed values.
 add_frame : List(Engine.Attr(ctx)), Frame -> List(Engine.Attr(ctx))
@@ -5296,6 +5327,29 @@ add_tile_layout = |attrs, size, spacing, line_spacing, padding, opening_height, 
 		|> add_opening(opening_height, width, height)
 }
 
+## A list, an outline, tiles and a text area have AppKit's frame and background unless
+## the app asks for others, and send nothing for the usual ones.
+expect {
+	batch_of = |page| {
+		(_, batch, _) = (ProgramCore.driver(Engine.program(page)).init)([])
+		Str.from_utf8_lossy(batch)
+	}
+	usual_ones = [
+		batch_of(|| Ui.list({ label: "Rows" }, Ui.empty())),
+		batch_of(|| Ui.outline({ label: "Tree" }, Ui.empty())),
+		batch_of(|| Ui.tiles({ label: "Tiles", tile_size: { width: 40, height: 20 } }, Ui.empty())),
+		batch_of(|| Ui.text_area("", { label: "Notes", on_input: Engine.does([]) })),
+	]
+	others = [
+		batch_of(|| Ui.list({ label: "Rows", border: NoBorder, background: Clear }, Ui.empty())),
+		batch_of(|| Ui.outline({ label: "Tree", border: NoBorder, background: Clear }, Ui.empty())),
+		batch_of(|| Ui.tiles({ label: "Tiles", tile_size: { width: 40, height: 20 }, border: NoBorder, background: Clear }, Ui.empty())),
+		batch_of(|| Ui.text_area("", { label: "Notes", on_input: Engine.does([]), border: NoBorder, background: Clear })),
+	]
+	usual_ones.all(|batch| !batch.contains("border") and !batch.contains("background"))
+		and others.all(|batch| batch.contains("border") and batch.contains("none") and batch.contains("background") and batch.contains("clear"))
+}
+
 ## Encode static list display options in either list builder context.
 add_list_appearance : List(Engine.Attr(ctx)), Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped], Ui.SectionHeaders -> List(Engine.Attr(ctx))
 add_list_appearance = |attrs, columns, order, remember, style, stripes, section_headers| {
@@ -5364,6 +5418,7 @@ list_attrs = |props, selection|
 		|> add_set_s("filter", props.filter, usual.filter)
 		|> add_set_s("sort", props.sort.map(ListWords.sort_word), usual.sort)
 		|> add_opening(props.opening_height, props.width, props.height)
+		|> add_area(props.border, props.background, usual.list_background)
 		|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
 		|> add_sort_handler(props.on_sort)
 		|> add_handler("deselect", props.on_deselect)
@@ -5386,7 +5441,7 @@ table_row_elem = |{ attrs, kids }, selection|
 
 ## The props of a list that has no sort.
 unsorted : Ui.OrderedListProps(ctx) -> Ui.ListProps(ctx)
-unsorted = |{ label, columns, column_order, remember, style, stripes, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, section_headers, filter, focus_name, opening_height, height, width }
+unsorted = |{ label, columns, column_order, remember, style, stripes, border, background, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, border, background, section_headers, filter, focus_name, opening_height, height, width }
 
 ## What `table_list` and `ordered_list` share. The list keeps the window of its
 ## view, and `view_of` draws the table's rows in it. `moving` says whether the user
@@ -5422,6 +5477,7 @@ windowed_list = |builder, props, initial_rows, rows, moving, view_of, template| 
 					|> add_set_s("sort", props.sort.lift().map(ListWords.sort_word), usual.sort)
 					|> add_moves(moving)
 					|> add_opening(props.opening_height, props.width, props.height)
+					|> add_area(props.border, props.background, usual.list_background)
 					|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
 					|> add_sort_handler(
 						match props.on_sort {

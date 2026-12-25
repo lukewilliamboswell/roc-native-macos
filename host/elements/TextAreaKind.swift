@@ -8,7 +8,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let scroll = NSTextView.scrollableTextView()
-        scroll.borderType = .bezelBorder
+        scroll.showBorder(nil)
         if let text = scroll.documentView as? NSTextView {
             text.isRichText = false
             text.allowsUndo = true
@@ -27,7 +27,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "background": return true
         default: return false
         }
     }
@@ -40,6 +40,12 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
             host.updateText(n)
         case "design":
             (scroll.documentView as? NSTextView)?.font = FontWords.font(size: NSFont.systemFontSize, weight: "regular", design: value ?? "proportional")
+        case "border":
+            scroll.showBorder(value)
+        case "background":
+            guard let text = scroll.documentView as? NSTextView else { return false }
+            text.backgroundColor = value.map(Host.color) ?? .textBackgroundColor
+            text.drawsBackground = value != "clear"
         case "enabled":
             guard let text = scroll.documentView as? NSTextView else { return false }
             host.applyTextEnabled(text, n, value)

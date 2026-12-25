@@ -101,6 +101,12 @@ ListWords :: [].{
 		Striped => "striped"
 	}
 
+	area_border_word : [Bezel, NoBorder] -> Str
+	area_border_word = |border| match border {
+		Bezel => "bezel"
+		NoBorder => "none"
+	}
+
 	## The column and direction the list header displays.
 	ColumnSort : [Unsorted, Ascending(Str), Descending(Str)]
 

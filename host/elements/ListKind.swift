@@ -19,7 +19,7 @@ final class ListKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "sort", "view-order", "gesture-answer", "moves", "drag-out": return true
+        case "label", "selection", "sort", "view-order", "gesture-answer", "moves", "drag-out", "background": return true
         default: return false
         }
     }
@@ -44,6 +44,10 @@ final class ListKind: ElementHandler, ElementKind {
             guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
             box.rowModel.viewRows(Int(count))
             host.markChildren(n)
+        case "border":
+            box.showBorder(value)
+        case "background":
+            box.showBackground(value)
         case "filter":
             box.showFilter(value ?? "")
             host.markChildren(n)

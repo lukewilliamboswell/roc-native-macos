@@ -178,7 +178,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         tiles.register(TileItem.self, forItemWithIdentifier: Self.reuseID)
         tiles.isSelectable = true
         tiles.allowsEmptySelection = true
-        borderType = .bezelBorder
+        showBorder(nil)
         hasVerticalScroller = true
         autohidesScrollers = true
         documentView = tiles
@@ -206,6 +206,12 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         flow.sectionInset = padding
         configured = true
         updateWidth()
+    }
+
+    func showBackground(_ word: String?) {
+        collection.backgroundColors = [word.map(Host.color) ?? .controlBackgroundColor]
+        // AppKit shows the colour in its next layout, and doesn't always ask for one.
+        collection.needsLayout = true
     }
 
     func setLabel(_ value: String?) {

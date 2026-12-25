@@ -67,6 +67,7 @@ main = Engine.program_store(
 		"ordered-list" => ordered_list()
 		"board" => board()
 		"list-columns" => list_columns()
+		"frameless" => frameless()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
 		"lost-edit" => lost_edit()
@@ -2077,6 +2078,64 @@ list_columns = || {
 				Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text("Locked column", {}), Ui.text("Value column", {})]),
 			),
 		),
+	)
+}
+
+## A table, an outline, tiles and a text area without AppKit's frame, each in a coloured
+## box whose rounded corners it reaches.
+frameless : () -> Elem(Engine.StoreRoot(_))
+frameless = || {
+	framed = |content| Ui.box({ fill: Adaptive({ light: 0xDCEBFA, dark: 0x1D3A57 }), radius: 12, padding: Zero, border: Line({ color: Separator, width: 1 }) }, content)
+	Engine.state(
+		{ chosen: "Oak", note: "Oaks grow slowly." },
+		|state| {
+			rows = |items, name_of, row_of| Engine.each(
+				Engine.const(Engine.Rows.distinct(items, name_of)),
+				|row| {
+					name = row.item().map(name_of)
+					near = state.lift_row()
+					selected = near.signal().map2(name, |{ chosen, .. }, own| if (chosen == own) Selected else Unselected)
+					row_of(row.item(), { selected, on_select: near.update_by(name, |before, own| { ..before, chosen: own }) })
+				},
+			)
+			Ui.grid(
+				{ columns: FixedColumns(2), spacing_x: 12, spacing_y: 12, padding: All(12), width: Fixed(560) },
+				[
+					framed(
+						Ui.list(
+							{ label: "Trees", columns: Columns([{ key: "tree", heading: "Tree", width: 120 }, { key: "leaves", heading: "Leaves", width: 100 }]), style: FullWidth, border: NoBorder, background: Clear, width: Fill, height: Fixed(150) },
+							rows(
+								[("Oak", "Lobed"), ("Elm", "Oval"), ("Ash", "Feathered")],
+								|(name, _)| name,
+								|item, { selected, on_select }| Ui.row({ selected, on_select }, [Ui.text(item.map(|(name, _)| name), {}), Ui.text(item.map(|(_, leaves)| leaves), {})]),
+							),
+						),
+					),
+					framed(
+						Ui.outline(
+							{ label: "Woods", style: FullWidth, border: NoBorder, background: Clear, width: Fill, height: Fixed(150) },
+							rows(
+								["North wood", "Oak", "Elm"],
+								|name| name,
+								|name, { selected, on_select }| Ui.outline_row(
+									{ depth: name.map(|own| if (own == "North wood") 0 else 1), disclosure: name.map(|own| if (own == "North wood") Expanded else Leaf), selected, on_select, on_disclose: Engine.does([]) },
+									[Ui.text(name, {})],
+								),
+							),
+						),
+					),
+					framed(
+						Ui.tiles(
+							{ label: "Leaves", tile_size: { width: 70, height: 40 }, padding: All(12), border: NoBorder, background: Clear, width: Fill, height: Fixed(150) },
+							rows(["Oak", "Elm", "Ash"], |name| name, |name, { selected, on_select }| Ui.tile({ selected, on_select }, [Ui.text(name, {})])),
+						),
+					),
+					framed(
+						Ui.text_area(state.signal().map(|{ note, .. }| note), { label: "Note", on_input: state.set_value(|before, note| { ..before, note }), border: NoBorder, background: Clear, width: Fill, height: Fixed(150) }),
+					),
+				],
+			)
+		},
 	)
 }
 

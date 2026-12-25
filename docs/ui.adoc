@@ -425,7 +425,7 @@ the table gives a different default. Sizes are in points.
 | `OrderedListView(ctx, q, k, v)` | `query : Signal(ctx, q)` and `keep : (q -> (k, v -> Bool))` (both required), `initial_rows : U64 ?? 40`
 | `OrderedRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.OrderedTable(k, v))), SelectOne(SelectingOrdered(ctx, st, k, v)), SelectMany(SelectingOrdered(ctx, st, k, v))]`
 | `SelectingOrdered(ctx, st, k, v)` | the fields of `Selecting`, with an `Engine.SelectableOrderedTable(st, k, v)`, and `on_move : [Ignored, Handled(HandlerOf(ctx, Engine.Moved(k)))] ?? Ignored`, which lets the user drag rows
-| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
 | `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
 | `Selecting(ctx, st, k, v)` | `table : Engine.SelectableTable(st, k, v)` (required), `on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored, on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored, menu : (Signal(ctx, List(k)) -> List(Elem(ctx)))`, without items by default
@@ -433,12 +433,13 @@ the table gives a different default. Sizes are in points.
 | `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))`, `key : item -> Str`, which no two rows of a page share, and `on_window : HandlerOf(ctx, Engine.Window)` (all required), `selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable`
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : List(item) }`, one answer about a long list
 | `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required), `menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu))))`, without items by default, and `drag_out : [Fixed, DragOut({ name, on_drop })] ?? Fixed`, which lets the user xref:files.adoc#drag-files-out[drag the rows out of the app]
+| `AreaBorder` | `[Bezel, NoBorder]`
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
 | `RowSelection` | `[Selected, Unselected]`
 | `Disclosure` | `[Leaf, Collapsed, Expanded]`
 | `DiscloseRequest` | `[Expand, Collapse]`
-| `OutlineProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, style : ListStyle ?? Automatic, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240)`
+| `OutlineProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, style : ListStyle ?? Automatic, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240)`
 | `OutlineRowProps(ctx)` | `depth : Signal(ctx, U32)`, `disclosure : Signal(ctx, Disclosure)`, `on_disclose : HandlerOf(ctx, DiscloseRequest)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (all required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `EditingMode` | `[Editable, Locked]`
@@ -454,7 +455,7 @@ the table gives a different default. Sizes are in points.
 | `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Proportional, digits : Digits ?? Standard, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Proportional, digits : Digits ?? Standard, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, tint : Tint ?? Standard, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
@@ -2187,13 +2188,41 @@ later one, one in a stack, box or button in the row, a `Ui.asset_image`, and one
 list style. The column is as wide as `person.2`. The few symbols that are wider, such as
 `person.3`, still move their titles. Use <<form-grid,`Ui.form_grid`>> to line up symbols elsewhere.
 
-`stripes: Striped` asks AppKit for alternating row backgrounds.
+`stripes: Striped` asks AppKit for alternating row backgrounds. They cover `background`.
 
 With table focus, Option-Left and Option-Right highlight a column.
 Press Option-Space to sort by a highlighted sortable column.
 Add Shift to move it in a reorderable list or Command to resize it by
 eight points. The native table exposes its column headings, the accepted sort direction
 and the rows to accessibility clients. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
+
+[#frameless]
+=== Without a frame
+
+[specs="tests/apps/builders/tests/specs/frameless.scm, examples/design-system/tests/specs/panels.scm"]
+AppKit draws a thin frame around a list, an outline, tiles and a text area. Leave it out with
+`border: NoBorder` where something else already ends there: the window, a pane, a divider or a
+`Ui.box`. The content then fills the whole frame of the element. All list builders, `Ui.outline`,
+`Ui.tiles`, `Ui.table_tiles` and `Ui.text_area` have the prop.
+
+`background` is the colour behind the rows, the tiles or the text: `ControlBackground`, or
+`TextBackground` for a text area. In a box with a colour, use `Clear` to let that colour show:
+
+[source,roc]
+----
+Ui.box(
+    { fill: TextBackground, radius: 12, padding: Zero, border: Line({ color: Separator, width: 1 }) },
+    Ui.list({ label: "Parts", style: FullWidth, border: NoBorder, background: Clear }, rows),
+)
+----
+
+A box with a radius and `padding: Zero` cuts its content along the rounded corners, so the
+highlight of the first and the last row follows them. With the style `Inset` the highlight keeps
+away from the edges by itself. The header of a table keeps AppKit's own background. A list in a
+sidebar has no frame and no background already; another colour there covers the pane.
+
+A list without a frame shows the keyboard focus as Finder and Mail do. The selected rows have the
+accent colour while the list has the focus, and are grey when it doesn't.
 
 === Section headers
 
@@ -2544,6 +2573,8 @@ When the grid narrows it keeps at least one tile per line.
 | `spacing` | `8` | Minimum horizontal gap in points
 | `line_spacing` | `8` | Gap between lines in points
 | `padding` | `Zero` | Insets around the whole grid
+| `border` | `Bezel` | `NoBorder` leaves out <<frameless,AppKit's frame>>
+| `background` | `ControlBackground` | Colour behind the tiles
 | `opening_height` | `320` | Preferred opening height in points
 | `height` | `AtLeast(120)` | Bounds of the height
 | `width` | `FillAtLeast(240)` | Bounds of the width

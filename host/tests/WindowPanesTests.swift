@@ -353,7 +353,7 @@ enum WindowPanesTests {
     /// The strip under the title bar and the list are one surface.
     private static func listOfGroupsShowsThePaneBehindIt() throws {
         for (kind, row) in [("ui-list", "ui-row"), ("ui-outline", "ui-outline-row")] {
-            for (style, clear) in [("source-list", true), ("automatic", true), ("inset", false)] {
+            for (style, background, clear) in [("source-list", nil, true), ("automatic", nil, true), ("source-list", "teal", false), ("inset", nil, false)] as [(String, String?, Bool)] {
                 try withPanes(remember: "groups") { host, owner, _ in
                     var batch: [UInt8] = [0] + AlertTests.elem(kind, 8, in: 3) + AlertTests.attr("style", style, at: 8)
                     batch += AlertTests.attr("width", "fill", at: 8) + AlertTests.attr("height", "fixed:120", at: 8)
@@ -364,6 +364,7 @@ enum WindowPanesTests {
                     for (symbol, id, row) in [("music.note", 11, 9), ("music.note", 12, 9), ("person.2", 13, 10)] as [(String, UInt32, UInt32)] {
                         batch += AlertTests.elem("ui-image", id, in: row) + AlertTests.attr("symbol", symbol, at: id)
                     }
+                    if let background { batch += AlertTests.attr("background", background, at: 8) }
                     host.apply(batch)
                     host.sync()
                     owner.window.contentView?.layoutSubtreeIfNeeded()
@@ -376,7 +377,7 @@ enum WindowPanesTests {
                     try check(paint.allSatisfy { $0 == (clear ? 0 : 1) }, "A \(style) \(kind) in a sidebar \(state).")
                     let symbols = try [UInt32](11...13).map { try require(host.node($0).view, "Missing symbol.") }
                     let widths = symbols.map { $0.alignmentRect(forFrame: $0.frame).width }
-                    try check(widths[1] > 0 && widths[1] < widths[2] && widths[0] == widths[clear ? 2 : 1], "Symbols in a \(style) \(kind) take \(widths).")
+                    try check(widths[1] > 0 && widths[1] < widths[2] && widths[0] == widths[style == "inset" ? 1 : 2], "Symbols in a \(style) \(kind) take \(widths).")
                 }
             }
         }

@@ -262,6 +262,7 @@ extension WindowHost {
                 let widths = outline.table.tableColumns.map { String(Int($0.width.rounded())) }.joined(separator: " ")
                 head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
             }
+            head += looks(n, ["border": "bezel", "background": "control-background"])
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {
                 if let c = box.rowModel.node(at: i) { items.append(.node(c)) } else { items.append(.form("(placeholder)")) }
@@ -332,7 +333,7 @@ extension WindowHost {
             return ("\(name) :value \(s.doubleValue)\(tint(n))", [])
         case let s as NSScrollView where n.name == "ui-text-area":
             let text = s.documentView as? NSTextView
-            return ("\(name) \(Host.quote(text?.string ?? ""))\(text?.isEditable == false ? " :enabled #f" : "")", [])
+            return ("\(name) \(Host.quote(text?.string ?? ""))\(text?.isEditable == false ? " :enabled #f" : "")\(looks(n, ["border": "bezel", "background": "text-background"]))", [])
         case let image as NSImageView:
             let label = looks(n, ["label": ""]) + SymbolKind.dump(n.attrs)
             return ("\(name) \(Host.atom(n.attrs["symbol"] ?? ""))\(image.image == nil ? " :missing #t" : "")\(label)", [])

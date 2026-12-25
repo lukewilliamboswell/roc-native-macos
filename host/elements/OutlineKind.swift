@@ -18,7 +18,7 @@ final class OutlineKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "background": return true
         default: return false
         }
     }
@@ -31,6 +31,10 @@ final class OutlineKind: ElementHandler, ElementKind {
             host.markChildren(n)
         case "opening-height":
             box.openingHeight = value.map { Double(Host.points($0, name)) } ?? OutlineBox.usualOpeningHeight
+        case "border":
+            box.showBorder(value)
+        case "background":
+            box.showBackground(value)
         case "label":
             let label = value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             box.table.setAccessibilityLabel(label)

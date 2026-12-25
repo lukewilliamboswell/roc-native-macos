@@ -786,6 +786,12 @@ a text that stands for what decides which rows are shown. A change after the fir
 `stripes` (list)::
 `plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
 
+`border` (list, `ui-outline`, `ui-tiles`, `ui-text-area`)::
+`bezel` or `none`. AppKit: `NSScrollView.borderType`. A list with the look of a sidebar has none.
+
+`background` (list, `ui-outline`, `ui-tiles`, `ui-text-area`)::
+a colour. AppKit: the `backgroundColor` of the scroll view and of the table, collection or text view. `clear` turns `drawsBackground` off.
+
 `window-start` (list)::
 `N`, set by `Ui.table_list` and `Ui.ordered_list` from their window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
 

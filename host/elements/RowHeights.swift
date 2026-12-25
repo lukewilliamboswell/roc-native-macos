@@ -156,11 +156,38 @@ final class RowHeights {
 }
 
 extension NSScrollView {
-    /// The rows of a sidebar lie on the pane itself, without a surface or a frame of
-    /// their own. AppKit knows an automatic table's style once it is in its window.
-    func joinPane(_ table: NSTableView) {
+    /// The frame around a list, an outline, tiles or a text area.
+    func showBorder(_ word: String?) {
+        switch word ?? "bezel" {
+        case "bezel": borderType = .bezelBorder
+        case "none": borderType = .noBorder
+        case let other: fatal("border \(other) is not bezel or none")
+        }
+    }
+
+    func paintBackground(_ word: String?) {
+        backgroundColor = word.map(Host.color) ?? .controlBackgroundColor
+        drawsBackground = word != "clear"
+    }
+
+    func showBackground(_ word: String?, behind table: NSTableView) {
+        paintBackground(word)
+        table.backgroundColor = backgroundColor
+        joinPane(table, showing: word)
+    }
+
+    /// The rows of a sidebar lie on the pane itself, without a frame of their own, and
+    /// without a surface unless the app gives them one. AppKit knows an automatic
+    /// table's style once it is in its window.
+    func joinPane(_ table: NSTableView, showing background: String?) {
         guard table.effectiveStyle == .sourceList else { return }
-        drawsBackground = false
+        if background == nil {
+            drawsBackground = false
+        } else {
+            // AppKit takes the surface away when the table gets this style.
+            paintBackground(background)
+            table.backgroundColor = backgroundColor
+        }
         borderType = .noBorder
     }
 

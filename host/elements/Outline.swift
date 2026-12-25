@@ -188,10 +188,18 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         documentView = table
         hasVerticalScroller = true
         autohidesScrollers = true
-        borderType = .bezelBorder
+        showBorder(nil)
     }
 
     required init?(coder: NSCoder) { fatal("OutlineBox is not archived") }
+
+    /// What the app put behind the rows, if it did.
+    private var background: String?
+
+    func showBackground(_ word: String?) {
+        background = word
+        showBackground(word, behind: table)
+    }
 
     override func tile() {
         // Columns keep their widths beside a bar, so the rows keep their heights.
@@ -224,12 +232,12 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         case "source-list": table.style = .sourceList
         default: fatal("\(name): unknown style")
         }
-        joinPane(table)
+        joinPane(table, showing: background)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { joinPane(table) }
+        if window != nil { joinPane(table, showing: background) }
     }
 
     static let rowStateAttributes: Set<String> = ["depth", "disclosure", "selected"]

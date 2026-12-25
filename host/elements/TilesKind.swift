@@ -18,7 +18,7 @@ final class TilesKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "background": return true
         default: return false
         }
     }
@@ -41,6 +41,10 @@ final class TilesKind: ElementHandler, ElementKind {
             guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
             box.rowModel.viewRows(Int(count))
             host.markChildren(n)
+        case "border":
+            box.showBorder(value)
+        case "background":
+            box.showBackground(value)
         case "label":
             box.setLabel(value)
         default: return false

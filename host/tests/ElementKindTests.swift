@@ -143,6 +143,9 @@ enum ElementKindTests {
         case ("ui-overlay", "horizontal"): "overlay_across"
         case ("ui-overlay", "vertical"): "overlay_down"
         case ("ui-box", "fill"): "box_fill"
+        case ("ui-list", "border"), ("ui-outline", "border"), ("ui-tiles", "border"), ("ui-text-area", "border"): "area_border"
+        case ("ui-list", "background"), ("ui-outline", "background"), ("ui-tiles", "background"): "list_background"
+        case ("ui-text-area", "background"): "text_background"
         case ("ui-box", "radius"): "box_radius"
         case ("ui-drop-zone", "radius"): "drop_radius"
         case ("ui-drop-zone", "outline"): "drop_outline"
@@ -989,25 +992,28 @@ enum ElementKindTests {
         },
         Fixture("list", ListBox.self,
                 layout: [("columns", "one"), ("column-order", "fixed"), ("remember", "forget"), ("style", "plain"),
-                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("filter", "a"),
+                         ("stripes", "striped"), ("section-headers", "scrolling"), ("opening-height", "91"), ("border", "none"), ("filter", "a"),
                          ("window-start", "0"), ("view-rows", "3")],
-                paint: [("label", "List"), ("selection", "many"), ("sort", "none")]) { host, node, view in
+                paint: [("label", "List"), ("selection", "many"), ("sort", "none"), ("background", "teal")]) { host, node, view in
             host.refresh(node)
             return view.table.style == .plain && view.table.usesAlternatingRowBackgroundColors
+                && view.borderType == .noBorder && view.backgroundColor == .systemTeal && view.table.backgroundColor == .systemTeal
                 && view.table.allowsMultipleSelection && view.table.accessibilityLabel() == "List"
         },
-        Fixture("outline", OutlineBox.self, layout: [("columns", "one"), ("style", "plain"), ("opening-height", "91")],
-                paint: [("label", "Outline")]) { host, node, view in
+        Fixture("outline", OutlineBox.self, layout: [("columns", "one"), ("style", "plain"), ("opening-height", "91"), ("border", "none")],
+                paint: [("label", "Outline"), ("background", "teal")]) { host, node, view in
             host.refresh(node)
-            return view.table.style == .plain && view.table.accessibilityLabel() == "Outline"
+            return view.table.style == .plain && view.table.accessibilityLabel() == "Outline" && view.borderType == .noBorder
+                && view.table.backgroundColor == .systemTeal
         },
-        Fixture("tiles", TilesBox.self, layout: [("opening-height", "91"), ("window-start", "0"), ("view-rows", "3")],
-                paint: [("label", "Tiles")],
+        Fixture("tiles", TilesBox.self, layout: [("opening-height", "91"), ("window-start", "0"), ("view-rows", "3"), ("border", "none")],
+                paint: [("label", "Tiles"), ("background", "teal")],
                 model: [("tile-size", "80 48"), ("spacing", "10"), ("line-spacing", "11"), ("padding", "1 2 3 4")]) { host, node, view in
             host.refresh(node)
             let layout = view.collection.collectionViewLayout as? NSCollectionViewFlowLayout
             return layout?.itemSize == NSSize(width: 80, height: 48) && layout?.minimumLineSpacing == 11
-                && view.collection.accessibilityLabel() == "Tiles"
+                && view.collection.accessibilityLabel() == "Tiles" && view.borderType == .noBorder
+                && view.collection.backgroundColors == [.systemTeal]
         },
         Fixture("divider", NSBox.self) { _, _, view in view.boxType == .separator },
         Fixture("spacer", NSView.self) { _, node, _ in
@@ -1128,13 +1134,13 @@ enum ElementKindTests {
         field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bare, paint: bareColor) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
-        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("enabled", "false")],
-                paint: controlLabel) { host, _, view in
+        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("enabled", "false"), ("border", "none")],
+                paint: controlLabel + [("background", "teal")]) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
             return editor?.string == "First line\nSecond line" && editor?.isRichText == false
                 && editor?.isEditable == false && editor?.isSelectable == false && editor?.isAccessibilityEnabled() == false
-                && editor?.accessibilityLabel() == "Control label"
+                && editor?.accessibilityLabel() == "Control label" && view.borderType == .noBorder && editor?.backgroundColor == .systemTeal
         },
         Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout + bare,
                 paint: controlLabel + bareColor, model: [("completions", "Brown\nBlack")]) { _, _, view in

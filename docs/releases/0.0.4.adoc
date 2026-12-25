@@ -1264,3 +1264,6 @@ single sides (`Sides`). Breaking: `fill` takes the new `Ui.BoxFill`, so a colour
 
 AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for creative tools and *Paper*
 a calm one to read and write in, beside the look of the system.
+
+`Ui.list` and the other list builders, `Ui.outline`, `Ui.tiles`, `Ui.table_tiles` and `Ui.text_area` take `border: NoBorder`, which leaves
+out AppKit's frame, and a `background` colour.

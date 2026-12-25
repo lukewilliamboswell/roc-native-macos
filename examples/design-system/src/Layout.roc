@@ -7,14 +7,15 @@ import Theme
 Layout := [].{
 
 	## The open parts, and the settings that they hold.
-	Sample : { is_open : Bool, page : Str, is_landscape : Bool, has_bleed : Bool }
+	Sample : { is_open : Bool, page : Str, is_landscape : Bool, has_bleed : Bool, part : Str, remark : Str }
 
 	view : () -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, _)]
+		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	view = || Engine.state(
-		{ is_open: Bool.False, page: "Page", is_landscape: Bool.False, has_bleed: Bool.True },
+		{ is_open: Bool.False, page: "Page", is_landscape: Bool.False, has_bleed: Bool.True, part: "Contents", remark: "Move the harbour map to the middle, where the staples are." },
 		|sample| Samples.page([
 			|theme| Samples.group(theme, "Panes to divide", [panes(theme)]),
+			|theme| Samples.group(theme, "Up to the edges of a panel", [edges(theme, sample)]),
 			|theme| Samples.columns(theme, [[Samples.group(theme, "Settings", [settings(theme, sample)])], [Samples.group(theme, "Pages of the same kind", [pages(theme, sample)])]]),
 			|theme| Samples.group(theme, "What fits in the window", [flow(theme), swatches(theme)]),
 			|theme| Samples.group(theme, "Panels", [panels(theme)]),
@@ -31,6 +32,41 @@ Layout := [].{
 			secondary: Ui.vstack({ padding: All(12), align: Fill, width: Fill }, [Ui.text("Cover", theme.type.subheading), Ui.text("The first page has the title and a picture of the harbour.", theme.type.note)]),
 		},
 	)
+
+	## Each panel draws the only frame. What is in it reaches the edges, and the panel's
+	## colour shows behind it.
+	edges : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
+	edges = |theme, sample| {
+		panel = |content| Ui.box({ fill: Solid(theme.palette.raised), radius: 12, padding: Zero, border: Line({ color: theme.palette.line, width: 1 }), width: Fill }, content)
+		parts = [{ title: "Cover", pages: "1" }, { title: "Contents", pages: "2" }, { title: "Harbour map", pages: "4 and 5" }, { title: "Tide tables", pages: "6 to 11" }]
+		Ui.hstack(
+			{ spacing: 12, distribution: FillEqually, width: Fill },
+			[
+				panel(
+					Ui.list(
+						{ label: "Parts", style: FullWidth, border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
+						Engine.each(
+							Engine.const(Engine.Rows.distinct(parts, |part| part.title)),
+							|row| Ui.row(
+								{
+									selected: sample.lift_row().signal().map2(row.item(), |held, { title, .. }| if (held.part == title) Selected else Unselected),
+									on_select: sample.lift_row().update_by(row.item(), |held, { title, .. }| { ..held, part: title }),
+								},
+								[Ui.text(row.item().map(|part| part.title), {}), Ui.spacer(), Ui.text(row.item().map(|part| part.pages), { color: SecondaryLabel, digits: Monospaced })],
+							),
+						),
+					),
+				),
+				panel(
+					Ui.text_area(
+						sample.signal().map(|{ remark, .. }| remark),
+						{ label: "Remarks", on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
+					),
+				),
+			],
+		)
+	}
 
 	settings : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
