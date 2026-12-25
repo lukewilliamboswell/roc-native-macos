@@ -278,13 +278,119 @@ UiWords :: [].{
 		_ => Err(UnknownWindowScheme(word))
 	}
 
+	## A colour that follows light and dark mode, by its AppKit name or as one `0xRRGGBB` for each.
+	Color : [
+		Label,
+		SecondaryLabel,
+		TertiaryLabel,
+		QuaternaryLabel,
+		Accent,
+		Link,
+		PlaceholderText,
+		Separator,
+		WindowBackground,
+		ControlBackground,
+		UnderPageBackground,
+		TextBackground,
+		SelectedContentBackground,
+		Red,
+		Orange,
+		Yellow,
+		Green,
+		Mint,
+		Teal,
+		Cyan,
+		Blue,
+		Indigo,
+		Purple,
+		Pink,
+		Brown,
+		Gray,
+		Clear,
+		Adaptive({ light : U32, dark : U32 }),
+	]
+
+	## The wire word for a colour.
+	encode_color : Color -> Str
+	encode_color = |color| match color {
+		Label => "label"
+		SecondaryLabel => "secondary-label"
+		TertiaryLabel => "tertiary-label"
+		QuaternaryLabel => "quaternary-label"
+		Accent => "accent"
+		Link => "link"
+		PlaceholderText => "placeholder-text"
+		Separator => "separator"
+		WindowBackground => "window-background"
+		ControlBackground => "control-background"
+		UnderPageBackground => "under-page-background"
+		TextBackground => "text-background"
+		SelectedContentBackground => "selected-content-background"
+		Red => "red"
+		Orange => "orange"
+		Yellow => "yellow"
+		Green => "green"
+		Mint => "mint"
+		Teal => "teal"
+		Cyan => "cyan"
+		Blue => "blue"
+		Indigo => "indigo"
+		Purple => "purple"
+		Pink => "pink"
+		Brown => "brown"
+		Gray => "gray"
+		Clear => "clear"
+		Adaptive({ light, dark }) => "adaptive:${UiWords.hex6(light)}:${UiWords.hex6(dark)}"
+	}
+
+	## Parse a colour without losing an unrecognized word.
+	decode_color : Str -> Try(Color, [UnknownColor(Str)])
+	decode_color = |word| match word {
+		"label" => Ok(Label)
+		"secondary-label" => Ok(SecondaryLabel)
+		"tertiary-label" => Ok(TertiaryLabel)
+		"quaternary-label" => Ok(QuaternaryLabel)
+		"accent" => Ok(Accent)
+		"link" => Ok(Link)
+		"placeholder-text" => Ok(PlaceholderText)
+		"separator" => Ok(Separator)
+		"window-background" => Ok(WindowBackground)
+		"control-background" => Ok(ControlBackground)
+		"under-page-background" => Ok(UnderPageBackground)
+		"text-background" => Ok(TextBackground)
+		"selected-content-background" => Ok(SelectedContentBackground)
+		"red" => Ok(Red)
+		"orange" => Ok(Orange)
+		"yellow" => Ok(Yellow)
+		"green" => Ok(Green)
+		"mint" => Ok(Mint)
+		"teal" => Ok(Teal)
+		"cyan" => Ok(Cyan)
+		"blue" => Ok(Blue)
+		"indigo" => Ok(Indigo)
+		"purple" => Ok(Purple)
+		"pink" => Ok(Pink)
+		"brown" => Ok(Brown)
+		"gray" => Ok(Gray)
+		"clear" => Ok(Clear)
+		_ => match word.split_on(":") {
+			["adaptive", light, dark] =>
+				match (UiWords.parse_hex6(light), UiWords.parse_hex6(dark)) {
+					(Ok(in_light), Ok(in_dark)) => Ok(Adaptive({ light: in_light, dark: in_dark }))
+					_ => Err(UnknownColor(word))
+				}
+			_ => Err(UnknownColor(word))
+		}
+	}
+
 	## The window fill or semantic material.
-	WindowBackground : [Opaque, Material(Material)]
+	WindowBackground : [Opaque, Solid(Color), Material(Material)]
 
 	## Encode the window fill or semantic material for AppKit.
 	encode_window_background : WindowBackground -> Str
 	encode_window_background = |value| match value {
 		Opaque => "opaque"
+		Solid(color) => "solid:${UiWords.encode_color(color)}"
 		Material(UnderWindowBackground) => "under-window-background"
 		Material(WindowBackground) => "window-background"
 		Material(ContentBackground) => "content-background"
@@ -319,7 +425,14 @@ UiWords :: [].{
 		"full-screen-ui" => Ok(Material(FullScreenUi))
 		"tool-tip" => Ok(Material(ToolTip))
 		"selection" => Ok(Material(Selection))
-		_ => Err(UnknownWindowBackground(word))
+		_ => match word.split_first(":") {
+			Ok({ before: "solid", after }) =>
+				match UiWords.decode_color(after) {
+					Ok(color) => Ok(Solid(color))
+					Err(_) => Err(UnknownWindowBackground(word))
+				}
+			_ => Err(UnknownWindowBackground(word))
+		}
 	}
 
 	## The title bar style.
@@ -871,7 +984,10 @@ expect [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Mat
 	and [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Material(ContentBackground), Material(UnderPageBackground), Material(Sidebar), Material(HeaderView), Material(Titlebar), Material(Menu), Material(Popover), Material(Sheet), Material(HudWindow), Material(FullScreenUi), Material(ToolTip), Material(Selection)].all(|value| UiWords.decode_window_background(UiWords.encode_window_background(value)) == Ok(value))
 
 ## Reject unknown background words and preserve the input for diagnostics.
-expect ["", "unknown", "SELECTION", "opaque "].all(|word| UiWords.decode_window_background(word) == Err(UnknownWindowBackground(word)))
+expect [Solid(TextBackground), Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))].map(UiWords.encode_window_background) == ["solid:text-background", "solid:adaptive:faf3e3:2a2118"]
+	and [Solid(TextBackground), Solid(Clear), Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))].all(|value| UiWords.decode_window_background(UiWords.encode_window_background(value)) == Ok(value))
+
+expect ["", "unknown", "SELECTION", "opaque ", "solid", "solid:", "solid:beige", "solid:adaptive:faf3e3", "solid:adaptive:faf3e3:2a211g"].all(|word| UiWords.decode_window_background(word) == Err(UnknownWindowBackground(word)))
 
 ## Round-trip the title bar style with stable wire words.
 expect [Standard, Transparent, OverContent].map(UiWords.encode_window_title_bar) == ["standard", "transparent", "over-content"]

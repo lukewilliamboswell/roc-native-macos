@@ -21,8 +21,9 @@ extension WindowHost {
         let state = state == .normal ? "" : " :state \(state.rawValue)"
         let scheme = appearance.scheme == .system ? "" : " :scheme \(appearance.scheme.rawValue)"
         let material = appearance.material.map { " :material \($0.rawValue)" } ?? ""
+        let fill = appearance.fill.map { " :background \($0)" } ?? ""
         let titleBar = appearance.titleBar == .standard ? "" : " :title-bar \(appearance.titleBar.rawValue)"
-        let appearanceAttrs = scheme + material + titleBar
+        let appearanceAttrs = scheme + material + fill + titleBar
         // A window too small for its content scrolls it: the content's own
         // size follows the window's, in whichever dimension it scrolls.
         let whole = document.frame.size

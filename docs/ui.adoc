@@ -1238,7 +1238,7 @@ A plain box is one view. The options add one more to it, or two with a shadow.
 === Window appearance
 
 Pass `appearance` to `Ui.window` as a signal of `WindowAppearance`.
-The window and its sheets follow changes to the scheme. Each field
+The window and its sheets follow changes to the scheme and to a `Solid` background. Each field
 has a default, so `Engine.const({})` keeps the system look.
 
 [cols="1,1,3",options="header"]
@@ -1246,7 +1246,7 @@ has a default, so `Engine.const({})` keeps the system look.
 | Field | Type | Choices
 
 | `scheme` | `WindowScheme` | `FollowSystem` (default), `Light` or `Dark`. Semantic and `Adaptive` colours resolve in the window's appearance.
-| `background` | `WindowBackground` | `Opaque` (default) or `Material(material)`. A single material fills the window behind the page and status bar.
+| `background` | `WindowBackground` | `Opaque` (default), `Solid(color)` or `Material(material)`. A single colour or material fills the window behind the page and status bar.
 | `title_bar` | `WindowTitleBar` | `Standard` (default) keeps the native title bar. `Transparent` extends the background behind the title and keeps the page below it. `OverContent` extends the page as well and removes the host's outer padding.
 |===
 
@@ -1258,6 +1258,15 @@ The available materials are `UnderWindowBackground`, `WindowBackground`,
 `Titlebar`, `Menu`, `Popover`, `Sheet`, `HudWindow`, `FullScreenUi`,
 `ToolTip` and `Selection`. Opaque list backgrounds, filled boxes, inputs
 and drawing surfaces can cover the material.
+
+`Solid(color)` gives the whole window a colour of the app's own, such as
+`Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))` for warm paper. The page, the
+status bar, the title bar and the toolbar all show it, with each `title_bar`, so no line
+divides them. The page stays where it is. A `Standard` title bar loses the line that AppKit draws under it.
+An inspector shows it too, and a sheet has the colour of its window. A sidebar, a popover and an alert
+keep the system's material. A colour that lets some through,
+such as `Separator`, is drawn over the usual one. Check that `Label` and
+`SecondaryLabel` are easy to read on the colour in light and in dark.
 
 With `OverContent`, leave space at the top to drag the window and keep
 controls clear of the title and traffic lights. See

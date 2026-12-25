@@ -130,6 +130,67 @@ enum WindowAppearanceTests {
             try check(previous?.superview == nil && !owner.dumpWindow()[0].contains(":material"),
                       "Returning to opaque should remove the effect and its dump attribute.")
         },
+        Case("WindowAppearanceTests.colourFillsTheTitleBarToo") {
+            for style in ["standard", "transparent", "over-content"] {
+                for toolbar in [false, true] {
+                    let host = HostSplitTests.makeHost(deferredWindow: false)
+                    defer { host.retire() }
+                    var batch = [UInt8(0)] + element("ui-window", 1, 0) + attr("startup-size", "460,200") + attr("title-bar", style)
+                    batch += element("ui-text", 2, 1) + text("Page", id: 2)
+                    batch += element("ui-status-bar", 3, 1) + element("ui-text", 4, 3) + text("Ready", id: 4)
+                    if toolbar {
+                        batch += element("ui-toolbar", 5, 1) + element("ui-toolbar-item", 6, 5)
+                        batch += attr("key", "add", id: 6) + attr("title", "Add", id: 6) + attr("icon", "symbol:plus", id: 6)
+                    }
+                    host.apply(batch)
+                    let window = host.primaryWindow.window
+                    let mask = window.styleMask, size = host.primaryWindow.usableContentSize
+                    host.apply([0] + attr("background", "solid:adaptive:ffcc66:402000"))
+                    try check(window.styleMask == mask && host.primaryWindow.usableContentSize == size, "A colour moved the page of \(style).")
+                    for (name, red, blue) in [(NSAppearance.Name.aqua, 1.0, 0.4), (.darkAqua, 0.25, 0.0), (.aqua, 1.0, 0.4)] {
+                        window.appearance = NSAppearance(named: name)
+                        let places = try frameColors(window, name: "\(style)\(toolbar ? "-toolbar" : "")-\(name == .aqua ? "light" : "dark")")
+                        let page = places[1].1
+                        for (place, seen) in places {
+                            // The bitmap has the colours of the screen, which are not quite those of the app.
+                            try check(abs(seen.redComponent - red) < 0.2 && abs(seen.blueComponent - blue) < 0.2
+                                      && abs(seen.redComponent - page.redComponent) < 0.02 && abs(seen.blueComponent - page.blueComponent) < 0.02,
+                                      "\(style), toolbar \(toolbar), \(name.rawValue): the \(place) is \(seen).")
+                        }
+                    }
+                    host.apply([0] + attr("background", "opaque"))
+                    try check(window.backgroundColor == .windowBackgroundColor && window.titlebarAppearsTransparent == (style != "standard"),
+                              "Opaque should give \(style) the system's look back.")
+                }
+            }
+        },
+        Case("WindowAppearanceTests.sheetHasTheColourOfItsWindow") {
+            let host = HostSplitTests.makeHost(deferredWindow: false)
+            defer { host.retire() }
+            var batch = [UInt8(0)] + element("ui-window", 1, 0) + attr("background", "solid:red")
+            batch += element("ui-sheet", 2, 1) + element("ui-text", 3, 2)
+            host.apply(batch)
+            let sheet = try require(host.node(2).sheetWindow?.window, "Missing sheet window.")
+            try check(sheet.backgroundColor == .systemRed && sheet.titlebarAppearsTransparent, "A sheet should open with the colour.")
+            host.apply([0] + attr("background", "solid:blue"))
+            try check(sheet.backgroundColor == .systemBlue, "An open sheet should follow the colour.")
+            host.apply([0] + attr("background", "sidebar"))
+            try check(sheet.backgroundColor == .windowBackgroundColor && !sheet.titlebarAppearsTransparent, "A sheet kept the colour.")
+        },
+        Case("WindowAppearanceTests.colourOfAWindowIsOpaque") {
+            for word in ["clear", "separator", "label", "text-background"] {
+                for name in [NSAppearance.Name.aqua, .darkAqua] {
+                    var alpha: CGFloat?
+                    NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                        alpha = WindowFill.color(word).usingColorSpace(.sRGB)?.alphaComponent
+                    }
+                    try check(alpha == 1, "\(word) lets \(String(describing: alpha)) through in \(name.rawValue).")
+                }
+            }
+        },
+        Case("WindowAppearanceTests.rejectsUnknownColour", fatalMessage: "colour beige is not a semantic colour or adaptive:RRGGBB:RRGGBB") {
+            HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0) + attr("background", "solid:beige"))
+        },
         Case("WindowAppearanceTests.schemeOverrideAndSheetInheritance") {
             _ = NSApplication.shared
             let previous = NSApp.appearance
@@ -163,6 +224,22 @@ enum WindowAppearanceTests {
     ] + ["scheme", "background", "title-bar"].map { name in
         Case("WindowAppearanceTests.rejectsInvalid-\(name)", fatalMessage: "ui-window: invalid \(name) \"unknown\"") {
             HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0) + attr(name, "unknown"))
+        }
+    }
+
+    /// What the window shows in its title bar, its page and its status bar, near the trailing edge.
+    private static func frameColors(_ window: NSWindow, name: String) throws -> [(String, NSColor)] {
+        let frame = try require(window.contentView?.superview, "Missing the window's frame.")
+        frame.layoutSubtreeIfNeeded()
+        let bitmap = try require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds), "No bitmap.")
+        frame.cacheDisplay(in: frame.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsHigh) / frame.bounds.height
+        let height = frame.bounds.height
+        let bar = window.contentLayoutRect.maxY
+        // Beside the line under the toolbar, where a seam would be.
+        return try [("title bar", height - bar - 3), ("page", height - bar + 3), ("status bar", height - 6)].map { place, y in
+            let color = bitmap.colorAt(x: Int(frame.bounds.width * 0.6 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)
+            return (place, try require(color, "No colour in the \(place)."))
         }
     }
 

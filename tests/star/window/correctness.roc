@@ -187,8 +187,8 @@ appearance_ok = |word| {
 		"dark" => Ok(Dark)
 		_ => Err(UnknownWindowScheme(word))
 	}
-	background_words = ["opaque", "under-window-background", "window-background", "content-background", "under-page-background", "sidebar", "header-view", "titlebar", "menu", "popover", "sheet", "hud-window", "full-screen-ui", "tool-tip", "selection"]
-	background_values = [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Material(ContentBackground), Material(UnderPageBackground), Material(Sidebar), Material(HeaderView), Material(Titlebar), Material(Menu), Material(Popover), Material(Sheet), Material(HudWindow), Material(FullScreenUi), Material(ToolTip), Material(Selection)]
+	background_words = ["opaque", "under-window-background", "window-background", "content-background", "under-page-background", "sidebar", "header-view", "titlebar", "menu", "popover", "sheet", "hud-window", "full-screen-ui", "tool-tip", "selection", "solid:accent", "solid:adaptive:faf3e3:2a2118"]
+	background_values = [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Material(ContentBackground), Material(UnderPageBackground), Material(Sidebar), Material(HeaderView), Material(Titlebar), Material(Menu), Material(Popover), Material(Sheet), Material(HudWindow), Material(FullScreenUi), Material(ToolTip), Material(Selection), Solid(Accent), Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))]
 	background = match word {
 		"opaque" => Ok(Opaque)
 		"under-window-background" => Ok(Material(UnderWindowBackground))
@@ -205,6 +205,8 @@ appearance_ok = |word| {
 		"full-screen-ui" => Ok(Material(FullScreenUi))
 		"tool-tip" => Ok(Material(ToolTip))
 		"selection" => Ok(Material(Selection))
+		"solid:accent" => Ok(Solid(Accent))
+		"solid:adaptive:faf3e3:2a2118" => Ok(Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 })))
 		_ => Err(UnknownWindowBackground(word))
 	}
 	title_bar_words = ["standard", "transparent", "over-content"]

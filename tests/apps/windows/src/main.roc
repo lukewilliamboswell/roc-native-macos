@@ -113,7 +113,7 @@ appearance_window = ||
 		},
 		Ui.vstack(
 			{ padding: Each({ top: 48 }) },
-			[Ui.button("Next look", { on_press: Engine.handle(|_| [cells.look.update(|index| (index + 1) % 15)]) })],
+			[Ui.button("Next look", { on_press: Engine.handle(|_| [cells.look.update(|index| (index + 1) % 16)]) })],
 		),
 	)
 
@@ -134,6 +134,7 @@ look_at = |index| match index {
 	12 => Ui.WindowAppearance.{ scheme: Light, background: Material(FullScreenUi), title_bar: Standard }
 	13 => Ui.WindowAppearance.{ scheme: Dark, background: Material(ToolTip), title_bar: Transparent }
 	14 => Ui.WindowAppearance.{ scheme: Light, background: Material(Selection), title_bar: OverContent }
+	15 => Ui.WindowAppearance.{ background: Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 })) }
 	_ => Ui.WindowAppearance.{}
 }
 

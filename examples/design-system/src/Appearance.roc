@@ -146,6 +146,7 @@ Appearance := [].{
 backgrounds : List((Str, Ui.WindowBackground))
 backgrounds = [
 	("Opaque", Opaque),
+	("Paper", Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))),
 	("Under the window", Material(UnderWindowBackground)),
 	("Content", Material(ContentBackground)),
 	("Sidebar", Material(Sidebar)),

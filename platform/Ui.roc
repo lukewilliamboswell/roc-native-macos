@@ -137,7 +137,8 @@ Ui := [].{
 	## The preferred color scheme.
 	WindowScheme : UiWords.WindowScheme
 
-	## The window fill or semantic material.
+	## The window fill or semantic material. `Solid` is a colour of the app's own,
+	## behind the title bar and toolbar too.
 	WindowBackground : UiWords.WindowBackground
 
 	## The title bar style.
@@ -382,36 +383,7 @@ Ui := [].{
 	## light and dark mode, increased contrast and the user's accent colour.
 	## `Adaptive` is the escape hatch: a `0xRRGGBB` for light windows and one
 	## for dark ones, so a chosen colour is never wrong in either.
-	Color : [
-		Label,
-		SecondaryLabel,
-		TertiaryLabel,
-		QuaternaryLabel,
-		Accent,
-		Link,
-		PlaceholderText,
-		Separator,
-		WindowBackground,
-		ControlBackground,
-		UnderPageBackground,
-		TextBackground,
-		SelectedContentBackground,
-		Red,
-		Orange,
-		Yellow,
-		Green,
-		Mint,
-		Teal,
-		Cyan,
-		Blue,
-		Indigo,
-		Purple,
-		Pink,
-		Brown,
-		Gray,
-		Clear,
-		Adaptive({ light : U32, dark : U32 }),
-	]
+	Color : UiWords.Color
 
 	## The system size for a control. Most controls default to `Regular`.
 	ControlSize : [Mini, Small, Regular, Large]
@@ -4519,37 +4491,7 @@ tint_word = |tint| match tint {
 expect [Standard, Tinted(Purple), Tinted(Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }))].map(tint_word) == ["standard", "purple", "adaptive:1a3359:bfd9ff"]
 
 color_word : Ui.Color -> Str
-color_word = |color|
-	match color {
-		Label => "label"
-		SecondaryLabel => "secondary-label"
-		TertiaryLabel => "tertiary-label"
-		QuaternaryLabel => "quaternary-label"
-		Accent => "accent"
-		Link => "link"
-		PlaceholderText => "placeholder-text"
-		Separator => "separator"
-		WindowBackground => "window-background"
-		ControlBackground => "control-background"
-		UnderPageBackground => "under-page-background"
-		TextBackground => "text-background"
-		SelectedContentBackground => "selected-content-background"
-		Red => "red"
-		Orange => "orange"
-		Yellow => "yellow"
-		Green => "green"
-		Mint => "mint"
-		Teal => "teal"
-		Cyan => "cyan"
-		Blue => "blue"
-		Indigo => "indigo"
-		Purple => "purple"
-		Pink => "pink"
-		Brown => "brown"
-		Gray => "gray"
-		Clear => "clear"
-		Adaptive({ light, dark }) => "adaptive:${UiWords.hex6(light)}:${UiWords.hex6(dark)}"
-	}
+color_word = UiWords.encode_color
 
 control_size_word : Ui.ControlSize -> Str
 control_size_word = |size|

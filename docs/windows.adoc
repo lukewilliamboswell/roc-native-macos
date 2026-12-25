@@ -102,6 +102,7 @@ edge, leaving the title bar available for dragging.
 
 To carry a material behind the title while keeping the page below it,
 use `title_bar: Transparent` with `background: Material(UnderWindowBackground)`.
+A `background: Solid(color)` is behind the title and toolbar with every `title_bar`.
 The xref:ui.adoc#window-appearance[window appearance reference] lists
 the available materials.
 

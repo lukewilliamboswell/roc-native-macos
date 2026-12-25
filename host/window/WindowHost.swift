@@ -342,6 +342,10 @@ final class WindowHost {
             for entry in sheets.ordered { entry.content.window.appearance = window.appearance }
         }
         if next.material != previous.material { updateMaterial(next.material) }
+        if next.fill != previous.fill {
+            updateFill()
+            for entry in sheets.ordered { entry.content.updateFill() }
+        }
         if next.titleBar != previous.titleBar {
             if presentation.canFit, appearanceSize == nil { appearanceSize = previousSize }
             updateNativeTitleBar()
@@ -349,6 +353,14 @@ final class WindowHost {
             _ = updateRootPadding()
             relayout = true
         }
+    }
+
+    /// A sheet has the colour of its window.
+    private var fill: String? { sheetOwner?.appearance.fill ?? appearance.fill }
+
+    func updateFill() {
+        window.backgroundColor = WindowFill.color(fill)
+        updateNativeTitleBar()
     }
 
     private func updateMaterial(_ material: WindowMaterial?) {
@@ -373,18 +385,20 @@ final class WindowHost {
     }
 
     private func updateNativeTitleBar() {
-        // AppKit owns the style mask during a native full-screen transition.
-        guard !presentation.fullScreenTransitionInFlight, !window.styleMask.contains(.fullScreen) else { return }
-        let isTransparent = appearance.titleBar != .standard
+        guard !presentation.fullScreenTransitionInFlight else { return }
+        // AppKit's own title bar would end the app's colour at a line below the toolbar.
+        let isTransparent = appearance.titleBar != .standard || fill != nil
+        if window.titlebarAppearsTransparent != isTransparent { window.titlebarAppearsTransparent = isTransparent }
+        // AppKit owns the style mask in full screen.
+        guard !window.styleMask.contains(.fullScreen) else { return }
         // A sidebar is as high as its window.
-        let extendsToTop = isTransparent || panes != nil
+        let extendsToTop = appearance.titleBar != .standard || panes != nil
         let wasSettingFrame = settingFrame
         settingFrame = true
         if window.styleMask.contains(.fullSizeContentView) != extendsToTop {
             if extendsToTop { window.styleMask.insert(.fullSizeContentView) }
             else { window.styleMask.remove(.fullSizeContentView) }
         }
-        if window.titlebarAppearsTransparent != isTransparent { window.titlebarAppearsTransparent = isTransparent }
         settingFrame = wasSettingFrame
     }
 
@@ -1111,7 +1125,7 @@ final class WindowHost {
         let couldFit = presentation.canFit
         presentation.finishFullScreen(entered)
         fitPanes()
-        if !entered, panes != nil || appearance.titleBar != .standard || window.styleMask.contains(.fullSizeContentView) {
+        if !entered, panes != nil || appearance.titleBar != .standard || fill != nil || window.titlebarAppearsTransparent || window.styleMask.contains(.fullSizeContentView) {
             updateNativeTitleBar()
             updatePageTop()
         }

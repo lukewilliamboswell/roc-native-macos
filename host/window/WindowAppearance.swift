@@ -61,6 +61,8 @@ enum WindowMaterial: String {
 struct WindowAppearance {
     var scheme: Settings.Appearance = .system
     var material: WindowMaterial?
+    /// The word of the app's own colour behind everything in the window.
+    var fill: String?
     var titleBar: WindowTitleBar = .standard
 
     init() {}
@@ -73,7 +75,9 @@ struct WindowAppearance {
         }
         self.scheme = windowScheme
         let background = attrs["background"] ?? "opaque"
-        if background != "opaque" {
+        if background.hasPrefix("solid:") {
+            fill = String(background.dropFirst("solid:".count))
+        } else if background != "opaque" {
             guard let material = WindowMaterial(rawValue: background) else {
                 fatal("ui-window: invalid background \(Host.quote(background))")
             }
@@ -84,5 +88,29 @@ struct WindowAppearance {
             fatal("ui-window: invalid title-bar \(Host.quote(titleBar))")
         }
         self.titleBar = windowTitleBar
+    }
+}
+
+/// The colour behind everything in a window.
+@MainActor
+enum WindowFill {
+    /// A window is opaque, so AppKit's usual colour is under one that lets some through.
+    static func color(_ word: String?) -> NSColor {
+        guard let word else { return .windowBackgroundColor }
+        let color = Host.color(word)
+        guard [NSAppearance.Name.aqua, .darkAqua].contains(where: { opacity(of: color, in: $0) < 1 }) else { return color }
+        return NSColor(name: nil) { _ in
+            guard let resolved = color.usingColorSpace(.sRGB) else { return .windowBackgroundColor }
+            return NSColor.windowBackgroundColor.blended(withFraction: resolved.alphaComponent, of: resolved.withAlphaComponent(1))
+                ?? .windowBackgroundColor
+        }
+    }
+
+    private static func opacity(of color: NSColor, in name: NSAppearance.Name) -> CGFloat {
+        var opacity = CGFloat(1)
+        NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+            opacity = color.usingColorSpace(.sRGB)?.alphaComponent ?? 1
+        }
+        return opacity
     }
 }

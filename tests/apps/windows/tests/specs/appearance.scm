@@ -106,6 +106,14 @@
                    (status-bar
                      (text "Ready"))))
     (click (button "Next look"))
+    (expect-dump (window :width 520 :height 320 :background adaptive:faf3e3:2a2118 :title "Appearance"
+                   (vstack :views 1
+                     (vstack :views 1
+                       (button "Next look")))
+                   (status-bar
+                     (text "Ready"))))
+    (screenshot "solid")
+    (click (button "Next look"))
     (expect-dump (window :width 520 :height 320 :title "Appearance"
                    (vstack :views 1
                      (vstack :views 1

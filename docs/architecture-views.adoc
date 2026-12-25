@@ -562,7 +562,7 @@ The appearance signal on `ui-window` writes three attributes.
 | Attribute | Words and defaults
 
 | `scheme` | `system` (default), `light` or `dark`. The window inherits the app appearance for `system` or when `ROC_APPEARANCE` forces an app appearance. Otherwise it selects Aqua or Dark Aqua. Sheets follow the owner.
-| `background` | `opaque` (default) or a material word, such as `under-window-background` or `hud-window`. Each word names one `NSVisualEffectView.Material`.
+| `background` | `opaque` (default) or a material word, such as `under-window-background` or `hud-window`. Each word names one `NSVisualEffectView.Material`. `solid:COLOUR` is the colour of the window and its sheets.
 | `title-bar` | `standard` (default), `transparent` or `over-content`. The latter two use a transparent title bar and a full-size content view.
 |===
 
@@ -867,6 +867,10 @@ For a material the host pins one `NSVisualEffectView` to all four
 edges of the content view behind the page and status bar. It blends
 behind the window and follows its active state. A new material updates
 that view. Returning to `opaque` removes it.
+
+A colour is the window's `backgroundColor`. With it `titlebarAppearsTransparent`
+is set for `standard` too, but not the full-size content view, so the layout stays the same.
+AppKit draws a sidebar over it with its own material.
 
 With `standard` the content view begins below the title bar. With
 `transparent` the page starts at the top of `contentLayoutGuide`.

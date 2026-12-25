@@ -123,6 +123,7 @@ extension Host {
             return WindowHost(native, probes: probes)
         }
         content.sheetOwner = owner
+        if owner.appearance.fill != nil { content.updateFill() }
         node.sheetWindow = content
         let entry = owner.sheets.mount(node, content: content)
         LayoutCounts.charging(content) { attach(content, root: node) }
