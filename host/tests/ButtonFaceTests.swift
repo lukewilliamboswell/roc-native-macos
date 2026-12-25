@@ -61,6 +61,22 @@ enum ButtonFaceTests {
                 try check(faded > 0.2 && faded < 0.7, "A disabled face has the opacity \(faded).")
             }
         },
+        Case("ButtonFaceTests.followsTheBezelAndTheLanguage") {
+            let sides = "face;0;adaptive:ffffff:ffffff;sides:0 3 0 3:clear,adaptive:ff0000:ff0000,clear,adaptive:0000ff:0000ff;label"
+            try with(["ui-button", "ui-menu-button"], bezel: sides) { _, node in
+                let button = try require(node.view as? NSButton, "Missing the button.")
+                let bezel = button.alignmentRect(forFrame: button.bounds)
+                let ring = button.cell?.focusRingMaskBounds(forFrame: button.bounds, in: button)
+                try check(ring == bezel, "The focus ring of \(node.name ?? "node") is around \(ring ?? .zero), and the surface is \(bezel).")
+                for (direction, isMirrored) in [(NSUserInterfaceLayoutDirection.leftToRight, false), (.rightToLeft, true)] {
+                    button.userInterfaceLayoutDirection = direction
+                    button.needsDisplay = true
+                    let seen = try picture(button), (left, right) = try (seen(1, bezel.height / 2), seen(bezel.width - 2, bezel.height / 2))
+                    let (leading, trailing) = isMirrored ? (right, left) : (left, right)
+                    try check(leading.isNear(1, 0, 0) && trailing.isNear(0, 0, 1), "With \(isMirrored ? "right-to-left" : "left-to-right") the sides are \(left) and \(right).")
+                }
+            }
+        },
         Case("ButtonFaceTests.shadeKeepsTheTitleReadable") {
             let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), black = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
             // A light, a middle and a dark fill, each with the title that can be read on it.
