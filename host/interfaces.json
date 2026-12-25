@@ -3375,6 +3375,10 @@
           "evidence": "AppKit's NSAccessibilityElement class represents an accessible drawing region (https://developer.apple.com/documentation/appkit/nsaccessibilityelement-swift.class)."
         },
         {
+          "name": "_OBJC_CLASS_$_NSComboBoxCell",
+          "evidence": "the AppKit class NSComboBoxCell (https://developer.apple.com/documentation/appkit/nscomboboxcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSPrintInfo",
           "evidence": "AppKit Objective-C class NSPrintInfo, the settings of a print (https://developer.apple.com/documentation/appkit/nsprintinfo)"
         },
@@ -3531,6 +3535,10 @@
           "evidence": "the NSFont.Weight constant NSFontWeightSemibold (https://developer.apple.com/documentation/appkit/nsfont/weight)"
         },
         {
+          "name": "_NSBackgroundColorAttributeName",
+          "evidence": "the AppKit constant that Swift calls NSAttributedString.Key.backgroundColor (https://developer.apple.com/documentation/foundation/nsattributedstring/key/backgroundcolor). host/elements/EditorTint.swift gives the ground of selected text the colour of the app's."
+        },
+        {
           "name": "_NSForegroundColorAttributeName",
           "evidence": "AppKit string constant, the attribute NSAttributedString.Key.foregroundColor (https://developer.apple.com/documentation/foundation/nsattributedstring/key/foregroundcolor), for the title of a tinted checkbox or radio button and the placeholder of a field without a border. A program of our own that uses it links it from AppKit (nm -m)"
         },
@@ -3675,6 +3683,14 @@
           "evidence": "the Objective-C class NSPasteboardItem, one copied thing in one or more forms (https://developer.apple.com/documentation/appkit/nspasteboarditem)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSSecureTextFieldCell",
+          "evidence": "the AppKit class NSSecureTextFieldCell (https://developer.apple.com/documentation/appkit/nssecuretextfieldcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTokenFieldCell",
+          "evidence": "the AppKit class NSTokenFieldCell (https://developer.apple.com/documentation/appkit/nstokenfieldcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSViewController",
           "evidence": "the Objective-C class NSViewController (https://developer.apple.com/documentation/appkit/nsviewcontroller)"
         },
@@ -3741,6 +3757,14 @@
         {
           "name": "_OBJC_CLASS_$_NSDraggingItem",
           "evidence": "the Objective-C class NSDraggingItem, one thing in a drag and its picture (https://developer.apple.com/documentation/appkit/nsdraggingitem)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSComboBox",
+          "evidence": "the metaclass of the AppKit class NSComboBox (https://developer.apple.com/documentation/appkit/nscombobox), of which host/elements/EditorTint.swift has a subclass whose cell colours the caret"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSComboBoxCell",
+          "evidence": "the metaclass of the AppKit class NSComboBoxCell (https://developer.apple.com/documentation/appkit/nscomboboxcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
         },
         {
           "name": "_OBJC_METACLASS_$_NSDatePicker",
@@ -3876,7 +3900,7 @@
         },
         {
           "name": "_OBJC_CLASS_$_NSSearchFieldCell",
-          "evidence": "the AppKit class NSSearchFieldCell (https://developer.apple.com/documentation/appkit/nssearchfieldcell), of which host/elements/TextFieldKind.swift has a subclass that puts the typed text of a search field without a bezel beside its symbol"
+          "evidence": "the AppKit class NSSearchFieldCell (https://developer.apple.com/documentation/appkit/nssearchfieldcell), of which host/elements/EditorTint.swift has a subclass that puts the typed text of a search field without a bezel beside its symbol"
         },
         {
           "name": "_OBJC_CLASS_$_NSSearchToolbarItem",
@@ -3937,6 +3961,14 @@
         {
           "name": "_OBJC_CLASS_$_NSTableHeaderCell",
           "evidence": "NSTableHeaderCell (https://developer.apple.com/documentation/appkit/nstableheadercell), read in displayed column order in host/driver/Accessibility.swift. The compiled Accessibility.o imports the class and nm -m on the linked host test runner resolves it to AppKit."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSecureTextField",
+          "evidence": "the metaclass of the AppKit class NSSecureTextField (https://developer.apple.com/documentation/appkit/nssecuretextfield), of which host/elements/EditorTint.swift has a subclass whose cell colours the caret"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSSecureTextFieldCell",
+          "evidence": "the metaclass of the AppKit class NSSecureTextFieldCell (https://developer.apple.com/documentation/appkit/nssecuretextfieldcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
         },
         {
           "name": "_OBJC_METACLASS_$_NSTableHeaderView",
@@ -4088,7 +4120,7 @@
         },
         {
           "name": "_OBJC_METACLASS_$_NSSearchFieldCell",
-          "evidence": "the metaclass of the AppKit class NSSearchFieldCell (https://developer.apple.com/documentation/appkit/nssearchfieldcell), of which host/elements/TextFieldKind.swift has a subclass that puts the typed text of a search field without a bezel beside its symbol"
+          "evidence": "the metaclass of the AppKit class NSSearchFieldCell (https://developer.apple.com/documentation/appkit/nssearchfieldcell), of which host/elements/EditorTint.swift has a subclass that puts the typed text of a search field without a bezel beside its symbol"
         },
         {
           "name": "_OBJC_METACLASS_$_NSSegmentedControl",
@@ -4135,8 +4167,16 @@
           "evidence": "the metaclass of the Objective-C class NSTextField, which a Swift subclass of NSTextField references (https://developer.apple.com/documentation/appkit/nstextfield)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSTextFieldCell",
+          "evidence": "the metaclass of the AppKit class NSTextFieldCell (https://developer.apple.com/documentation/appkit/nstextfieldcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSTokenField",
           "evidence": "Objective-C metaclass of AppKit NSTokenField, referenced by the TokenField subclass (https://developer.apple.com/documentation/appkit/nstokenfield)"
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSTokenFieldCell",
+          "evidence": "the metaclass of the AppKit class NSTokenFieldCell (https://developer.apple.com/documentation/appkit/nstokenfieldcell), of which host/elements/EditorTint.swift has a subclass that gives the caret and the selected text a colour of the app's"
         },
         {
           "name": "_OBJC_METACLASS_$_NSView",
