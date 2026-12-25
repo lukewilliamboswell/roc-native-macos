@@ -961,7 +961,7 @@ enum TokenFieldModelTests {
                               "The insertion handler should unmount the field synchronously.")
                     try check(f.field.superview != nil, "AppKit needs the native editor attached until its insertion returns.")
                     try finishPosted(f)
-                    try check(f.field.superview == nil && f.requests == [["a", "b", "c"]],
+                    try check(f.field.window == nil && f.requests == [["a", "b", "c"]],
                               "Detaching the field or its form must not send another change.")
                 }
             }
@@ -973,7 +973,7 @@ enum TokenFieldModelTests {
                 try check(f.host.byView[ObjectIdentifier(f.field)] == nil && f.field.superview != nil,
                           "Typing can logically retire its own field while leaving the editor attached.")
                 try finishPosted(f)
-                try check(f.field.superview == nil && f.typing == ["draft"] && f.requests.isEmpty,
+                try check(f.field.window == nil && f.typing == ["draft"] && f.requests.isEmpty,
                           "Detaching after typing must not commit the removed draft.")
                 try check(f.host.lostEdits.isEmpty, "The app removed the field in answer to the text.")
             }
@@ -985,7 +985,7 @@ enum TokenFieldModelTests {
                 try check(f.host.byView[ObjectIdentifier(f.field)] == nil && f.field.superview != nil,
                           "Deletion can logically retire its own field while AppKit finishes.")
                 try finishPosted(f)
-                try check(f.field.superview == nil && f.requests == [["b"]],
+                try check(f.field.window == nil && f.requests == [["b"]],
                           "Detaching after deletion must not deliver another event.")
             }
         },

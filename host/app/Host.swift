@@ -1902,30 +1902,41 @@ package final class Host: NSObject {
         if let view = shownView(row), deferTokenDetach(in: view, { [weak self, weak row, weak view] in
             if let row, view?.superview == nil { self?.releaseTileViews(row) }
         }) { return }
-        func release(_ node: Node) {
+        func recycle(_ node: Node) {
             let kind = node.elementKind
             guard kind?.ownsSeparateWindow != true else { return }
             kind?.recycle(node, in: window)
-            for child in node.children { release(child) }
-            forgetView(node, in: window)
+            for child in node.children { recycle(child) }
+        }
+        func release(_ node: Node, with gone: NSView?) {
+            guard node.elementKind?.ownsSeparateWindow != true else { return }
+            let gone = forgetView(node, in: window, with: gone)
+            for child in node.children { release(child, with: gone) }
             node.view = nil
             node.item = nil
         }
         window.leaveHover(row)
-        release(row)
+        recycle(row)
+        release(row, with: nil)
     }
 
-    private func forgetView(_ node: Node, in window: WindowHost) {
+    /// `gone` is the view above that has left already. All that is in it goes with
+    /// it, because AppKit would do much work to take each view out of the others.
+    /// Answers the view that those below `node` go with.
+    private func forgetView(_ node: Node, in window: WindowHost, with gone: NSView?) -> NSView? {
         leaveFonts(node)
         node.elementKind?.detach(node)
-        if let view = node.view {
-            let shown = window.toolbar.shows(view) ? view.window : nil
-            if shown != nil || view.window === window.window { window.focusWillChange(in: view) }
-            window.work.viewRemove += 1
-            byView.removeValue(forKey: ObjectIdentifier(view))
-            if !deferTokenDetach(in: view, { view.removeFromSuperview() }) { view.removeFromSuperview() }
-            if let shown { window.toolbar.returnKeyboard(from: shown) }
-        }
+        guard let view = node.view else { return gone }
+        let leaves = gone.map { !view.isDescendant(of: $0) } ?? true
+        let shown = leaves && window.toolbar.shows(view) ? view.window : nil
+        // The keyboard passes on from the view while its node is still known.
+        if leaves, shown != nil || view.window === window.window { window.focusWillChange(in: view) }
+        window.work.viewRemove += 1
+        byView.removeValue(forKey: ObjectIdentifier(view))
+        guard leaves else { return gone }
+        if !deferTokenDetach(in: view, { view.removeFromSuperview() }) { view.removeFromSuperview() }
+        if let shown { window.toolbar.returnKeyboard(from: shown) }
+        return view
     }
 
     /// Drop a removed subtree's ids and views from the host's indexes. Its
@@ -1947,7 +1958,8 @@ package final class Host: NSObject {
             }
             return false
         } ?? []
-        func forgetNode(_ d: Node, in containing: WindowHost?) {
+        func forgetNode(_ d: Node, in containing: WindowHost?, with left: NSView? = nil) {
+            var gone = left
             if !referenceIDs.isEmpty, let ids = referenceIDs.removeValue(forKey: ObjectIdentifier(d)) {
                 for id in ids { refs.removeValue(forKey: id) }
             }
@@ -1985,7 +1997,7 @@ package final class Host: NSObject {
             }
             if let window {
                 (window.sheetOwner ?? window).kept.forget(d)
-                forgetView(d, in: window)
+                gone = forgetView(d, in: window, with: left)
             }
             // Most nodes hear nothing, so they need no search.
             if !d.listeners.isEmpty, let key = documentKeys.released(d) {
@@ -1993,7 +2005,7 @@ package final class Host: NSObject {
                 shadowedShortcuts.removeValue(forKey: key.order)
             }
             window?.forgetHover(d)
-            for child in d.children { forgetNode(child, in: window) }
+            for child in d.children { forgetNode(child, in: window, with: gone) }
             if let document { closeDocument(document) }
         }
         if let presenter, !sheets.isEmpty {

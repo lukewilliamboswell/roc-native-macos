@@ -247,6 +247,33 @@ enum WindowSyncTests {
             try check(replacement !== original && anchor.view != nil && anchor.view !== anchorView
                       && sheetBody.view === sheetView, "The realized tile has stale views or presentation.")
         },
+        // Taking each view of a page out of the others costs as much as making it.
+        Case("WindowSyncTests.removedViewsLeaveTogether") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            weak var gone: NSView?
+            try autoreleasepool {
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-vstack", 1, in: 0)
+                batch += AlertTests.elem("ui-vstack", 2, in: 1)
+                batch += AlertTests.elem("ui-box", 3, in: 2)
+                batch += AlertTests.elem("ui-button", 4, in: 3)
+                batch += AlertTests.elem("ui-text", 5, in: 1)
+                host.apply(batch)
+                let page = try require(host.node(1).view, "The page has no view.")
+                let part = try require(host.node(2).view, "The part has no view.")
+                let button = try require(host.node(4).view, "The button has no view.")
+                let text = host.node(5).view
+                gone = button
+                let removed = host.primaryWindow.work[.viewRemove]
+                host.apply([0] + AlertTests.remove(2))
+                try check(part.superview == nil && button.window == nil && button.isDescendant(of: part),
+                          "A removed part did not leave in one piece.")
+                try check(text?.superview === page && host.byView[ObjectIdentifier(button)] == nil, "The wrong views left with the part.")
+                try check(host.primaryWindow.work[.viewRemove] == removed + 3, "The views of the part were not all counted.")
+            }
+            try check(gone == nil, "A removed view stayed alive.")
+        },
         // A list builds a row's nodes while an update lays it out.
         Case("WindowSyncTests.rowsBuiltInLayoutCountOnce") { try rowsBuiltInLayoutCountOnce() },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
