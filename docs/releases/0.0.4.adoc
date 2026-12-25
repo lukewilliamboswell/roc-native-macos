@@ -1337,6 +1337,8 @@ Before, the next turn that laid the page out set it back to the size of its cont
 A window with a `Size`, or with a size that the person chose, keeps it when a page with new scroll areas or lists comes, and when it opens. Their
 `opening_height` made such a window taller, and it stayed so.
 
+An inspector no longer starts too low under the toolbar at times.
+
 A `Ui.surface` with a shader or a trail, or with `Display` or `Ambient` pacing, shows its picture for a new size together with the window's new size.
 Before, its last picture was stretched until the next frame.
 

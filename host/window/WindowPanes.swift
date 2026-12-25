@@ -137,10 +137,12 @@ final class WindowPanes: NSSplitViewController {
         let area = PaneView(), page = PageView()
         area.fill = Self.fill(n)
         area.addSubview(page)
+        page.automaticallyAdjustsContentInsets = false
         area.onLayout = { [weak area, weak page] in
             guard let area, let page else { return }
-            area.keepBelowToolbar()
             page.frame = area.bounds
+            let covered = area.covered
+            if page.contentInsets.top != covered { page.contentInsets = NSEdgeInsets(top: covered, left: 0, bottom: 0, right: 0) }
             page.place()
         }
         page.document.onChange = { [weak self] in self?.owner?.relayout = true }
@@ -531,13 +533,20 @@ final class PaneView: NSView {
         needsDisplay = true
     }
 
-    /// AppKit lets an inspector reach up beside the title of a window without a toolbar,
-    /// and leaves it there when a toolbar comes. Make up for what that is short of.
-    func keepBelowToolbar() {
-        guard let window, let superview else { return }
-        let covered = max(0, convert(bounds, to: nil).maxY - window.contentLayoutRect.maxY)
-        let missing = covered - superview.safeAreaInsets.top
-        if additionalSafeAreaInsets.top != missing { additionalSafeAreaInsets.top = missing }
+    private var titleBar: NSKeyValueObservation?
+
+    /// How much of the top is under the title bar and the toolbar. AppKit's own inset is
+    /// short of this for an inspector, until AppKit corrects it without another layout.
+    var covered: CGFloat {
+        guard let window else { return 0 }
+        return max(0, convert(bounds, to: nil).maxY - window.contentLayoutRect.maxY)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        titleBar = window?.observe(\.contentLayoutRect) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.needsLayout = true }
+        }
     }
 
     override func layout() {

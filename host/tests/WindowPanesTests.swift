@@ -10,6 +10,7 @@ import RocABI
 @MainActor
 enum WindowPanesTests {
     static let cases: [Case] = [
+        Case("WindowPanesTests.inspectorIgnoresTheInsetOfAppKit") { try inspectorIgnoresTheInsetOfAppKit() },
         Case("WindowPanesTests.handWaitsForAppKit") { try handWaitsForAppKit() },
         Case("WindowPanesTests.narrowWindowKeepsWhatASidebarHolds") { try narrowWindowKeepsWhatASidebarHolds() },
         Case("WindowPanesTests.typingGoesOnWhileASidebarMoves") { try typingGoesOnWhileASidebarMoves() },
@@ -676,6 +677,23 @@ enum WindowPanesTests {
                 panes.toggleInspector(nil)
                 window.toggleToolbarShown(nil)
                 try look("With the toolbar back")
+            }
+        }
+    }
+
+    /// AppKit gives the inspector an inset that is short of the toolbar at times, and corrects it
+    /// later without another layout of the pane.
+    private static func inspectorIgnoresTheInsetOfAppKit() throws {
+        try withPanes(remember: "corrected", inspector: true, toolbar: "icon-and-label", size: "900,600") { _, owner, panes in
+            let window = owner.window, page = panes.pages[1]
+            let area = try require(page.superview as? PaneView, "The inspector has no pane.")
+            window.layoutIfNeeded()
+            area.onLayout = nil
+            for inset in [-28.0, 0, 28] {
+                area.additionalSafeAreaInsets.top = inset
+                window.layoutIfNeeded()
+                let above = page.document.convert(page.document.bounds, to: nil).maxY - window.contentLayoutRect.maxY
+                try check(abs(above) < 0.5, "With \(inset) points more from AppKit, the inspector starts \(above) points above the bottom of the toolbar.")
             }
         }
     }
