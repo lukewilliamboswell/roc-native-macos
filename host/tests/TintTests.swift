@@ -67,8 +67,7 @@ enum TintTests {
                     try check(shown == wanted.usingColorSpace(.sRGB), "In \(name.rawValue) the segment has \(String(describing: shown)).")
                 }
                 host.setAttr(node, "enabled", "false")
-                let faded = try require(control.selectedSegmentBezelColor?.usingColorSpace(.sRGB), "No colour.")
-                try check(faded.redComponent > light.redComponent + 0.3, "A segment that can't be used is as strong as before.")
+                try check(control.selectedSegmentBezelColor == nil, "A segment that can't be used has its tint.")
                 host.setAttr(node, "enabled", "true")
                 try check(control.selectedSegmentBezelColor?.usingColorSpace(.sRGB) == light.usingColorSpace(.sRGB), "The segment stayed faded.")
                 host.setAttr(node, "tint", nil)

@@ -21,14 +21,11 @@ final class InputSegments: NSSegmentedControl, ChoiceControl {
     }
 
     /// AppKit can draw the light form of a colour in a dark window, so it gets the form for this one.
-    /// It fades the bezel of a tinted button that can't be used, but not that of a segment.
+    /// While the control can't be used, AppKit would draw the colour in full strength, but its own
+    /// segment as faint as the checkboxes and radio buttons beside it, so that one is shown.
     private func showTint() {
-        guard let tint else { return selectedSegmentBezelColor = nil }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let color = NSColor(cgColor: tint.cgColor)
-            // AppKit ignores the opacity of a colour in a light window.
-            selectedSegmentBezelColor = isEnabled ? color : color?.blended(withFraction: 0.6, of: .controlBackgroundColor)
-        }
+        guard let tint, isEnabled else { return selectedSegmentBezelColor = nil }
+        effectiveAppearance.performAsCurrentDrawingAppearance { selectedSegmentBezelColor = NSColor(cgColor: tint.cgColor) }
     }
 
     override var isEnabled: Bool { didSet { if tint != nil, isEnabled != oldValue { showTint() } } }

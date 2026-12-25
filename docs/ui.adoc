@@ -1146,7 +1146,7 @@ stand near each other a tint, or none.
 
 AppKit chooses black or white for the title on a tinted bezel. It can choose white on a bright colour such as
 `0x2FD6C3`, where the title is hard to read, so give a bezel a darker one. AppKit makes the colour darker or lighter during
-a press and pale while the control is disabled. In a window that is not active, a bezel, a checkbox, a radio button,
+a press and pale while the control is disabled. The selected segment is then grey, like a checkbox. In a window that is not active, a bezel, a checkbox, a radio button,
 a selected segment and a track are grey, as they are without a tint. A borderless title, a link and a level keep their colour there.
 A title without a bezel has exactly the colour you give, so choose one that can be read
 on the window in light and dark: `Yellow` cannot in a light one.
