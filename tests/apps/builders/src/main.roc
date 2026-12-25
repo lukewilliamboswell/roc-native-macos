@@ -70,6 +70,7 @@ main = Engine.program_store(
 		"list-columns" => list_columns()
 		"frameless" => frameless()
 		"list-lines" => list_lines()
+		"list-fill" => list_fill()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
 		"lost-edit" => lost_edit()
@@ -2049,7 +2050,7 @@ list_edit = ||
 					{
 						label: "People",
 						sort: Engine.const(Unsorted),
-						columns: Columns([{ key: "name", heading: "Name", width: 140 }, { key: "role", heading: "Role", width: 140 }]),
+						columns: Columns([{ key: "name", heading: "Name", width: Points(140) }, { key: "role", heading: "Role", width: Points(140) }]),
 						column_order: Reorderable,
 						width: Fixed(340),
 						height: Fixed(120),
@@ -2117,8 +2118,8 @@ list_columns : () -> Elem(Engine.StoreRoot(_))
 list_columns = || {
 	table_styles = [Automatic, Inset, FullWidth, Plain, SourceList]
 	columns = Columns([
-		{ key: "item", heading: "Item", width: 175, resize: Locked, align: Leading },
-		{ key: "value", heading: "Value", width: 170, resize: Resizable, align: Trailing },
+		{ key: "item", heading: "Item", width: Points(175), resize: Locked, align: Leading },
+		{ key: "value", heading: "Value", width: Points(170), resize: Resizable, align: Trailing },
 	])
 	Ui.vstack(
 		{ spacing: 4 },
@@ -2154,7 +2155,7 @@ frameless = || {
 				[
 					framed(
 						Ui.list(
-							{ label: "Trees", columns: Columns([{ key: "tree", heading: "Tree", width: 120 }, { key: "leaves", heading: "Leaves", width: 100 }]), style: FullWidth, border: NoBorder, background: fill, width: Fill, height: Fixed(150) },
+							{ label: "Trees", columns: Columns([{ key: "tree", heading: "Tree", width: Points(120) }, { key: "leaves", heading: "Leaves", width: Points(100) }]), style: FullWidth, border: NoBorder, background: fill, width: Fill, height: Fixed(150) },
 							rows(
 								[("Oak", "Lobed"), ("Elm", "Oval"), ("Ash", "Feathered")],
 								|(name, _)| name,
@@ -2190,11 +2191,46 @@ frameless = || {
 	)
 }
 
+## Columns that take the room that is left, in a table and in an outline whose row
+## wraps in it.
+list_fill : () -> Elem(Engine.StoreRoot(_))
+list_fill = || Ui.vstack(
+	{ width: Fill, height: Fill, padding: All(12), align: Fill },
+	[
+		Ui.table_list(
+			{
+				label: "Trees",
+				columns: Columns([
+					{ key: "tree", heading: "Tree", width: Fill, min_width: 120 },
+					{ key: "height", heading: "Height", width: Points(60), align: Trailing },
+					{ key: "note", heading: "Note", width: Fill, min_width: 100 },
+				]),
+				remember: Remember("list-fill"),
+				width: Fill,
+				height: Fixed(140),
+			},
+			SelectOne({ table: cells.sample_rows }),
+			{ query: Engine.const({}), plan: |_| { keep: |key, _| key > 0 and key < 4, sort: |key, _| key } },
+			|key, label| Ui.table_row({}, [Ui.text(label.signal(), {}), Ui.text(key.map(|k| "${k.to_str()} m"), {}), Ui.text("Seen beside the path to the lake", { overflow: TruncateTail })]),
+		),
+		Ui.outline(
+			{ label: "Woods", columns: Columns([{ key: "wood", heading: "Wood", width: Fill }, { key: "age", heading: "Age", width: Points(80), align: Trailing }]), style: FullWidth, width: Fill, height: Fixed(140) },
+			Engine.each(
+				Engine.const(Engine.Rows.distinct(["The wood behind the old mill, where the oaks are", "Elms"], |name| name)),
+				|row| Ui.outline_row(
+					{ depth: Engine.const(0), disclosure: Engine.const(Leaf), selected: Engine.const(Unselected), on_select: Engine.does([]), on_disclose: Engine.does([]) },
+					[Ui.text(row.item(), {}), Ui.text("90", {})],
+				),
+			),
+		),
+	],
+)
+
 ## Rows of 40 points with lines between them, in a table and in an outline, whose last
 ## row needs more than that.
 list_lines : () -> Elem(Engine.StoreRoot(_))
 list_lines = || {
-	columns = Columns([{ key: "tree", heading: "Tree", width: 130, align: Leading }, { key: "height", heading: "Height", width: 90, align: Trailing }])
+	columns = Columns([{ key: "tree", heading: "Tree", width: Points(130), align: Leading }, { key: "height", heading: "Height", width: Points(90), align: Trailing }])
 	Ui.vstack(
 		{ width: Fixed(320), padding: All(12), align: Fill },
 		[

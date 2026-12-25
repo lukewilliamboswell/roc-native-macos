@@ -14,7 +14,7 @@
                              (split :axis side-by-side :primary 560 :collapsed expanded
                                (overlay :horizontal center :vertical center
                                  (list :rows 0 :with-views 0 :selected-count 0 :height 598
-                                   :columns (name company city email) :headings ("Name" "Company" "City" "Email") :widths _)
+                                   :columns (name company city email) :headings ("Name" "Company" "City" "Email") :widths _ :fill ("Email"))
                                  (vstack :views 3
                                    (image magnifyingglass)
                                    (text "No contacts match “No Such Contact”" :color secondary-label :text-style headline)

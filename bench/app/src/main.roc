@@ -602,9 +602,9 @@ table_rows = || {
 					label: "Bench table",
 					opening_height: 420,
 					columns: Columns([
-						{ key: "name", heading: "Name", width: 225, align: Leading },
-						{ key: "key", heading: "Key", width: 130, align: Trailing, sort: Sortable },
-						{ key: "value", heading: "Value", width: 130, align: Trailing },
+						{ key: "name", heading: "Name", width: Points(225), align: Leading },
+						{ key: "key", heading: "Key", width: Points(130), align: Trailing, sort: Sortable },
+						{ key: "value", heading: "Value", width: Points(130), align: Trailing },
 					]),
 					sort: cells.page.query.signal().map(|query| if (query.reverse) Descending("key") else Ascending("key")),
 					on_sort: Handled(Engine.handle(|asked| [cells.page.query.update(|query| { ..query, reverse: asked == Descending("key") })])),

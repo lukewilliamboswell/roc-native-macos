@@ -201,10 +201,10 @@ people_list = |page| Ui.paged_list(
 		height: Fill,
 		# tag::contact-columns[]
 		columns: Columns([
-			{ key: "name", heading: "Name", width: 155, sort: Sortable },
-			{ key: "company", heading: "Company", width: 125, sort: Sortable },
-			{ key: "city", heading: "City", width: 95, sort: Sortable },
-			{ key: "email", heading: "Email", width: 175 },
+			{ key: "name", heading: "Name", width: Points(155), sort: Sortable },
+			{ key: "company", heading: "Company", width: Points(125), sort: Sortable },
+			{ key: "city", heading: "City", width: Points(95), sort: Sortable },
+			{ key: "email", heading: "Email", width: Fill, min_width: 175 },
 		]),
 		column_order: Reorderable,
 		# Save the user's column widths and order across launches.

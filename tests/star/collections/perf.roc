@@ -24,7 +24,7 @@ columns = |size|
 		|_, index| {
 			key: "col${index.to_str()}",
 			heading: "Café\\\tcity\n",
-			width: 100,
+			width: Points(100),
 			min_width: 40,
 			max_width: AtMost(200),
 			align: Leading,

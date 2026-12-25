@@ -28,7 +28,7 @@
     (expect-visible (text "1 of 200"))
     (expect-selected (list-row "Alma Ruiz") true)
     (expect-tree (list "Contacts")
-      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0 :columns _ :headings _ :widths _
+      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0 :columns _ :headings _ :widths _ :fill ("Email")
         (row :selected #t
           (text "Alma Ruiz" :text-style headline)
           (text "Juniper Press" :color secondary-label :text-style caption1)

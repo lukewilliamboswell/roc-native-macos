@@ -25,7 +25,8 @@ struct ListColumn {
     }
 
     let title: String
-    let width: CGFloat
+    /// The width that the app gave the column, or nil for one that takes the room that is left.
+    let points: CGFloat?
     let minimum: CGFloat
     let maximum: CGFloat
     let alignment: NSTextAlignment
@@ -36,10 +37,11 @@ struct ListColumn {
         let fields = line.components(separatedBy: "\t")
         guard fields.count == 8, !fields[0].isEmpty,
               fields[0].unicodeScalars.allSatisfy({ $0.value >= 32 && !(127...159).contains($0.value) }),
-              let width = Self.points(fields[1]), let minimum = Self.points(fields[2]),
-              minimum > 0, width >= minimum, let title = Self.unescape(fields[7]) else { return nil }
+              let minimum = Self.points(fields[2]), minimum > 0, let title = Self.unescape(fields[7]) else { return nil }
         let maximum = fields[3] == "unbounded" ? CGFloat(UInt32.max) : Self.points(fields[3])
-        guard let maximum, width <= maximum else { return nil }
+        guard let maximum, minimum <= maximum else { return nil }
+        points = fields[1] == "fill" ? nil : Self.points(fields[1])
+        guard fields[1] == "fill" || points.map({ (minimum...maximum).contains($0) }) == true else { return nil }
         switch fields[4] {
         case "leading": alignment = .left
         case "center": alignment = .center
@@ -59,7 +61,6 @@ struct ListColumn {
         key = fields[0]
         identifier = Self.identifier(for: key)
         self.title = title
-        self.width = width
         self.minimum = minimum
         self.maximum = maximum
     }
@@ -88,7 +89,7 @@ struct ListColumn {
         column.headerCell.alignment = alignment
         column.minWidth = minimum
         column.maxWidth = maximum
-        column.width = width
+        column.width = points ?? minimum
         column.resizingMask = resizable ? .userResizingMask : []
         if allowSort && sortable {
             column.sortDescriptorPrototype = NSSortDescriptor(key: key, ascending: true)
@@ -245,7 +246,10 @@ final class ListTable: NSTableView, RowTable {
     var isTintedSidebar = false
     var rowTint: NSColor? { list?.rowViews.tint }
 
-    override func layout() { layoutRows { super.layout() } }
+    override func layout() {
+        list?.widths.shareUnlessDragged(in: self)
+        layoutRows { super.layout() }
+    }
 
     override func scrollRowToVisible(_ row: Int) {
         super.scrollRowToVisible(row)
@@ -428,6 +432,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var configured = false
     /// Where the person's column layout is kept, if the list remembers it.
     var savedColumnsKey: String?
+    let widths = ColumnWidths()
     var hasColumns: Bool { !columns.isEmpty }
     private var quiet = false
     // The user holds the mouse on the rows. A turn can run meanwhile, and
@@ -799,6 +804,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 declaredIndex[spec.identifier] = index
                 table.addTableColumn(spec.makeColumn(allowSort: true))
             }
+            widths.declare(columns)
             host?.applyHeadFont(table, owner)
             table.sizeToFit()
         }
@@ -849,13 +855,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private func restoreColumnLayout(named name: String) {
         let key = LocalStorage.listColumnsPrefix + name
         // A line for each column in the order shown: its identifier, which
-        // holds no tab or line break, and its width. Other text is ignored.
+        // holds no tab or line break, and its width if a person chose one. Other text is ignored.
         var knownWidths: [String: Double] = [:]
         var knownOrder: [String] = []
         for line in (LocalStorage.current.get(key) ?? "").split(separator: "\n") {
             let fields = line.split(separator: "\t")
-            guard fields.count == 2, let width = Double(String(fields[1])), width.isFinite, width > 0 else { continue }
-            let item = String(fields[0])
+            guard fields.count == 2 else { continue }
+            let item = String(fields[0]), width = Double(String(fields[1]))
+            guard fields[1] == Self.unchosen || width.map({ $0.isFinite && $0 > 0 }) == true else { continue }
             knownOrder.append(item)
             knownWidths[item] = width
         }
@@ -867,24 +874,26 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         for column in columns where seen.insert(column.identifier.rawValue).inserted {
             order.append(column.identifier.rawValue)
         }
-        let widths = columns.map { column in
-            guard let saved = knownWidths[column.identifier.rawValue] else { return column.width }
-            return min(column.maximum, max(column.minimum, CGFloat(saved)))
-        }
-
         // AppKit's own autosave can put a newly declared column between ones
         // that were saved, and restores a sort that Roc decides.
         for (index, item) in order.enumerated() {
             let current = table.column(withIdentifier: .init(item))
             if current != index { table.moveColumn(current, toColumn: index) }
-            if let declared = declaredIndex[.init(item)] { table.tableColumns[index].width = widths[declared] }
+            if let saved = knownWidths[item] {
+                let column = table.tableColumns[index]
+                column.width = min(column.maxWidth, max(column.minWidth, CGFloat(saved)))
+                widths.choose(column.identifier)
+            }
         }
         savedColumnsKey = key
     }
 
+    /// Stands for the width of a column that nobody gave another one than the app did.
+    private static let unchosen = "unchosen"
+
     private func saveColumnLayout() {
         guard let key = savedColumnsKey else { return }
-        let lines = table.tableColumns.map { "\($0.identifier.rawValue)\t\(Double($0.width))" }
+        let lines = table.tableColumns.map { "\($0.identifier.rawValue)\t\(widths.chosenWidth(of: $0).map { String(Double($0)) } ?? Self.unchosen)" }
         LocalStorage.current.set(key, lines.joined(separator: "\n"))
     }
 
@@ -1047,8 +1056,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     override func tile() {
-        // Columns keep their widths beside a bar, so the rows keep their heights.
-        if hasColumns { keepFirstRow { super.tile() } } else { listTable.heights.keepBar(in: self, table) { super.tile() } }
+        guard hasColumns else { return listTable.heights.keepBar(in: self, table) { super.tile() } }
+        // Columns that keep their widths beside a bar leave the rows their heights.
+        guard widths.sharesRoom else { return keepFirstRow { super.tile() } }
+        listTable.heights.keepBar(in: self, table) { keepFirstRow { super.tile() } }
+        table.needsLayout = true
     }
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
@@ -1699,7 +1711,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         refreshFocusLoop()
     }
 
-    func tableViewColumnDidResize(_ note: Notification) { saveColumnLayout() }
+    func tableViewColumnDidResize(_ note: Notification) {
+        if !quiet, widths.resized(note, in: table) { saveColumnLayout() }
+    }
 
     static let rowStateAttributes: Set<String> = ["selected", "kind"]
 

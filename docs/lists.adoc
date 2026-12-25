@@ -65,7 +65,8 @@ in the book, because the person can't see them. An export writes the whole book.
 == Show rows in a table
 
 Set `columns` on the Contacts `Ui.paged_list`. Give each column a stable
-key, a visible heading, and an initial width.
+key, a visible heading, and an initial width. Email has `Fill`, so it takes the room
+that the others leave and shows whole addresses in a wide window.
 
 [source,roc]
 ----
@@ -79,6 +80,7 @@ row state. Keep this order in the template even when the user moves a header.
 Drag a header to move the column and its cells. Drag the edge of a header
 to resize it. With the list focused, use Option and the Left or Right Arrow
 to highlight a column. Add Shift to move it or Command to resize it.
+A column keeps the width that a person gave it, and Email takes the rest.
 Close and reopen Contacts to restore that order and those widths. The list
 saves them under the name passed to `Remember`.
 

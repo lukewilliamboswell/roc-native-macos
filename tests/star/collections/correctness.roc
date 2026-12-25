@@ -273,14 +273,16 @@ valid_selected = |word| match word {
 valid_column_words : Str, U32 -> Bool
 valid_column_words = |heading, width| {
 	first : ListWords.Column
-	first = { key: "name", heading, width, min_width: 0, max_width: AtMost(20), align: Center, resize: Locked, sort: Sortable }
+	first = { key: "name", heading, width: Points(width), min_width: 0, max_width: AtMost(20), align: Center, resize: Locked, sort: Sortable }
 	second = { ..first, key: "café", min_width: 40, max_width: AtMost(20), align: Trailing, resize: Resizable, sort: Unsortable }
 	third = { ..first, key: "cafe\u(0301)", min_width: 25, max_width: Unbounded, align: Leading }
-	items = [first, second, third]
+	fourth = { ..first, key: "rest", width: Fill, min_width: 0, max_width: Unbounded }
+	items = [first, second, third, fourth]
 	expected = [
-		{ ..first, width: U32.min(U32.max(width, 1), 20), min_width: 1 },
-		{ ..second, width: 40, max_width: AtMost(40) },
-		{ ..third, width: U32.max(width, 25) },
+		{ ..first, width: Points(U32.min(U32.max(width, 1), 20)), min_width: 1 },
+		{ ..second, width: Points(40), max_width: AtMost(40) },
+		{ ..third, width: Points(U32.max(width, 25)) },
+		{ ..fourth, min_width: 1 },
 	]
 	word = ListWords.columns_word(Columns(items)) ?? ""
 	ListWords.parse_columns(word) == Ok(Columns(expected))
@@ -293,6 +295,7 @@ valid_column_words = |heading, width| {
 		)
 		and ListWords.remember_word(Remember("")) == Err(EmptyRememberName)
 		and ListWords.parse_columns("many\na\t10\t1\tunbounded\tleading\tresizable\tsortable\tbad\\q") == Err(BadColumns)
+		and ListWords.parse_columns("many\na\tfill\t30\t20\tleading\tresizable\tsortable\tA") == Err(BadColumns)
 }
 
 expect valid_column_words("⋆\t\r\n\\", 21)

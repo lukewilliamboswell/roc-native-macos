@@ -753,7 +753,7 @@ preference.
 `columns` (list)::
 `one` is a headerless column. `many` is followed by one line per named
 column with tab-separated fields `key, width, min_width, max_width, align,
-resize, sort, heading`. The maximum is a decimal width or `unbounded`. Alignment
+resize, sort, heading`. The width is a decimal number, or `fill` for the room that is left. The maximum is a decimal width or `unbounded`. Alignment
 is `leading, center, trailing`, and resizing is `resizable, locked`.
 The sort field is `sortable` or `unsortable`.
 Backslash, tab, newline, and carriage return in the heading are escaped as
@@ -783,7 +783,7 @@ outside the held window has no section information.
 
 `remember` (list)::
 `forget` or `remember:NAME` with a nonempty name. The host saves the order
-and widths in local storage and restores them after the keys and width
+and the widths that a person chose in local storage and restores them after the keys and width
 bounds are installed. AppKit's autosave stays off, because it also restores
 a sort.
 

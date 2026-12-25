@@ -7,7 +7,7 @@ ListWords :: [].{
 	Column : {
 		key : Str,
 		heading : Str,
-		width : U32,
+		width : [Points(U32), Fill],
 		min_width : U32,
 		max_width : [Unbounded, AtMost(U32)],
 		align : [Leading, Center, Trailing],
@@ -565,12 +565,14 @@ valid_sort_key = |key| !key.is_empty() and !key.contains("\n")
 column_line : ListWords.Column -> Str
 column_line = |item| {
 	min_width = U32.max(item.min_width, 1)
-	(max_width, width) = match item.max_width {
-		Unbounded => ("unbounded", U32.max(item.width, min_width))
-		AtMost(maximum) => {
-			limit = U32.max(min_width, maximum)
-			(limit.to_str(), U32.min(U32.max(item.width, min_width), limit))
-		}
+	limit = match item.max_width {
+		Unbounded => U32.highest
+		AtMost(maximum) => U32.max(min_width, maximum)
+	}
+	max_width = if (item.max_width == Unbounded) "unbounded" else limit.to_str()
+	width = match item.width {
+		Points(points) => U32.min(U32.max(points, min_width), limit).to_str()
+		Fill => "fill"
 	}
 	align = ListWords.wrap_align_word(item.align)
 	resize = match item.resize {
@@ -582,21 +584,25 @@ column_line = |item| {
 		Sortable => "sortable"
 	}
 	heading = item.heading.replace_each("\\", "\\\\").replace_each("\t", "\\t").replace_each("\n", "\\n").replace_each("\r", "\\r")
-	"${item.key}\t${width.to_str()}\t${min_width.to_str()}\t${max_width}\t${align}\t${resize}\t${sort}\t${heading}"
+	"${item.key}\t${width}\t${min_width.to_str()}\t${max_width}\t${align}\t${resize}\t${sort}\t${heading}"
 }
 
 parse_column_line : Str -> Try(ListWords.Column, [BadColumns])
 parse_column_line = |line| match line.split_on("\t") {
 	[key, wide, lower, upper, alignment, resizing, sorting, escaped] => {
-		width = column_width(wide)?
+		width = if (wide == "fill") Fill else Points(column_width(wide)?)
 		min_width = column_width(lower)?
 		max_width = if (upper == "unbounded") Unbounded else AtMost(column_width(upper)?)
-		if min_width == 0 or width < min_width {
-			return Err(BadColumns)
+		limit = match max_width {
+			Unbounded => U32.highest
+			AtMost(cap) => cap
 		}
-		match max_width {
-			AtMost(cap) if width > cap => return Err(BadColumns)
-			_ => {}
+		within = match width {
+			Points(points) => min_width <= points and points <= limit
+			Fill => min_width <= limit
+		}
+		if min_width == 0 or !within {
+			return Err(BadColumns)
 		}
 		align = ListWords.parse_wrap_align(alignment) ? |_| BadColumns
 		resize = match resizing {

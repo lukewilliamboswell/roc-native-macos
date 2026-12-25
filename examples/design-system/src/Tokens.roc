@@ -103,9 +103,9 @@ Tokens := [].{
 								tint: theme.rows.tint,
 								min_row_height: theme.rows.least_height,
 								columns: Columns([
-									{ key: "name", heading: "Name", width: 200, sort: Sortable },
-									{ key: "sample", heading: "Sample", width: 110 },
-									{ key: "use", heading: "Use", width: 300, sort: Sortable },
+									{ key: "name", heading: "Name", width: Points(200), sort: Sortable },
+									{ key: "sample", heading: "Sample", width: Points(110) },
+									{ key: "use", heading: "Use", width: Points(300), sort: Sortable },
 								]),
 								sort: State.cells.token_sort.signal(),
 								on_sort: Handled(Engine.handle(|asked| [State.cells.token_sort.set(asked)])),

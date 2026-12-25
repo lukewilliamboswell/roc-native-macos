@@ -421,7 +421,7 @@ the table gives a different default. Sizes are in points.
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, divider_tint : Signal(ctx, Tint) ?? Engine.const(Standard), remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
-| `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
+| `Column` | `key : Str` and `heading : Str` (required), `width : ColumnWidth ?? Points(120), min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
 | `ListView(ctx, q, k, v, s)` | `query : Signal(ctx, q)` and `plan : (q -> Engine.QueryPlan(k, v, s))` (both required), `initial_rows : U64 ?? 40`
 | `OrderedListProps(ctx)`, for `ordered_list` | the fields of `ListProps` without `sort`, `on_sort` and `on_deselect`
 | `OrderedListView(ctx, q, k, v)` | `query : Signal(ctx, q)` and `keep : (q -> (k, v -> Bool))` (both required), `initial_rows : U64 ?? 40`
@@ -436,6 +436,7 @@ the table gives a different default. Sizes are in points.
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : List(item) }`, one answer about a long list
 | `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required), `menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu))))`, without items by default, and `drag_out : [Fixed, DragOut({ name, on_drop })] ?? Fixed`, which lets the user xref:files.adoc#drag-files-out[drag the rows out of the app]
 | `AreaBorder` | `[Bezel, NoBorder]`
+| `ColumnWidth` | `[Points(U32), Fill]`
 | `GridLines` | `rows : [NoLine, Solid, Dashed] ?? NoLine, columns : [NoLine, Solid] ?? NoLine`
 | `SelectionShape` | `[Automatic, Square, Pill]`
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
@@ -2275,9 +2276,14 @@ nonempty keys without control characters. Keys are compared by their
 UTF-8 bytes. Headings can contain any text.
 Widths are in points. The minimum is at least one point, a finite maximum
 is at least the minimum, and the initial width stays between them.
+A column with `width: Fill` takes the room that the others leave in the list, within the same limits.
+Several share it equally. Give the column with the longest text `Fill`, so that a wide window shows
+more of it and a narrow one cuts it short with "…". At `min_width` the columns scroll.
 `align` sets the alignment of both the heading and the cell's child.
 `resize: Locked` disables user resizing for that column. Named columns
 scroll horizontally when their widths exceed the available space.
+A `Fill` column that a person resizes keeps the new width, whatever size the window gets. The other `Fill`
+columns take up the difference, after a drag when the button is let go.
 
 `Column.sort` defaults to `Unsortable`. Set `sort: Sortable` on a column
 to let its header request a change through `on_sort: Handled(handler)`.
@@ -2300,8 +2306,9 @@ through a new query rebuilds its index over the table. Only the current
 window of rows needs views.
 
 `column_order: Reorderable` allows dragging headers to move columns.
-`remember: Remember("directory")` saves column widths and order under
-that name, which must be nonempty. A new launch keeps the saved order of
+`remember: Remember("directory")` saves the order of the columns and the widths that a person chose
+under that name, which must be nonempty. A column that nobody resized gets the width that the app
+declares, so `Fill` still fills. A new launch keeps the saved order of
 surviving keys, appends new keys in declaration order, and applies the
 current width bounds. A spec starts with the declared order and widths, and
 keeps its changes across `(reload)`.
@@ -2722,7 +2729,7 @@ give each row one element per column in declaration order. The first
 column carries the disclosure triangle. With the outline focused,
 Option-Left and Option-Right highlight a column. Use
 Option-Command-Left or Option-Command-Right to change a resizable
-column's width by eight points within its limits. Column order is fixed.
+column's width by eight points within its limits. Column order is fixed. `width: Fill` works as in a list.
 
 Supply all visible rows, including the ones below the viewport.
 Every supplied row needs a node. Only the rows in view need native

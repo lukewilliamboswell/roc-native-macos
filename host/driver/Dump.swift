@@ -254,6 +254,7 @@ extension WindowHost {
                 let headings = columnList.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
                 let widths = columnList.table.tableColumns.map { String(Int($0.width.rounded())) }.joined(separator: " ")
                 head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
+                head += filling(columnList.table, columnList.widths)
                 if let sort = columnList.displayedSort {
                     head += " :sort (\(Host.atom(sort.key)) \(sort.direction))"
                 }
@@ -263,6 +264,7 @@ extension WindowHost {
                 let headings = outline.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
                 let widths = outline.table.tableColumns.map { String(Int($0.width.rounded())) }.joined(separator: " ")
                 head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
+                head += filling(outline.table, outline.widths)
             }
             head += looks(n, ["border": "bezel", "background": "control-background", "grid": "none none", "min-row-height": "16", "tint": "standard", "selection-shape": "automatic"])
             var items: [DumpItem] = []
@@ -381,6 +383,12 @@ extension WindowHost {
     /// The look attributes among `usual`'s keys whose value is not the
     /// usual one, as ` :name value …`, so a dump shows what the app styled.
     private static let fieldLook = ["border": "bezel", "color": "label", "background": "clear"]
+
+    /// The columns that take the room that is left.
+    private func filling(_ table: NSTableView, _ widths: ColumnWidths) -> String {
+        let keys = table.tableColumns.filter(widths.fills).map { Host.quote($0.headerCell.title) }
+        return keys.isEmpty ? "" : " :fill (\(keys.joined(separator: " ")))"
+    }
 
     private func tint(_ n: Node) -> String { looks(n, ["tint": "standard"]) }
 

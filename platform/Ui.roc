@@ -925,11 +925,16 @@ Ui := [].{
 			[content],
 		)
 
+	## How wide a column is. A `Fill` column takes the room that the others leave in
+	## the list, but never less than its `min_width`. Several share that room
+	## equally. A person who drags the edge of a column gives it a width that it keeps.
+	ColumnWidth : [Points(U32), Fill]
+
 	## One named column under a header. Widths are in points.
 	Column := {
 		key : Str,
 		heading : Str,
-		width : U32 ?? 120,
+		width : ColumnWidth ?? Points(120),
 		min_width : U32 ?? 40,
 		max_width : [Unbounded, AtMost(U32)] ?? Unbounded,
 		align : [Leading, Center, Trailing] ?? Leading,

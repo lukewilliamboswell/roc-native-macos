@@ -12,7 +12,7 @@
     (await-work)
     (expect-tree (list "Contacts")
       (list :rows 223 :with-views _ :selected-count 0 :height _ :visible-from _ :visible-to _
-        :floating "L" :columns (name company city email) :headings ("Name" "Company" "City" "Email") :widths (155 125 95 175)
+        :floating "L" :columns (name company city email) :headings ("Name" "Company" "City" "Email") :widths (155 125 95 175) :fill ("Email")
         :sort (name ascending) _ _ _ (more)))
     (select (list-row "Manon Laurent"))
     (await-work)

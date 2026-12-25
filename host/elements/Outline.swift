@@ -8,7 +8,10 @@ final class OutlineTable: NSOutlineView, RowTable {
     var isTintedSidebar = false
     var rowTint: NSColor? { outline?.rowViews.tint }
 
-    override func layout() { layoutRows { super.layout() } }
+    override func layout() {
+        outline?.widths.shareUnlessDragged(in: self)
+        layoutRows { super.layout() }
+    }
 
     override func scrollRowToVisible(_ row: Int) {
         super.scrollRowToVisible(row)
@@ -99,6 +102,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     private weak var owner: Node?
     let rowViews = RowViewPool()
     private var columns: [ListColumn] = []
+    let widths = ColumnWidths()
     private var declaredIndex: [NSUserInterfaceItemIdentifier: Int] = [:]
     private var entries: [Entry] = []
     private var indexes: [ObjectIdentifier: Int] = [:]
@@ -204,9 +208,14 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     override func tile() {
-        // Columns keep their widths beside a bar, so the rows keep their heights.
-        if hasColumns { keepFirstRow { super.tile() } } else { table.heights.keepBar(in: self, table) { super.tile() } }
+        guard hasColumns else { return table.heights.keepBar(in: self, table) { super.tile() } }
+        // Columns that keep their widths beside a bar leave the rows their heights.
+        guard widths.sharesRoom else { return keepFirstRow { super.tile() } }
+        table.heights.keepBar(in: self, table) { keepFirstRow { super.tile() } }
+        table.needsLayout = true
     }
+
+    func outlineViewColumnDidResize(_ note: Notification) { _ = widths.resized(note, in: table) }
 
     func configure(_ owner: Node) {
         guard self.owner == nil else { return }
@@ -225,6 +234,9 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
             }
             table.outlineTableColumn = table.tableColumns[1]
             table.removeTableColumn(placeholder)
+            widths.declare(columns)
+            // Otherwise AppKit can change its width when a branch opens.
+            if widths.sharesRoom { table.autoresizesOutlineColumn = false }
             host?.applyHeadFont(table, owner)
             table.sizeToFit()
         }
