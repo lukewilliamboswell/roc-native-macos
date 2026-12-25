@@ -1295,6 +1295,9 @@ group has a pastel of its own and *Retro* a square one from the nineties, beside
 `Ui.list` and the other list builders, `Ui.outline`, `Ui.tiles`, `Ui.table_tiles` and `Ui.text_area` take `border: NoBorder`, which leaves
 out AppKit's frame, and a `background` colour. The header of a table takes an opaque one too.
 
+The `color` of `Ui.editable_text` is a signal and can change with the item. Breaking: a fixed colour goes in
+`Engine.const(color)`.
+
 Text with a colour of the app's own is white on the selected rows of a list that has the keyboard focus, where the accent colour
 could hide it.
 

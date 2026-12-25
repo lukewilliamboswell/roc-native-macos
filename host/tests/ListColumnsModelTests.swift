@@ -552,6 +552,28 @@ enum ListColumnsModelTests {
                           "Removing all text did not commit an empty value.")
             }
         },
+        Case("ListColumnsModelTests.aNewColorKeepsTheEdit") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                host.apply([0] + AlertTests.elem("ui-editable-text", 10, in: 0) + AlertTests.attr("value", "Tea", at: 10) + AlertTests.attr("color", "red", at: 10) + listen("commit", at: 10))
+                try check(host.primaryWindow.focus(host.node(10)), "The label did not open.")
+                let field = try require(host.node(10).view as? EditableLabel, "Missing label.")
+                let editor = try require(field.editor, "The label has no editor."), undo = try require(editor.undoManager, "The editor has no undo manager.")
+                editor.insertText("Green ", replacementRange: NSRange(location: 0, length: 0))
+                try MainLoop.wait { undo.groupingLevel == 0 }
+                editor.setSelectedRange(NSRange(location: 2, length: 1))
+                host.apply([0] + AlertTests.attr("color", "blue", at: 10))
+                try check(field.textColor == .systemBlue && field.editor === editor && editor.string == "Green Tea" && editor.selectedRange() == NSRange(location: 2, length: 1),
+                          "After a new colour the editor has \(editor.string) with \(editor.selectedRange()) selected.")
+                editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 9, length: 0))
+                host.apply([0] + AlertTests.attr("color", "red", at: 10))
+                try check(editor.markedRange() == NSRange(location: 9, length: 1) && editor.string == "Green Teaに", "A new colour ended a composition: \(editor.string), \(editor.markedRange()).")
+                editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+                editor.unmarkText()
+                try MainLoop.wait { undo.groupingLevel == 0 }
+                while editor.string != "Tea", undo.canUndo { undo.undo() }
+                try check(editor.string == "Tea" && undo.canRedo && AlertTests.events.isEmpty, "After undoing the editor has \(editor.string), and the app heard \(AlertTests.events.count) edits.")
+            }
+        },
         Case("ListColumnsModelTests.disabledLabelKeepsTheEditedText") {
             try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
                 host.apply([0] + AlertTests.elem("ui-editable-text", 10, in: 0) + listen("commit", at: 10))

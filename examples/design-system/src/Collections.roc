@@ -202,7 +202,7 @@ Collections := [].{
 						Samples.themed(
 							|theme| Ui.editable_text(
 								shown.map(|color| color.name),
-								{ on_commit: Engine.handle_by(at, |now, name| rename(now.colors, now.only, name)), style: Headline, color: theme.type.body.color },
+								{ on_commit: Engine.handle_by(at, |now, name| rename(now.colors, now.only, name)), style: Headline, color: Engine.const(theme.type.body.color) },
 							),
 						),
 						Ui.color_well(rgb, { label: shown.map(|color| "Colour of ${color.name}"), on_change: Engine.handle_by(at, |now, picked| recolour(now.colors, now.only, picked)) }),

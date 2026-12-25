@@ -1602,7 +1602,7 @@ Ui := [].{
 		on_commit : HandlerOf(ctx, Str),
 		editing : Signal(ctx, EditingMode) ?? Engine.const(Editable),
 		style : TextStyle ?? Body,
-		color : Color ?? Label,
+		color : Signal(ctx, Color) ?? Engine.const(Label),
 		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		overflow : TextOverflow ?? TruncateTail,
@@ -1619,7 +1619,6 @@ Ui := [].{
 	editable_text = |value, props| {
 		appearance = TextProps.{
 			style: props.style,
-			color: props.color,
 			design: props.design,
 			digits: props.digits,
 			overflow: props.overflow,
@@ -1631,6 +1630,7 @@ Ui := [].{
 			"ui-editable-text",
 			[Engine.attr_s("value", value), Engine.on("commit", props.on_commit)]
 				|> add_set_s("editing", props.editing.map(ListWords.editing_mode_word), usual.editing)
+				|> add_set_s("color", props.color.map(color_word), usual.color)
 				|> add_text_look(appearance),
 			[],
 		)
