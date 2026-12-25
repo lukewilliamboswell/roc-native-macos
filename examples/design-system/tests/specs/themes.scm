@@ -8,7 +8,7 @@
     (expect-text (text-field "Project name") "Harbour wall")
     (compose (text-field "Project name") "ka")
     (menu "View" "Theme" "System")
-    (expect-text (text-field "Project name") "ka")
+    (expect-text (text-field "Project name") "Harbour wallka")
     (press "cmd+6" :heard true)
     (toggle (disclosure "For the printer"))
     (menu "View" "Theme" "Studio")
@@ -19,9 +19,10 @@
     (expect-tree (slider "Opacity") (slider :value 80.0 :tint adaptive:00756a:2fd6c3))
     (focus (list "Categories"))
     (menu "View" "Theme" "System")
-    ; The sidebar is new too, for its tint, and Tab goes back to it.
-    (press "Tab")
+    ; The sidebar is new too, for its tint, and keeps the keyboard.
     (expect-focused (list "Categories"))
     (expect-checked (switch "Samples enabled") false)
     (expect-disabled (slider "Opacity") true)
-    (expect-tree (slider "Opacity") (slider :value 80.0))))
+    (expect-tree (slider "Opacity") (slider :value 80.0))
+    (press "ArrowUp")
+    (expect-selected (list-row "Buttons") true)))

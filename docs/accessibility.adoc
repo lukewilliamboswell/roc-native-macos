@@ -108,7 +108,7 @@ because nothing shows that the menu is there.
 
 Tab order follows the layout and the platform determines that order.
 When a focused control is removed, hidden or disabled, focus advances
-to the next available control. Try completing your app's main task
+to the next available control. A control that is xref:ui.adoc#keep-focus[built again in another look] keeps it. Try completing your app's main task
 with the keyboard and check that the focus indicator is visible.
 
 [specs="examples/todos/tests/specs/keyboard.scm"]

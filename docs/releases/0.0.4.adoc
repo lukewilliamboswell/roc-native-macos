@@ -1277,3 +1277,7 @@ Lists and outlines take `tint` for the colour of their selected rows.
 
 A selected tile has round corners, room around its content, and a ring while the grid has the keyboard focus. `Ui.tiles` and
 `Ui.table_tiles` take `tint` for the colour of the ring.
+
+A control that has the focus keeps it when the page builds its part again in another look, with the insertion point and what an
+input method composes. An app gives a `focus_name` only if the words of the part change too. A Space or Return that is
+held down no longer presses a button that gets the focus in the meantime. See xref:../ui.adoc#keep-focus[Keep the focus].

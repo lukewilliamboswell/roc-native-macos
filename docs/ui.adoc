@@ -2708,6 +2708,19 @@ targets.
 
 See xref:accessibility.adoc#move-focus-for-the-user[Move focus for the user].
 
+[#keep-focus]
+[specs="examples/design-system/tests/specs/typing.scm"]
+=== Keep the focus when a part is built again
+
+When an `Engine.switch`, `Engine.when` or `Engine.remount_on` builds a part of the page again in another look, the person
+goes on in the same control, with the same insertion point. This needs nothing from you as long as the new part has the
+same words and values as the old one, and one control in it with the same label.
+Another record in the same form isn't the same, so what is typed for one never comes into the next.
+
+If the words change too, for example with the language, give the control a `focus_name`. A control that is built
+again with the same name always keeps the focus, so derive the name of a field from the key of the record that it shows.
+A button with the `Destructive` role keeps the focus only with a name. Undo doesn't go back past the change.
+
 [#menus]
 == Menus
 

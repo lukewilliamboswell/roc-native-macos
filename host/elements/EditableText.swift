@@ -220,7 +220,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     /// The page removes the label, so no handler can take the text.
     func leave() {
         if let baseline, let draft = editor.map({ DraftSnapshot($0) }) ?? held, !draft.text.utf8.elementsEqual(baseline.utf8) {
-            host?.lostEdit(draft, inRow: editedInRow, from: window)
+            host?.lostEdit(draft, inRow: editedInRow, from: window, at: node)
         }
         end(cancelled: true)
     }

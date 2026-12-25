@@ -70,6 +70,21 @@ package final class KeyFocus {
         removal = recovery
     }
 
+    /// What has the keyboard, or gets it back when a sheet or this turn ends.
+    package func holder(in window: any FocusWindow) -> NSObject? {
+        if let sheet { return sheet.responder.view }
+        return removal?.responder.view ?? window.currentFocus
+    }
+
+    /// The page has built the control anew, so the focus goes back to that one.
+    package func passOn(from old: NSObject, to new: NSObject) {
+        func follow(_ recovery: Recovery?) -> Recovery? {
+            guard let recovery, recovery.responder.view === old else { return recovery }
+            return Recovery(responder: Reference(view: new), following: recovery.following, focusRevision: recovery.focusRevision)
+        }
+        (sheet, removal) = (follow(sheet), follow(removal))
+    }
+
     package func request(_ operation: Operation, target: @escaping () -> NSObject?) {
         pending.append(Request(operation: operation, target: target))
     }

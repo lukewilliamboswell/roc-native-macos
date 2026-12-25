@@ -428,6 +428,14 @@ extension Host {
     }
 }
 
+extension WindowHost {
+    /// Input that waits belongs to a control that the page has built anew.
+    func waitingFocusFollows(from old: NSView, to new: NSView, keepsPlace: Bool) {
+        for press in presses { press.passOn(from: old, to: new, keepsPlace: keepsPlace) }
+        for index in focusBeforePresses.indices { focusBeforePresses[index].passOn(from: old, to: new, keepsPlace: keepsPlace) }
+    }
+}
+
 /// A key or a command that has not had its turn.
 @MainActor
 final class PendingKey {
@@ -537,6 +545,8 @@ final class Press {
 
     fileprivate func follow(_ change: TextChange) { place?.follow(change) }
 
+    fileprivate func passOn(from old: NSView, to new: NSView, keepsPlace: Bool) { place?.passOn(from: old, to: new, keepsPlace: keepsPlace) }
+
     fileprivate func holdEdit() { place?.holdEdit() }
 }
 
@@ -569,6 +579,13 @@ struct KeptFocus {
         guard let window, let view, view === window.focusResponder, let text = Self.text(in: window),
               text.textStorage.map(ObjectIdentifier.init) == storage else { return nil }
         return text
+    }
+
+    /// The page has built the control anew.
+    mutating func passOn(from old: NSView, to new: NSView, keepsPlace: Bool) {
+        guard view === old else { return }
+        view = new
+        if !keepsPlace { selection = nil }
     }
 
     mutating func follow(_ change: TextChange) {

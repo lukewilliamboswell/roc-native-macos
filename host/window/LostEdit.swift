@@ -78,10 +78,12 @@ extension WindowHost {
 extension Host {
     /// The page removes a label that a person edits, or whose edit the app has
     /// not heard yet. Called while the batch runs.
-    func lostEdit(_ draft: EditableLabel.DraftSnapshot, inRow: Bool, from window: NSWindow?) {
+    func lostEdit(_ draft: EditableLabel.DraftSnapshot, inRow: Bool, from window: NSWindow?, at control: Node? = nil) {
         guard !turnQueue.retired, canTurn() else { return }
         let owner = self.window(for: window)
-        lostEdits.append(LostEdit(draft, title: inRow ? .row : .label, in: owner?.sheetOwner ?? owner))
+        let edit = LostEdit(draft, title: inRow ? .row : .label, in: owner?.sheetOwner ?? owner)
+        lostEdits.append(edit)
+        leftWith(edit, at: control)
     }
 
     /// The page removes this part. Nobody is left to hear what the person typed in
@@ -96,14 +98,14 @@ extension Host {
         for control in controls where control.isInside(node) {
             guard let text = typedText(of: control), !text.isEmpty else { continue }
             kept.append(control)
-            lostEdit(.init(finished: text), inRow: LostEdit.isInRow(control), from: control.view?.window)
+            lostEdit(.init(finished: text), inRow: LostEdit.isInRow(control), from: control.view?.window, at: control)
         }
         // The app has heard the rest of the text, but not what an input method still
         // composes in it. macOS composes nothing in a secure field.
         for editor in windows.flatMap(\.composing) {
             guard let control = editedNode(of: editor), control.isInside(node), textEditing(control) != nil,
                   control.name != "ui-secure-field" else { continue }
-            lostEdit(.init(editor), inRow: LostEdit.isInRow(control), from: editor.window)
+            lostEdit(.init(editor), inRow: LostEdit.isInRow(control), from: editor.window, at: control)
         }
         return kept
     }

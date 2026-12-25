@@ -37,6 +37,9 @@ extension Host {
 
         let popover = owner.popovers.first { $0.nativeWindow === origin }
         let down = event.type == .keyDown
+        // A key that is held down was meant for the control that had the focus before.
+        if down, !event.isARepeat { owner.ignoresHeldKey = false }
+        if down, owner.ignoresHeldKey, [36, 49, 76].contains(event.keyCode), !(origin.firstResponder is NSTextView) { return nil }
         let flags = Menus.keyFlags(event.modifierFlags) | (down && event.isARepeat ? 16 : 0)
         let result = routeKey(event, name: name, code: Keymap.keyCode(event.keyCode), flags: flags,
                               in: owner, from: origin, modal: owner.sheetOwner != nil || popover != nil,

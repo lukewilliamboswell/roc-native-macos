@@ -4271,11 +4271,12 @@ expect {
 	)
 }
 
-## Name the element for focus, if the app gave it a name.
+## Name the element for focus, if the app gave it a name. The host sees the name
+## too, and passes the focus to the next control that has it.
 add_focus : List(Engine.Attr(ctx)), Ui.FocusName(ctx) -> List(Engine.Attr(ctx))
 add_focus = |attrs, focus_name| match focus_name {
 	Unnamed => attrs
-	Named(name) => attrs.append(Engine.ref_s(name))
+	Named(name) => attrs.append(Engine.ref_s(name)).append(Engine.attr_s("focus-name", name))
 }
 
 ## Listen for an event only when the app handles it.
@@ -4288,8 +4289,8 @@ add_handler = |attrs, event, handled| match handled {
 ## Unnamed controls carry no reference attribute.
 expect (add_focus([], Unnamed)).is_empty()
 
-## A named control carries one reference attribute, including a signal name.
-expect (add_focus([], Named(Engine.const("draft")))).len() == 1
+## A named control carries a reference and its name, including a signal name.
+expect (add_focus([], Named(Engine.const("draft")))).len() == 2
 
 ## Each named builder registers its own native element for focus. The engine
 ## emits one REF per name at the end of mount, in command order.

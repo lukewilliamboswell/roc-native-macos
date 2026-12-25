@@ -42,6 +42,10 @@ final class WindowHost {
     var hadTabBar = false
     var loopDirty = true
     let keyFocus = KeyFocus()
+    /// The control that the focus goes to once it has a place.
+    var landing: FocusLanding?
+    /// The focus went to another control while the person can still hold the key down.
+    var ignoresHeldKey = false
     var responderShortcut: ResponderShortcut?
     /// The keys and commands that wait behind a gesture here, in their order.
     var pendingKeys: [PendingKey] = []
@@ -741,6 +745,7 @@ final class WindowHost {
         (window as? HostWindow)?.windowHost = nil
         setFocus(nil)
         keyFocus.reset()
+        landing = nil
         focusSheetCount = 0
         alertFocusHeld = false
         loopDirty = true

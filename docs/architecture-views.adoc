@@ -1620,7 +1620,19 @@ row controls into the loop after their table. A value update preserves
 the responder. Before a focused subtree goes away, the window remembers
 the following controls in the old loop. After layout, it restores the
 first still available control, wrapping to the start if necessary. If
-none remain, the window itself receives focus. When a file panel ends,
+none remain, the window itself receives focus.
+
+A batch can remove the control with the focus and mount it again, as another theme does. The engine removes the old
+part first and mounts the new one before the same anchor, so `RebuiltPart` knows what took whose place.
+`Host.passFocusOn` then looks for the same control: the one with the same `focus-name`, or else the only one in the new
+part with the same label and use, if both parts have the same `PartContent`. It looks at no other part of the page. The
+commands of `switch` and `remount_on` are the same, so only the content tells another look from another record.
+`KeyFocus.passOn` puts the new control in the place of the old one, also as the opener of a sheet. After layout,
+`landFocus` restores the selection or the composition. The app hears nothing. The view is a new one, so AppKit tells
+VoiceOver of a new focused element. A Space or Return that is still held down doesn't press a button that has just got
+the focus.
+
+When a file panel ends,
 the same policy first tries the opener, then the remembered order.
 
 The engine resolves a focus name to a node at the end of the turn. The host

@@ -173,6 +173,10 @@ package final class Host: NSObject {
     /// The app is to quit, and no window can show the text that lost its place.
     var lostEditsStandAlone = false
     var lostEditWindow: Node?
+    /// The controls that had the keyboard and that this batch has removed.
+    var leftFocus: [LeftFocus] = []
+    var rebuilding: RebuiltPart?
+    var rebuiltParts: [RebuiltPart] = []
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
     private(set) var refs: [UInt32: Node] = [:]
@@ -1440,6 +1444,7 @@ package final class Host: NSObject {
             case 6: // CLEAR parent site
                 let parent = node(r.u32()); _ = r.u32()
                 let children = parent.children
+                for child in children { leavesPlace(child) }
                 for child in children { forget(child) }
                 parent.removeAllChildren()
                 if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
@@ -1601,6 +1606,7 @@ package final class Host: NSObject {
                                inspector: windows.contains { $0.panes?.has("inspector") == true }) { menuKeysMoved = true }
             reconcileText()
         }
+        passFocusOn()
         let accessibilityChanges = reconcileSurfaceAccessibility()
         // Freeze this batch before a layout or probe calls into another turn.
         announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
@@ -1723,6 +1729,7 @@ package final class Host: NSObject {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
+        if template == nil { takesPlace(n, in: p, before: b) }
         prepareWindowRoot(n, parent: p)
         Menus.Mirror.validatePlacement(n)
         ToolbarDelegate.validatePlacement(n)
@@ -1794,6 +1801,7 @@ package final class Host: NSObject {
         (parent?.view as? RowContainer)?.rowModel.removed(n)
         if let parent, let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
         window?.toolbar.mark(parent)
+        if turnQueue.applying { leavesPlace(n) }
         n.detach()
         forget(n, in: window)
         if let parent { markChildren(parent, changed: n) }

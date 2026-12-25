@@ -12,7 +12,11 @@ extension WindowHost: FocusWindow {
         guard let view = view as? NSView else { return false }
         return canFocus(view)
     }
-    func restoreFocus(_ view: NSObject?) -> Bool { setFocus(view as? NSView) }
+    func restoreFocus(_ view: NSObject?) -> Bool {
+        guard setFocus(view as? NSView) else { return false }
+        ignoresHeldKey = true
+        return true
+    }
 
     func selectFocusedText() {
         switch focusResponder {
@@ -314,6 +318,7 @@ extension WindowHost: FocusWindow {
         }
         restoreAlertFocus()
         keyFocus.sync(in: self)
+        landFocus()
     }
 
     func beginFocusSheet(opener: NSView? = nil) {
@@ -326,6 +331,7 @@ extension WindowHost: FocusWindow {
         focusSheetCount -= 1
         if focusSheetCount == 0 {
             keyFocus.endSheet(in: self)
+            landFocus()
             hideLater()
         }
     }
