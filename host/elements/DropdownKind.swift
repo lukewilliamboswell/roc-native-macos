@@ -54,6 +54,8 @@ final class Popup: NSPopUpButton, NSMenuDelegate, ChoiceControl {
 final class DropdownKind: ElementHandler, ElementKind {
     static let names = ["ui-dropdown"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let popup = Popup(frame: .zero, pullsDown: false)
         popup.menu?.delegate = popup
@@ -82,7 +84,7 @@ final class DropdownKind: ElementHandler, ElementKind {
             popup.setTint(n)
         case "tint": popup.setTint(n)
         case "size":
-            host.applyControlSize(popup, value)
+            host.applyControlSize(popup, n, value)
         case "enabled":
             host.applyControlEnabled(popup, n, value)
         case "label":

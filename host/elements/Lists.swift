@@ -799,6 +799,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 declaredIndex[spec.identifier] = index
                 table.addTableColumn(spec.makeColumn(allowSort: true))
             }
+            host?.applyHeadFont(table, owner)
             table.sizeToFit()
         }
         // AppKit can ask for the row views as soon as it knows the style.
@@ -901,7 +902,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             return
         }
         // TODO(appkit-sort-direction)
-        defer { updateAccessibleSort() }
+        defer {
+            updateAccessibleSort()
+            host?.applyHeadFont(table, owner)
+        }
         var descriptors: [NSSortDescriptor] = []
         if word != "none" {
             let parts = word.utf8.split(separator: 58, maxSplits: 1, omittingEmptySubsequences: false)
@@ -1553,7 +1557,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             case "ui-tooltip":
                 host.refreshTooltip(node)
                 cursor = node.children.first { $0.layoutName != nil }
-            case "ui-hover", "ui-context-menu", "ui-popover-anchor":
+            case "ui-font", "ui-hover", "ui-context-menu", "ui-popover-anchor":
                 cursor = node.children.first { $0.layoutName != nil }
             case "ui-popover":
                 cursor = node.popoverAnchor
@@ -2448,7 +2452,7 @@ extension Host {
         while let parent = root.parent {
             if let owner = parent.view as? Owner { return (owner, root) }
             switch parent.name {
-            case "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover-anchor": root = parent
+            case "ui-font", "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover-anchor": root = parent
             case "ui-popover" where parent.popoverAnchor === root: root = parent
             default: return nil
             }

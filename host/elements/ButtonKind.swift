@@ -57,6 +57,8 @@ class InputButton: NSButton {
 final class ButtonKind: ElementHandler, ElementKind {
     static let names = ["ui-button"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let button = InputButton(title: "", target: self, action: #selector(pressed(_:)))
         button.bezelStyle = .push
@@ -117,7 +119,7 @@ extension Host {
             let word = value ?? "visible"
             guard word == "visible" || word == "hidden" else { fatal("title display \(word) is not visible or hidden") }
         case "size":
-            applyControlSize(button, value)
+            applyControlSize(button, n, value)
         case "enabled":
             applyControlEnabled(button, n, value)
         default: return false

@@ -240,6 +240,9 @@ class Label: NSTextField, LayoutMeasuring {
 final class TextKind: ElementHandler, ElementKind {
     static let names = ["ui-text"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+    func applyFont(_ n: Node) { _ = set(n, "design", n.attrs["design"]) }
+
     func make(_ n: Node) -> NSView? {
         let label = Label(labelWithString: "")
         host?.setOverflow(label, "truncate-tail")
@@ -260,7 +263,7 @@ final class TextKind: ElementHandler, ElementKind {
         guard let host else { return false }
         guard let label = n.view as? Label else { return false }
         if name == "font" {
-            label.font = Host.font(n.attrs)
+            label.font = Host.font(n.attrs, in: host.fonts(of: n))
             return true
         }
         return host.applyTextLook(label, n, name, value)
@@ -275,7 +278,7 @@ extension Host {
     func applyTextLook(_ label: NSTextField, _ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
         case "size", "text-style", "font-size", "weight", "design":
-            label.font = Host.textFont(n.attrs)
+            label.font = Host.textFont(n.attrs, in: fonts(of: n))
         case "color":
             label.textColor = Host.color(value ?? "label")
             (label as? Label)?.hasOwnColor = value.map { !$0.hasSuffix("label") } ?? false

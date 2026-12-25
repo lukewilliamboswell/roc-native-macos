@@ -9,12 +9,12 @@
                      (vstack :views 10
                        (checkbox "Strong" :checked #f)
                        (hstack :views 4
-                         (text "Proportional" :text-style title2 :weight semibold)
+                         (text "Proportional" :design proportional :text-style title2 :weight semibold)
                          (text "Rounded" :design rounded :text-style title2 :weight semibold)
                          (text "Serif" :design serif :text-style title2 :weight semibold)
                          (text "Monospaced" :design monospaced :text-style title2 :weight semibold))
                        (hstack :views 4
-                         (text "Proportional 1:11" :design monospaced-digits)
+                         (text "Proportional 1:11" :design proportional-monospaced-digits)
                          (text "Rounded 1:11" :design rounded-monospaced-digits)
                          (text "Serif 1:11" :design serif-monospaced-digits)
                          (text "Monospaced 1:11" :design monospaced))

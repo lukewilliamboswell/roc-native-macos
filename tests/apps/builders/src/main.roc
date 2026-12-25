@@ -43,6 +43,7 @@ main = Engine.program_store(
 		"flow" => flow_gallery()
 		"usual-props" => usual_props()
 		"designs" => designs()
+		"fonts" => fonts()
 		"unlike-rows" => unlike_rows()
 		"panels" => panels()
 		"announcements" => announcements()
@@ -1379,6 +1380,43 @@ designs = || {
 				],
 			),
 			Ui.drop_zone({ on_drop: Engine.handle(|_| [cells.file_target.set("Quiet drop zone")]), outline: WhileDragging, radius: 4 }, Ui.text(cells.file_target.signal(), {})),
+		],
+	)
+}
+
+## A design for all that is in a part of the page, with a part in it that has its own.
+fonts : () -> Elem(Engine.StoreRoot(_))
+fonts = || {
+	is_serif = cells.grid_optional.signal()
+	nothing = Engine.handle(|_| [])
+	Ui.vstack(
+		{},
+		[
+			Ui.checkbox("Serif", { checked: is_serif, on_change: Engine.handle(|on| [cells.grid_optional.set(on)]) }),
+			Ui.font(
+				{ design: is_serif.map(|on| if (on) Serif else Monospaced) },
+				Ui.vstack(
+					{},
+					[
+						Ui.wrap({ width: Fixed(400) }, [Ui.button("Export", { on_press: nothing }), Ui.text("Pages", {})]),
+						Ui.wrap(
+							{ width: Fixed(400) },
+							[
+								Ui.text("Page 11", { digits: Monospaced }),
+								Ui.text("Usual", { design: Proportional }),
+								Ui.font({ design: Engine.const(Rounded) }, Ui.button("Round", { on_press: nothing })),
+							],
+						),
+						Ui.list(
+							{ label: "Rows", height: Fixed(80) },
+							Engine.each(
+								Engine.const(Engine.Rows.distinct(List.repeat({}, 60).map_with_index(|_, at| at.to_str()), |at| at)),
+								|line| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [Ui.text(line.item().map(|at| "Row ${at}"), { style: Title1 })]),
+							),
+						),
+					],
+				),
+			),
 		],
 	)
 }

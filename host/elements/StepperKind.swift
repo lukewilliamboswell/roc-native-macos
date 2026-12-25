@@ -29,7 +29,7 @@ final class StepperKind: ElementHandler, ElementKind {
         case "range", "value", "step", "ends":
             host.applyStepper(stepper, n)
         case "size":
-            host.applyControlSize(stepper, value, font: false)
+            host.applyControlSize(stepper, n, value, font: false)
         case "enabled":
             host.applyControlEnabled(stepper, n, value)
         case "label":

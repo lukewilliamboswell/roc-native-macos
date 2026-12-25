@@ -4,6 +4,8 @@ import AppKit
 final class CheckboxKind: ElementHandler, ElementKind {
     static let names = ["ui-checkbox"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         return InputButton(checkboxWithTitle: "", target: self, action: #selector(toggled(_:)))
     }

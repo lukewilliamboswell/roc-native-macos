@@ -42,6 +42,8 @@ final class Node {
     /// table and slow reference counting, a third of a million-row mount);
     /// `Host.forget` and `detach` let go of it.
     var parent: Node?
+    /// The fonts around it, once something asked (`Host.fonts`).
+    var fonts: FontScope?
     /// A list row not built yet: its template and hole values
     /// (`Host.materialize`).
     var lazy: LazyRow?
@@ -201,6 +203,9 @@ final class Node {
         }
         return search(lazy?.template.root ?? self, [])
     }
+
+    /// The children, with those of a `ui-font` in its place. It is no part of a window.
+    var windowParts: [Node] { children.flatMap { $0.name == "ui-font" ? $0.windowParts : [$0] } }
 
     func clone() -> Node {
         let copy = Node(kind)

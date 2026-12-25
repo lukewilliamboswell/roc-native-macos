@@ -5,6 +5,8 @@ import HostCore
 final class FileElementsKind: ElementHandler, ElementKind {
     static let names = ["ui-file-button", "ui-drop-zone"]
 
+    func takesFont(_ n: Node) -> Bool { n.name == "ui-file-button" }
+
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         guard host.grants.contains(.files) else {

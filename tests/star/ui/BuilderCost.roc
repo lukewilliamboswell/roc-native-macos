@@ -82,6 +82,8 @@ BuilderCost := [].{
 		case("tiles opening_height", (15, 2682, 224), || Ui.tiles({ label: "Tiles", tile_size: { width: 90, height: 90 }, opening_height: 200 }, Ui.empty())),
 		case("table_tiles", (128, 15833, 347), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 } }, { table: cells.rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
 		case("table_tiles opening_height", (130, 16009, 383), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 }, opening_height: 200 }, { table: cells.rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
+		case("font", (3, 689, 47), || Ui.font({}, Ui.empty())),
+		case("font design", (4, 853, 79), || Ui.font({ design: Engine.const(Rounded) }, Ui.empty())),
 		case("text", (4, 809, 51), || Ui.text("Text", {})),
 		case("text weight", (7, 1149, 80), || Ui.text("Text", { weight: Bold })),
 		case("text_s", (4, 809, 51), || Ui.text_s("Text", Engine.const({}))),

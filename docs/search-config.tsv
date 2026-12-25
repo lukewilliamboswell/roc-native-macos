@@ -40,6 +40,7 @@ term	api	horizontal stack	Ui/#Ui.hstack	Ui.hstack
 term	api	reactive horizontal stack	Ui/#Ui.hstack_s	Ui.hstack_s
 term	api	wrap tag chips	Ui/#Ui.wrap	Ui.wrap
 term	api	wrap line alignment	Ui/#Ui.WrapAlign	Ui.WrapAlign
+term	api	font of controls	Ui/#Ui.font	Ui.font
 term	api	align controls of different heights	Ui/#Ui.LineAlign	Ui.LineAlign
 term	api	wrap spacing and padding	Ui/#Ui.WrapProps	Ui.WrapProps
 term	api	responsive card grid	Ui/#Ui.grid	Ui.grid

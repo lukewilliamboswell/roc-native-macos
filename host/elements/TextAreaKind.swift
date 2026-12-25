@@ -5,6 +5,9 @@ import HostDrawing
 final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
     static let names = ["ui-text-area"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+    func applyFont(_ n: Node) { _ = set(n, "design", n.attrs["design"]) }
+
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let scroll = NSTextView.scrollableTextView()
@@ -39,7 +42,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         case "value":
             host.updateText(n)
         case "design":
-            (scroll.documentView as? NSTextView)?.font = FontWords.font(size: NSFont.systemFontSize, weight: "regular", design: value ?? "proportional")
+            (scroll.documentView as? NSTextView)?.font = FontWords.font(size: NSFont.systemFontSize, weight: "regular", design: host.fonts(of: n).design(value))
         case "border":
             scroll.showBorder(value)
         case "background":

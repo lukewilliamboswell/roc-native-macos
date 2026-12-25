@@ -15,6 +15,8 @@ final class LinkButton: InputButton {
 final class LinkKind: ElementHandler, ElementKind {
     static let names = ["ui-link"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let link = LinkButton(frame: .zero)
         link.title = ""  // A new button's is "Button".

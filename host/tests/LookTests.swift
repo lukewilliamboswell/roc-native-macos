@@ -7,13 +7,15 @@ import AppKit
 /// What AppKit draws for the designs of the system font and the colours of a symbol.
 @MainActor
 enum LookTests {
+    private static let page = FontScope(outer: nil, word: "proportional")
+
     static let cases: [Case] = [
         Case("LookTests.aDesignKeepsTheSizeAndWeight") {
             let styles = ["large-title", "title1", "title2", "title3", "headline", "subheadline", "body", "callout", "footnote", "caption1", "caption2"]
             for style in styles {
-                let usual = Host.font(["text-style": style])
+                let usual = Host.font(["text-style": style], in: page)
                 for design in ["rounded", "serif"] {
-                    let font = Host.font(["text-style": style, "design": design])
+                    let font = Host.font(["text-style": style, "design": design], in: page)
                     try check(font.pointSize == usual.pointSize && font.fontName != usual.fontName, "\(design) \(style) is \(font.fontName) of \(font.pointSize) points, not \(usual.pointSize).")
                 }
             }

@@ -45,6 +45,15 @@ final class GroupBox: NSBox {
 @MainActor
 final class GroupBoxKind: ElementHandler, ElementKind {
     static let names = ["ui-group-box"]
+    private static let titleFont = NSBox().titleFont
+
+    func takesFont(_ n: Node) -> Bool { true }
+
+    func applyFont(_ n: Node) {
+        guard let host, let box = n.view as? GroupBox else { return }
+        box.titleFont = host.fonts(of: n).font(Self.titleFont)
+        applyRule(n)
+    }
 
     func make(_ n: Node) -> NSView? {
         return GroupBox()

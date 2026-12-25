@@ -45,6 +45,8 @@ final class InputSegments: NSSegmentedControl, ChoiceControl {
 final class SegmentedKind: ElementHandler, ElementKind {
     static let names = ["ui-segmented"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let control = InputSegments()
         control.trackingMode = .selectOne
@@ -70,7 +72,7 @@ final class SegmentedKind: ElementHandler, ElementKind {
             host.applyChoice(control, value)
         case "tint": control.tint = Host.tint(value)
         case "size":
-            host.applyControlSize(control, value)
+            host.applyControlSize(control, n, value)
         case "enabled":
             host.applyControlEnabled(control, n, value)
         case "label":

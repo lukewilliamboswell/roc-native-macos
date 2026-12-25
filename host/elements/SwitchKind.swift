@@ -35,7 +35,7 @@ final class SwitchKind: ElementHandler, ElementKind {
         case "label":
             toggle.setAccessibilityLabel(Host.controlLabel(value))
         case "size":
-            host.applyControlSize(toggle, value, font: false)
+            host.applyControlSize(toggle, n, value, font: false)
         case "enabled":
             host.applyControlEnabled(toggle, n, value)
         default: return false

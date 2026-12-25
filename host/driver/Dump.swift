@@ -169,6 +169,7 @@ extension WindowHost {
         if n.name == "ui-hover" {
             return (name + (hovered.contains { $0 === n } ? " :pointer-inside #t" : ""), named)
         }
+        if n.name == "ui-font" { return ("\(name) :design \(n.attrs["design"] ?? "inherited")", named) }
         if n.name == "ui-tooltip" {
             return ("\(name) \(Host.quote(n.attrs["text"] ?? ""))", named)
         }
@@ -289,7 +290,7 @@ extension WindowHost {
             }
             return ("\(name) \(Host.quote(Host.title(of: b, n)))\(tint(n))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text" || n.name == "ui-status-text":
-            let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
+            let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "inherited", "color": "label"]
             let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""
             return ("\(name) \(Host.quote(f.stringValue))\(looks(n, usual))\(font)", [])
         case let field as TokenField:

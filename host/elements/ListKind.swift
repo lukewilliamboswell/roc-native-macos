@@ -7,6 +7,12 @@ final class ListKind: ElementHandler, ElementKind {
     // paged list answers another question or has a new version, which `RowModel.inserted` sees.
     static let names = ["ui-list", "ui-list-question"]
 
+    func takesFont(_ n: Node) -> Bool { n.name == "ui-list" }
+
+    func applyFont(_ n: Node) {
+        if let box = n.view as? ListBox { host?.applyHeadFont(box.table, n) }
+    }
+
     func make(_ n: Node) -> NSView? {
         guard let host, n.name == "ui-list" else { return nil }
         guard let box = host.makeListView() as? ListBox else { return nil }

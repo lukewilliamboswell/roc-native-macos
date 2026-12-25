@@ -89,7 +89,7 @@ extension Host {
                 return
             }
             switch parent.name {
-            case "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover", "ui-popover-anchor":
+            case "ui-font", "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover", "ui-popover-anchor":
                 cursor = parent.parent
             default: return
             }

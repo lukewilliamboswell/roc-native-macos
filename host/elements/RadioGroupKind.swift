@@ -5,6 +5,8 @@ import HostCore
 final class RadioGroupKind: ElementHandler, ElementKind {
     static let names = ["ui-radio-group"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let group = RadioGroup(frame: .zero)
         group.kind = self
@@ -39,9 +41,10 @@ final class RadioGroupKind: ElementHandler, ElementKind {
             }
         case "size":
             let size = Host.controlSize(value ?? "regular")
+            let font = host.fonts(of: n).font(.systemFont(ofSize: NSFont.systemFontSize(for: size)))
             for button in group.buttons {
                 button.controlSize = size
-                button.font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
+                button.font = font
             }
             group.needsLayout = true
         case "enabled":

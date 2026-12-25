@@ -5,6 +5,9 @@ import HostCore
 final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSearchFieldDelegate {
     static let names = ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", ToolbarDelegate.searchName]
 
+    /// The toolbar has the font of the system in all its items.
+    func takesFont(_ n: Node) -> Bool { n.name != ToolbarDelegate.searchName }
+
     func make(_ n: Node) -> NSView? {
         switch n.name {
         case "ui-secure-field":
@@ -143,7 +146,7 @@ extension Host {
             showPlaceholder(field, n)
         case "background": showBorder(field, n)
         case "size":
-            applyControlSize(field, value)
+            applyControlSize(field, n, value)
             showPlaceholder(field, n)
         case "enabled": applyControlEnabled(field, n, value)
         case "bezel":

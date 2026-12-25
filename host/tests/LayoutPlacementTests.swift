@@ -340,7 +340,7 @@ enum LayoutPlacementTests {
             wanted.insert(control, at: place)
             parent.subviews = wanted
             for other in others { other.moves = 0 }
-            host.applyControlSize(control, "mini", font: false)
+            host.applyControlSize(control, Node(.element("ui-switch")), "mini", font: false)
             try check(parent.subviews == wanted, "The control came back to another place than \(place).")
             try check(others.allSatisfy { $0.moves == 0 }, "The new size of one control moved the others beside it.")
         }

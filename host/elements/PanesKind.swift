@@ -9,7 +9,9 @@ final class PanesKind: ElementHandler, ElementKind {
 
     func mount(_ n: Node) {
         guard let host, n.name == "ui-panes" else { return }
-        guard n.parent === host.root || n.parent?.name == "ui-window" else {
+        var owner = n.parent
+        while let font = owner, font.name == "ui-font" { owner = font.parent }
+        guard owner === host.root || owner?.name == "ui-window" else {
             fatal("Ui.panes must be the app's whole view or the one child of Ui.window")
         }
     }

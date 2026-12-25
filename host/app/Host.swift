@@ -199,6 +199,8 @@ package final class Host: NSObject {
     let requests: Requests
     private(set) var serviceTable: ServiceTable!
     var byView: [ObjectIdentifier: Node] = [:]
+    /// The system font, for what is in no `ui-font`.
+    let pageFonts = FontScope(outer: nil, word: "proportional")
     var editingTokenField: TokenField?
     private var deferredTokenDetaches: [() -> Void] = []
     /// The native targets last given each wrapper's tooltip and help.
@@ -1914,6 +1916,7 @@ package final class Host: NSObject {
     }
 
     private func forgetView(_ node: Node, in window: WindowHost) {
+        leaveFonts(node)
         node.elementKind?.detach(node)
         if let view = node.view {
             let shown = window.toolbar.shows(view) ? view.window : nil

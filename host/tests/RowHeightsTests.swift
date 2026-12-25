@@ -622,7 +622,7 @@ enum RowHeightsTests {
                 let window = ScaledWindow(scale, width: 700, height: 400)
                 for style in styles {
                     let label = Label(labelWithString: "Élodie Fleury gjpqy ÅÇ")
-                    label.font = Host.font(["text-style": style])
+                    label.font = Host.font(["text-style": style], in: FontScope(outer: nil, word: "proportional"))
                     window.contentView?.addSubview(label)
                     let own = label.layoutAnswer(width: nil), width = CGFloat(own.width.rounded(.up))
                     let drawn = try ink(label, NSSize(width: width, height: CGFloat(own.height)), scale)

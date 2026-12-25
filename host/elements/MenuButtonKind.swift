@@ -4,6 +4,8 @@ import AppKit
 final class MenuButtonKind: ElementHandler, ElementKind {
     static let names = ["ui-menu-button"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let button = Popup(frame: .zero, pullsDown: true)
         // A pull-down shows its first item as the button, and leaves it out of the menu.
@@ -26,7 +28,7 @@ final class MenuButtonKind: ElementHandler, ElementKind {
             host.setBezel(button, value ?? "push")
             button.setTint(n)
         case "tint": button.setTint(n)
-        case "size": host.applyControlSize(button, value)
+        case "size": host.applyControlSize(button, n, value)
         case "enabled": host.applyControlEnabled(button, n, value)
         default: return false
         }

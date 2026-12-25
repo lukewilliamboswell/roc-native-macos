@@ -48,23 +48,23 @@ extension Host {
 
     /// The font of a view that takes a control size as well as a text's look,
     /// in whichever order they arrive. A look that the app gives comes first.
-    static func textFont(_ attrs: [String: String]) -> NSFont {
-        guard let size = attrs["size"], !["text-style", "font-size", "weight", "design"].contains(where: { attrs[$0] != nil }) else { return font(attrs) }
-        return .systemFont(ofSize: NSFont.systemFontSize(for: controlSize(size)))
+    static func textFont(_ attrs: [String: String], in fonts: FontScope) -> NSFont {
+        guard let size = attrs["size"], !["text-style", "font-size", "weight", "design"].contains(where: { attrs[$0] != nil }) else { return font(attrs, in: fonts) }
+        return fonts.font(.systemFont(ofSize: NSFont.systemFontSize(for: controlSize(size))))
     }
 
     /// The font a text's `text-style`, `font-size`, `weight` and `design`
     /// name. The style's own font when nothing overrides it; otherwise the
     /// system face at the style's (or the fixed) size, in the named weight
     /// (`standard` being the style's: bold for a headline, else regular).
-    static func font(_ attrs: [String: String]) -> NSFont {
+    static func font(_ attrs: [String: String], in fonts: FontScope) -> NSFont {
         let styleWord = attrs["text-style"] ?? "body"
         let base = NSFont.preferredFont(forTextStyle: textStyle(styleWord))
         let sizeWord = attrs["font-size"] ?? "standard"
         let size = sizeWord == "standard" ? base.pointSize : points(sizeWord, "font-size")
         if let packaged = attrs["font"] { return PackagedFonts.font(packaged, size: size) }
         let weightWord = attrs["weight"] ?? "standard"
-        let design = attrs["design"] ?? "proportional"
+        let design = fonts.design(attrs["design"])
         if weightWord == "standard" && design == "proportional" && sizeWord == "standard" { return base }
         let weight = weightWord == "standard" && styleWord == "headline" ? "bold" : weightWord
         return FontWords.font(size: size, weight: weight, design: design)

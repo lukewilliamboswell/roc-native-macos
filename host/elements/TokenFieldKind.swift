@@ -57,6 +57,8 @@ private enum TokenClipboard {
 final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
     static let names = ["ui-token-field"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     func make(_ n: Node) -> NSView? {
         let field = TokenField(frame: .zero)
         field.delegate = self

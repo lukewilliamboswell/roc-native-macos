@@ -30,6 +30,10 @@ protocol ElementKind: AnyObject {
     /// own answer.
     func layout(_ n: Node, _ item: LayoutItem)
 
+    /// Whether its view shows text in the font around it (FontKind.swift).
+    func takesFont(_ n: Node) -> Bool
+    func applyFont(_ n: Node)
+
     var ownsSeparateWindow: Bool { get }
     var refreshesWithoutViewOnRealize: Bool { get }
     func recycle(_ n: Node, in window: WindowHost)
@@ -51,6 +55,9 @@ extension ElementKind {
     func shownNode(_ n: Node) -> Node? { n }
     func refreshOwner(_ n: Node) -> RefreshOwner { .ancestor }
     func layout(_ n: Node, _ item: LayoutItem) {}
+    func takesFont(_ n: Node) -> Bool { false }
+    /// The font of a control goes with its size.
+    func applyFont(_ n: Node) { _ = set(n, "size", n.attrs["size"]) }
     var ownsSeparateWindow: Bool { false }
     var refreshesWithoutViewOnRealize: Bool { false }
     func recycle(_ n: Node, in window: WindowHost) {}
@@ -92,6 +99,7 @@ final class ElementRegistry {
         register(FileElementsKind(host))
         register(FileImageKind(host))
         register(FlowKind(host))
+        register(FontKind(host))
         register(FormGridKind(host))
         register(FormRowKind(host))
         register(GroupBoxKind(host))
@@ -158,6 +166,7 @@ extension Host {
     }
 
     private func makeView(_ n: Node, _ kind: any ElementKind) {
+        defer { if kind.takesFont(n) { joinFonts(n) } }
         guard let view = kind.make(n) else { return }
         n.view = view
         let item = makeItem(for: n, view)

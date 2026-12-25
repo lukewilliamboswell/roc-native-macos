@@ -72,6 +72,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.windows[`windows`] | `List(Elem(ctx)) -> Elem(ctx)` | opens independent native windows over one store
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack[`vstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack_s[`vstack_s`] | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | a vertical stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | a horizontal stack
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.font[`font`] | `FontProps(ctx), Elem(ctx) -> Elem(ctx)` | no view: the <<fonts,font design>> of all that is in it
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.wrap[`wrap`] | `WrapProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views onto new lines
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.grid[`grid`] | `GridProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views into equal-width columns
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical stack; Return in a text field, or its `submit_button`, runs `on_submit`
@@ -444,9 +445,10 @@ the table gives a different default. Sizes are in points.
 | `OutlineProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, style : ListStyle ?? Automatic, stripes : [Plain, Striped] ?? Plain, grid : GridLines ?? {}, min_row_height : U32 ?? 16, tint : Tint ?? Standard, border : AreaBorder ?? Bezel, background : Color ?? ControlBackground, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240)`
 | `OutlineRowProps(ctx)` | `depth : Signal(ctx, U32)`, `disclosure : Signal(ctx, Disclosure)`, `on_disclose : HandlerOf(ctx, DiscloseRequest)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (all required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `FontProps(ctx)` | `design : Signal(ctx, Design) ?? Engine.const(Inherited)`
 | `EditingMode` | `[Editable, Locked]`
-| `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Color ?? Label, design : Design ?? Proportional, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
-| `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, digits : Digits ?? Standard, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
+| `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Color ?? Label, design : Design ?? Inherited, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
+| `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Inherited, digits : Digits ?? Standard, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, tint : Tint ?? Standard, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
@@ -457,7 +459,7 @@ the table gives a different default. Sizes are in points.
 | `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Proportional, digits : Digits ?? Standard, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, tint : Tint ?? Standard, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
@@ -1015,7 +1017,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `TextStyle` | `LargeTitle, Title1, Title2, Title3, Headline, Subheadline, Body, Callout, Footnote, Caption1, Caption2`: AppKit's text styles
 | `FontSize` | `Standard` (the style's size) or `Fixed(n)` points, for a display such as a stopwatch
 | `Weight` | `Standard` (the style's own), `Light, Regular, Medium, Semibold, Bold, Heavy`
-| `Design` | `Proportional, Rounded, Serif, Monospaced`: the designs of the system font. The serif one has no light weight, so `Light` draws it as `Regular`.
+| `Design` | `Inherited` (default: that of the xref:ui.adoc#fonts[`Ui.font`] around it, or else `Proportional`), `Proportional, Rounded, Serif, Monospaced`: the designs of the system font. The serif one has no light weight, so `Light` draws it as `Regular`.
 | `Digits` | `Standard` or `Monospaced`, which gives the digits of any design the same width, so that a changing number keeps still: `{ design: Rounded, digits: Monospaced }`
 | `TextOverflow` | `Clip, TruncateHead, TruncateMiddle, TruncateTail, Wrap, WrapUpTo(lines)`
 | `TextAlign` | `Natural, Leading, Center, Trailing, Justified`
@@ -1316,6 +1318,37 @@ overlay or form row it leaves its position empty and the other children
 keep their positions.
 
 See xref:accessibility.adoc#tell-voiceover-what-changed[Tell VoiceOver what changed].
+
+[#fonts]
+=== One design for a part of the page
+
+[specs="tests/apps/builders/tests/specs/fonts.scm"]
+`Ui.font` gives everything in it another design of the system font. Put it
+around the content of a window, and no control has to name a design:
+
+[source,roc]
+----
+Ui.font({ design: theme.map(|{ design, .. }| design) }, Ui.panes(panes, content()))
+----
+
+Texts, titles, labels, fields and their placeholders, tokens, dates and the
+headings of columns follow it, and so do the sheets, popovers and rows that
+belong to that part. A control keeps its height, except that a serif one can
+differ by a point. The innermost `Ui.font` wins, and a text whose
+`design` is not `Inherited` keeps its own. `digits` goes with either.
+Use `Proportional` for the usual font inside another. A constant is
+`{ design: Engine.const(Rounded) }`.
+
+These keep the font of the system:
+
+* A calendar and a button with the `Badge` bezel, because AppKit ignores
+  the font of both.
+* Menus, alerts, the toolbar with its search field, and the title of the
+  window, because the system draws them and they look alike in every app.
+* The status bar of a window, which is a prop of `Ui.window` and so outside
+  its content. Wrap it in a `Ui.font` of its own.
+* A text with a packaged font, and the texts of a `Ui.surface`, which is a
+  drawing and names its own design.
 
 [#packaged-fonts]
 === Packaged fonts

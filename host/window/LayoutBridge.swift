@@ -255,6 +255,7 @@ extension Host {
                 child.view = label
                 child.item = makeItem(for: child, label)
                 window(of: child)?.work.viewCreate += 1
+                joinFonts(child)
             }
             guard let label = child.view as? Label, let item = child.item else { return nil }
             if label.show(child.text) { resized.append(item) }

@@ -5,6 +5,8 @@ import HostCore
 final class PickerKind: ElementHandler, ElementKind {
     static let names = ["ui-date-picker", "ui-time-picker"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+
     override init(_ host: Host) {
         super.init(host)
         NotificationCenter.default.addObserver(self, selector: #selector(regionDidChange), name: NSLocale.currentLocaleDidChangeNotification, object: nil)
@@ -54,7 +56,7 @@ final class PickerKind: ElementHandler, ElementKind {
             show(n, picker)
         case "border", "color", "background": showBorder(n, picker)
         case "size":
-            host.applyControlSize(picker, value)
+            host.applyControlSize(picker, n, value)
         case "enabled":
             host.applyControlEnabled(picker, n, value)
         case "label":

@@ -239,7 +239,7 @@ final class WindowHost {
                 relayout = true
             }
         }
-        configurePanes(wrapper?.children ?? children)
+        configurePanes(wrapper?.windowParts ?? children.flatMap { $0.name == "ui-font" ? $0.windowParts : [$0] })
         guard wrapper?.attrs != windowAttributes else { return }
         windowAttributes = wrapper?.attrs
         let previousAppearance = appearance

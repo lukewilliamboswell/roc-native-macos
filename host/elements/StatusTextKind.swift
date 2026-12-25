@@ -5,6 +5,9 @@ import HostCore
 final class StatusTextKind: ElementHandler, ElementKind {
     static let names = ["ui-status-text"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+    func applyFont(_ n: Node) { _ = set(n, "design", n.attrs["design"]) }
+
     func mount(_ n: Node) {
         guard let host else { return }
         host.mountAnnouncement(n, as: .statusText)
@@ -32,7 +35,7 @@ final class StatusTextKind: ElementHandler, ElementKind {
         }
         guard let label = n.view as? Label else { return false }
         if name == "font" {
-            label.font = Host.font(n.attrs)
+            label.font = Host.font(n.attrs, in: host.fonts(of: n))
             return true
         }
         return host.applyTextLook(label, n, name, value)

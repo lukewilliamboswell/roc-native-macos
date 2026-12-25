@@ -370,7 +370,7 @@ enum ElementKindTests {
         case radioGroup = "ui-radio-group", slider = "ui-slider", stepper = "ui-stepper", level = "ui-level"
         case datePicker = "ui-date-picker", timePicker = "ui-time-picker", colorWell = "ui-color-well", progress = "ui-progress", spinner = "ui-spinner"
         case windows = "ui-windows", window = "ui-window", statusBar = "ui-status-bar", sheet = "ui-sheet", alert = "ui-alert", alertButton = "ui-alert-button"
-        case announce = "ui-announce", dockTile = "ui-dock-tile", statusItem = "ui-status-item", hover = "ui-hover", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
+        case announce = "ui-announce", dockTile = "ui-dock-tile", statusItem = "ui-status-item", hover = "ui-hover", font = "ui-font", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
         case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
         case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
         case toolbarSearch = "ui-toolbar-search", toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
@@ -410,7 +410,7 @@ enum ElementKindTests {
             .attribute("size", "mini", "regular")
         case .progress, .disclosure: .attribute("size", "mini", "regular")
         case .divider, .spacer, .surface, .textArea, .level, .fileImage: .length
-        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .tooltip, .popoverAnchor, .popover,
+        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .statusItem, .hover, .font, .tooltip, .popoverAnchor, .popover,
              .shortcut, .editCommand, .pasteFiles, .pasteText, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSearch, .toolbarSpace, .toolbarFlexibleSpace,
              .toolbarToggleSidebar, .toolbarSidebarSeparator, .toolbarToggleInspector, .toolbarInspectorSeparator, .panes, .pane, .contextMenu: .none
         }
@@ -731,6 +731,7 @@ enum ElementKindTests {
             if let item = node.item {
                 words = ["\(item.width) \(item.height) \(item.squeeze) \(String(describing: item.padding))", "\(String(describing: item.stack))", "\(String(describing: item.grid))"]
             }
+            if node.name == "ui-font" { words.append(host.fonts(of: node).design) }
             if node.name == "ui-edit-command" {
                 let item = NSMenuItem(title: "", action: #selector(EditAnswers.undo(_:)), keyEquivalent: "")
                 words.append("\(host.primaryWindow.editAnswers.validateMenuItem(item)) \(item.title)")
@@ -1300,6 +1301,10 @@ enum ElementKindTests {
         Fixture("status-item", paint: [("key", "main"), ("opens", "press"), ("label", "Watch"), ("icon", "symbol:stopwatch"), ("title", "0:01")]) { host, node in
             let item = host.statusItems[node]
             return item?.key == "main" && item?.menu == nil && item?.place.button.title == "0:01" && item?.place.button.image != nil
+        },
+        Fixture("font", paint: [("design", "rounded")]) { host, node in
+            let child = text(host, "Round", in: node)
+            return host.shownNode(node) === child && (child.view as? NSTextField)?.font === FontWords.font(size: 13, weight: "regular", design: "rounded")
         },
         Fixture("hover") { host, node in
             let child = text(host, "Hover over this", in: node)

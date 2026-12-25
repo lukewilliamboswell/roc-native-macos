@@ -5,6 +5,12 @@ import HostCore
 final class OutlineKind: ElementHandler, ElementKind {
     static let names = ["ui-outline"]
 
+    func takesFont(_ n: Node) -> Bool { n.name == "ui-outline" }
+
+    func applyFont(_ n: Node) {
+        if let box = n.view as? OutlineBox { host?.applyHeadFont(box.table, n) }
+    }
+
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let box = OutlineBox(host: host)

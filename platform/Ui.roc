@@ -46,6 +46,7 @@ import time.GregorianDate
 ## | `box` | `ui-box` | a view drawing a fill, border and corners around one child |
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
 ## | `wrap`, `grid` | `ui-wrap`, `ui-grid` | Flow layout with native child views |
+## | `font` | `ui-font` | No view; sets `NSControl.font` of what is in it |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
 ## | `panes` | `ui-panes`, `ui-pane` | `NSSplitViewController` around the window's content |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a stack |
@@ -355,9 +356,11 @@ Ui := [].{
 	## A weight over the text style's; `Standard` keeps the style's own.
 	Weight : [Standard, Light, Regular, Medium, Semibold, Bold, Heavy]
 
-	## The design of the system font. `Rounded` and `Serif` suit a title or a
-	## large readout, and `Monospaced` gives every character the same width.
-	Design : [Proportional, Rounded, Serif, Monospaced]
+	## The design of the system font. `Inherited` is that of the `Ui.font`
+	## around it, or else `Proportional`, the usual one. `Rounded` and `Serif`
+	## suit a title or a large readout, and `Monospaced` gives every character
+	## the same width.
+	Design : [Inherited, Proportional, Rounded, Serif, Monospaced]
 
 	## The digits of the design. `Monospaced` gives them all the same width, so
 	## that a number keeps still while it changes: `{ design: Rounded, digits: Monospaced }`.
@@ -1506,13 +1509,25 @@ Ui := [].{
 
 	# --- Text ---
 
+	## The font of what is in a part of the page.
+	FontProps(ctx) := { design : Signal(ctx, Design) ?? Engine.const(Inherited) }
+
+	## `content` in another design of the system font: every text, control,
+	## label, placeholder and table heading in it, also in its sheets and
+	## popovers. A text that names a design keeps its own, and the innermost
+	## `font` wins. It adds no view: `content` keeps its place.
+	## `Ui.font({ design: Engine.const(Rounded) }, page)`.
+	font : FontProps(ctx), Elem(ctx) -> Elem(ctx)
+	font = |props, content|
+		Engine.element("ui-font", add_set_s([], "design", props.design.map(|design| design_word(design, Standard)), usual.design), [content])
+
 	## Text defaults to the system's `Body` style and `Label` colour. It shows
 	## an ellipsis at the end if it exceeds the available width.
 	TextProps := {
 		style : TextStyle ?? Body,
 		size : FontSize ?? Standard,
 		weight : Weight ?? Standard,
-		design : Design ?? Proportional,
+		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		font : TextFont ?? SystemFont,
 		color : Color ?? Label,
@@ -1537,7 +1552,7 @@ Ui := [].{
 		editing : Signal(ctx, EditingMode) ?? Engine.const(Editable),
 		style : TextStyle ?? Body,
 		color : Color ?? Label,
-		design : Design ?? Proportional,
+		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		overflow : TextOverflow ?? TruncateTail,
 		align : TextAlign ?? Natural,
@@ -2054,7 +2069,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		on_input : Handler(ctx),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
-		design : Design ?? Proportional,
+		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? TextBackground,
@@ -3370,6 +3385,10 @@ Ui := [].{
 	## mirrored, so these are the sides that a person sees.
 	TextAnchor : [Center, Top, Bottom, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight]
 
+	## The design of a text in a scene. A scene is a drawing, so it takes no
+	## design from a `Ui.font` around it.
+	SceneDesign : [Proportional, Rounded, Serif, Monospaced]
+
 	## One line of text in a scene. `anchor` says which part of it is at `at`.
 	## `size` is the size of the font and `max_width` the most room it may take,
 	## both in the scene's units, so they grow with it. A longer text ends in
@@ -3380,7 +3399,7 @@ Ui := [].{
 		color : Color ?? Label,
 		size : F64 ?? 11,
 		weight : Weight ?? Regular,
-		design : Design ?? Proportional,
+		design : SceneDesign ?? Proportional,
 		digits : Digits ?? Standard,
 		anchor : TextAnchor ?? Center,
 		max_width : [Unbounded, AtMost(F64)] ?? Unbounded,
@@ -4010,7 +4029,7 @@ usual = {
 	text_style: "body",
 	font_size: "standard",
 	weight: "standard",
-	design: "proportional",
+	design: "inherited",
 	color: "label",
 	overflow: "truncate-tail",
 	text_align: "natural",
@@ -4550,8 +4569,10 @@ weight_word = |weight|
 design_word : Ui.Design, Ui.Digits -> Str
 design_word = |design, digits|
 	match (design, digits) {
+		(Inherited, Standard) => "inherited"
+		(Inherited, Monospaced) => "monospaced-digits"
 		(Proportional, Standard) => "proportional"
-		(Proportional, Monospaced) => "monospaced-digits"
+		(Proportional, Monospaced) => "proportional-monospaced-digits"
 		(Rounded, Standard) => "rounded"
 		(Rounded, Monospaced) => "rounded-monospaced-digits"
 		(Serif, Standard) => "serif"
@@ -4560,8 +4581,8 @@ design_word = |design, digits|
 	}
 
 ## Every design can keep its digits still, and a monospaced one always does.
-expect [Proportional, Rounded, Serif, Monospaced].map(|design| [Standard, Monospaced].map(|digits| design_word(design, digits)))
-	== [["proportional", "monospaced-digits"], ["rounded", "rounded-monospaced-digits"], ["serif", "serif-monospaced-digits"], ["monospaced", "monospaced"]]
+expect [Inherited, Proportional, Rounded, Serif, Monospaced].map(|design| [Standard, Monospaced].map(|digits| design_word(design, digits)))
+	== [["inherited", "monospaced-digits"], ["proportional", "proportional-monospaced-digits"], ["rounded", "rounded-monospaced-digits"], ["serif", "serif-monospaced-digits"], ["monospaced", "monospaced"]]
 
 overflow_word : Ui.TextOverflow -> Str
 overflow_word = |overflow|
@@ -4988,6 +5009,16 @@ mark_line = |mark|
 		Opacity(amount) => "opacity ${number_word(amount)}"
 	}
 
+scene_design_word : Ui.SceneDesign, Ui.Digits -> Str
+scene_design_word = |design, digits|
+	match (design, digits) {
+		(Proportional, Standard) => "proportional"
+		(Proportional, Monospaced) => "monospaced-digits"
+		(Rounded, _) => design_word(Rounded, digits)
+		(Serif, _) => design_word(Serif, digits)
+		(Monospaced, _) => "monospaced"
+	}
+
 ## The text is the rest of the line, so it may have spaces but no line end.
 text_line : Ui.SceneText -> Str
 text_line = |{ text, at, color, size, weight, design, digits, anchor, max_width }| {
@@ -4997,7 +5028,7 @@ text_line = |{ text, at, color, size, weight, design, digits, anchor, max_width 
 		AtMost(width) if width > 0 => num(width.min(1_000_000))
 		AtMost(_) => "0"
 	}
-	"text ${point_words(at)} ${num(size)} ${room} ${weight_word(weight)} ${design_word(design, digits)} ${anchor_word(anchor)} ${color_word(color)} ${one_line(text)}"
+	"text ${point_words(at)} ${num(size)} ${room} ${weight_word(weight)} ${scene_design_word(design, digits)} ${anchor_word(anchor)} ${color_word(color)} ${one_line(text)}"
 }
 
 ## A byte below 32 is never a part of another character.

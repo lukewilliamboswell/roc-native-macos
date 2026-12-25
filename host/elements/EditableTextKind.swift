@@ -4,6 +4,9 @@ import AppKit
 final class EditableTextKind: ElementHandler, ElementKind {
     static let names = ["ui-editable-text"]
 
+    func takesFont(_ n: Node) -> Bool { true }
+    func applyFont(_ n: Node) { _ = set(n, "design", n.attrs["design"]) }
+
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let field = EditableLabel(labelWithString: "")
@@ -26,8 +29,8 @@ final class EditableTextKind: ElementHandler, ElementKind {
         case "value": field.write(value ?? "")
         case "editing": field.setEditingMode(value ?? "editable")
         case "size":
-            field.font = Host.textFont(n.attrs)
-            host.applyControlSize(field, value, font: false)
+            field.font = Host.textFont(n.attrs, in: host.fonts(of: n))
+            host.applyControlSize(field, n, value, font: false)
         case "enabled": host.applyControlEnabled(field, n, value)
         default: return host.applyTextLook(field, n, name, value)
         }

@@ -31,7 +31,7 @@ final class LevelKind: ElementHandler, ElementKind {
             host.applyLevel(level, n, attribute: name)
         case "tint": level.fillColor = Host.tint(value)
         case "size":
-            host.applyControlSize(level, value, font: false)
+            host.applyControlSize(level, n, value, font: false)
         case "enabled":
             host.applyControlEnabled(level, n, value)
         case "label":

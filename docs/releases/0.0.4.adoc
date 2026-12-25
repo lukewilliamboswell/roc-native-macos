@@ -1234,6 +1234,12 @@ The title beside a control, as with `label_placement: Leading`, has the size of 
 spinner stand at the middle of their label, the label of a text area beside its first line, and buttons in a `Ui.wrap` or a
 `Ui.grid` keep their shadow.
 
+`Ui.font({ design: Engine.const(Rounded) }, content)` gives all texts and controls in a part of the page a design of the system font, and a signal
+switches it while the app runs. See xref:../ui.adoc#fonts[One design for a part of the page].
+
+Breaking: `Design` has the new word `Inherited`, which is the default. Outside a `Ui.font` it looks as `Proportional` did. A `match` on a
+`Design` needs a branch for it. The design of a text in a scene has a type of its own, `SceneDesign`.
+
 `Ui.wrap` aligns the children of a line with `line_align: Center`, `Bottom` or `FirstBaseline`. They hang from its top without it.
 
 A field with `width: Fill` over two columns of a `Ui.form_grid` no longer keeps the `Fill` column from growing.

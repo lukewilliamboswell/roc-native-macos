@@ -225,6 +225,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
             }
             table.outlineTableColumn = table.tableColumns[1]
             table.removeTableColumn(placeholder)
+            host?.applyHeadFont(table, owner)
             table.sizeToFit()
         }
         // AppKit can ask for the row views as soon as it knows the style.

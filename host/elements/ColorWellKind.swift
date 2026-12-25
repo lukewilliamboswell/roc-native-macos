@@ -72,7 +72,7 @@ final class ColorWellKind: ElementHandler, ElementKind {
             case let other: fatal("colour well style \(other) is not standard, minimal or expanded")
             }
         case "size":
-            host.applyControlSize(well, value)
+            host.applyControlSize(well, n, value)
         case "enabled":
             host.applyControlEnabled(well, n, value)
         case "label":

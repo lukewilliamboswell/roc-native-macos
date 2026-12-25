@@ -136,7 +136,7 @@ final class SliderKind: ElementHandler, ElementKind {
                 if slider.doubleValue != before, slider.spoken.isEmpty, slider.window != nil { NSAccessibility.post(element: slider, notification: .valueChanged) }
             }
         case "size":
-            host.applyControlSize(slider, value, font: false)
+            host.applyControlSize(slider, n, value, font: false)
         case "enabled":
             host.applyControlEnabled(slider, n, value)
         case "label":

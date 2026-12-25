@@ -557,7 +557,10 @@ extension Host {
             for window in windows { window.detach() }
         }
         // Nodes hold their parents strongly. Break the cycles before release.
-        root.walk { $0.parent = nil }
+        root.walk {
+            $0.parent = nil
+            $0.fonts = nil
+        }
     }
 }
 
