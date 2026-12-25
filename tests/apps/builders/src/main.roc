@@ -2198,13 +2198,13 @@ list_lines = || {
 		{ width: Fixed(320), padding: All(12), align: Fill },
 		[
 			Ui.table_list(
-				{ label: "Heights", columns, style: FullWidth, grid: { rows: Solid, columns: Solid }, min_row_height: 40, tint: Tinted(Purple), width: Fill, height: Fixed(190) },
+				{ label: "Heights", columns, style: FullWidth, grid: { rows: Solid, columns: Solid }, min_row_height: 40, tint: Tinted(Purple), selection_shape: Pill, width: Fill, height: Fixed(190) },
 				SelectOne({ table: cells.sample_rows }),
 				{ query: Engine.const({}), plan: |_| { keep: |key, _| key > 0 and key < 4, sort: |key, _| key } },
 				|key, label| Ui.table_row({}, [Ui.text(label.signal(), {}), Ui.text(key.map(|k| "${k.to_str()} m"), {})]),
 			),
 			Ui.outline(
-				{ label: "Trees", columns, style: Plain, stripes: Striped, grid: { rows: Dashed }, min_row_height: 40, tint: Tinted(Purple), width: Fill, height: Fixed(190) },
+				{ label: "Trees", columns, style: Plain, stripes: Striped, grid: { rows: Dashed }, min_row_height: 40, tint: Tinted(Purple), selection_shape: Pill, width: Fill, height: Fixed(190) },
 				Engine.each(
 					Engine.const(Engine.Rows.distinct([("Oak", 24), ("Elm", 24), ("Ash", 60)], |(name, _)| name)),
 					|row| Ui.outline_row(

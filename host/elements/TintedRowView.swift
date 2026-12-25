@@ -1,9 +1,19 @@
 import AppKit
 import HostCore
 
-/// A row whose selection has the colour that the app gave the list, or that goes with the
-/// background that it gave. AppKit draws the shape, which differs between the styles and between
-/// neighbours that are selected too. Only the colour is replaced.
+/// The shape behind a selected row.
+enum SelectionShape: String {
+    case automatic, square, pill
+
+    init(word: String?) {
+        guard let shape = Self(rawValue: word ?? "automatic") else { fatal("selection shape \(word ?? "") is not automatic, square or pill") }
+        self = shape
+    }
+}
+
+/// A row whose selection has the colour or the shape that the app gave the list, or that goes
+/// with the background that it gave. AppKit draws the shape that is not the app's, which differs
+/// between the styles and between neighbours that are selected too. Only the colour is replaced.
 @MainActor
 final class TintedRowView: NSTableRowView {
     /// Without the keyboard focus, or in an inactive window, a selection is a shade of what is
@@ -14,10 +24,12 @@ final class TintedRowView: NSTableRowView {
             ? .unemphasizedSelectedContentBackgroundColor : .labelColor.withAlphaComponent(0.1)
     }
 
-    private let tint: NSColor?
+    private let tint: NSColor?, shape: SelectionShape, hasGround: Bool
 
-    init(tint: NSColor?) {
+    init(tint: NSColor?, shape: SelectionShape, hasGround: Bool) {
         self.tint = tint
+        self.shape = shape
+        self.hasGround = hasGround
         super.init(frame: .zero)
     }
 
@@ -35,17 +47,36 @@ final class TintedRowView: NSTableRowView {
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current, !isEmphasized || tint != nil else { return super.drawSelection(in: dirtyRect) }
-        let contrast: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 7 : 4.5
-        let color = isEmphasized ? tint.map { Self.shade(of: $0, in: effectiveAppearance, contrast: contrast) } ?? Self.quiet : Self.quiet
+        guard let context = NSGraphicsContext.current else { return super.drawSelection(in: dirtyRect) }
+        let own = ownColor
+        guard shape == .automatic else {
+            (own ?? (isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor)).setFill()
+            return ownShape.fill()
+        }
+        guard let own else { return super.drawSelection(in: dirtyRect) }
         context.saveGraphicsState()
         defer { context.restoreGraphicsState() }
         context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
         super.drawSelection(in: dirtyRect)
         context.compositingOperation = .sourceIn
-        context.cgContext.setFillColor(color.cgColor)
+        context.cgContext.setFillColor(own.cgColor)
         context.cgContext.fill(bounds)
         context.cgContext.endTransparencyLayer()
+    }
+
+    /// The colour of the selection, or nil for AppKit's.
+    private var ownColor: NSColor? {
+        guard isEmphasized else { return tint != nil || hasGround ? Self.quiet : nil }
+        let contrast: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 7 : 4.5
+        return tint.map { Self.shade(of: $0, in: effectiveAppearance, contrast: contrast) }
+    }
+
+    /// As wide as AppKit's selection in the style of the list.
+    private var ownShape: NSBezierPath {
+        let style = (superview as? NSTableView)?.effectiveStyle
+        let area = bounds.insetBy(dx: style == .inset || style == .sourceList ? 10 : 0, dy: 0)
+        let radius = shape == .pill ? min(area.height / 2, 18) : 0
+        return NSBezierPath(roundedRect: area, xRadius: radius, yRadius: radius)
     }
 
     /// The tint, or a darker one to which AppKit's white text has this contrast.

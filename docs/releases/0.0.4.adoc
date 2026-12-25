@@ -1244,6 +1244,8 @@ Breaking: `Design` has the new word `Inherited`, which is the default. Outside a
 
 `Ui.split` takes a `divider_tint`.
 
+Lists and outlines take a `selection_shape`: `Square` or `Pill` in place of AppKit's shape of the selected rows.
+
 Without the keyboard focus, the selected rows and tiles of a list with a `tint` or a `background` are a shade of what is behind them.
 
 A disabled badge, tokens in a colour of the app's own and a placeholder in one are faded, and a disabled segment has no tint, as with other disabled controls.

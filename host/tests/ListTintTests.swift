@@ -10,6 +10,7 @@ enum ListTintTests {
     static let cases: [Case] = [
         Case("ListTintTests.theTintHasTheShapeOfAppKitsSelection") { try theTintHasTheShapeOfAppKitsSelection() },
         Case("ListTintTests.withoutTheFocusTheSelectionGoesWithTheGround") { try withoutTheFocusTheSelectionGoesWithTheGround() },
+        Case("ListTintTests.aShapeIsAsWideAsAppKits") { try aShapeIsAsWideAsAppKits() },
         Case("ListTintTests.neighboursAreOneShape") { try neighboursAreOneShape() },
         Case("ListTintTests.textCanBeReadOnAnyTint") { try textCanBeReadOnAnyTint() },
         Case("ListTintTests.textOfAnyColourIsWhiteOnTheTint") { try textOfAnyColourIsWhiteOnTheTint() },
@@ -102,6 +103,35 @@ enum ListTintTests {
                 return color.redComponent > before.redComponent + 0.05 && color.blueComponent > color.redComponent + 0.2
             }
             try check(shape > 1_000 && blue, "Without the focus, \(shape) pixels of a \(kind) are selected, and \(blue ? "blue" : "none is blue").")
+        }
+    }
+
+    /// The app's shapes begin and end where AppKit's does at the middle of the row. A square one reaches the corners, and a pill leaves out more of them than AppKit.
+    private static func aShapeIsAsWideAsAppKits() throws {
+        for (kind, style, focused) in [("ui-list", "inset", false), ("ui-list", "full-width", true), ("ui-outline", "source-list", true)] {
+            let looks = [("style", style), ("tint", "adaptive:004000:004000")]
+            let none = try picture(kind, looks, .aqua, focused: focused, selected: false)
+            let before = try require(none.bitmapData, "No pixels."), samples = none.samplesPerPixel
+            func filled(_ shape: String) throws -> (wide: Int, all: Int, high: Int) {
+                let own = try picture(kind, looks + [("selection-shape", shape)], .aqua, focused: focused), after = try require(own.bitmapData, "No pixels.")
+                try check(own.bytesPerRow == none.bytesPerRow && own.pixelsHigh == none.pixelsHigh, "The pictures differ in size.")
+                var rows: [Int] = []
+                for y in stride(from: 0, to: min(own.pixelsHigh, 160), by: 2) {
+                    func isFilled(_ x: Int) -> Bool {
+                        let at = y * own.bytesPerRow + x * samples
+                        return (0..<samples).contains { abs(Int(before[at + $0]) - Int(after[at + $0])) > 12 }
+                    }
+                    // From end to end, because the content of the row lies on the selection.
+                    guard let first = (0..<own.pixelsWide).first(where: isFilled), let last = (0..<own.pixelsWide).last(where: isFilled) else { continue }
+                    rows.append(last - first + 1)
+                }
+                return (rows.max() ?? 0, rows.reduce(0, +), rows.count)
+            }
+            let usual = try filled("automatic"), square = try filled("square"), pill = try filled("pill")
+            try check(usual.wide > 100 && square.wide == usual.wide && pill.wide == usual.wide && square.high == usual.high,
+                      "In a \(style) \(kind), focus \(focused), AppKit's selection is \(usual), a square one \(square) and a pill \(pill).")
+            try check(square.all == square.wide * square.high && pill.all < square.all - 20 && pill.all < usual.all,
+                      "In a \(style) \(kind), AppKit's selection has \(usual.all) pixels, a square one \(square.all) and a pill \(pill.all).")
         }
     }
 

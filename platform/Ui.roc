@@ -955,6 +955,11 @@ Ui := [].{
 	## The table's native style. Automatic follows the list's placement.
 	ListStyle : [Automatic, Inset, FullWidth, Plain, SourceList]
 
+	## The shape behind a selected row. `Automatic` is AppKit's for the style of the list.
+	## `Square` has corners. `Pill` has round ends, whose radius is 18 points at most, so
+	## that they stay clear of the text in a high row.
+	SelectionShape : [Automatic, Square, Pill]
+
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
 
@@ -1030,7 +1035,8 @@ Ui := [].{
 	## change. Leave the sort order out of it.
 	## A row is as high as its content needs. `min_row_height` is the least height in
 	## points of each row but the section headers.
-	## `tint` is the colour of the selected rows while the list has the keyboard focus.
+	## `tint` is the colour of the selected rows while the list has the keyboard focus, and
+	## `selection_shape` is their shape.
 	## `background` is what lies behind the rows. Give a list in a coloured box
 	## `background: Clear` and `border: NoBorder`, and the box shows through. The rows of a
 	## sidebar lie on the pane by themselves.
@@ -1046,6 +1052,7 @@ Ui := [].{
 		grid : GridLines ?? {},
 		min_row_height : U32 ?? 16,
 		tint : Tint ?? Standard,
+		selection_shape : SelectionShape ?? Automatic,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		section_headers : SectionHeaders ?? Auto,
@@ -1085,6 +1092,7 @@ Ui := [].{
 		grid : GridLines ?? {},
 		min_row_height : U32 ?? 16,
 		tint : Tint ?? Standard,
+		selection_shape : SelectionShape ?? Automatic,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		section_headers : SectionHeaders ?? Auto,
@@ -1434,6 +1442,7 @@ Ui := [].{
 		grid : GridLines ?? {},
 		min_row_height : U32 ?? 16,
 		tint : Tint ?? Standard,
+		selection_shape : SelectionShape ?? Automatic,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
@@ -1453,7 +1462,7 @@ Ui := [].{
 				|> add_opening(props.opening_height, props.width, props.height)
 				|> add_area(props.border, props.background, usual.list_background)
 				|> add_list_appearance(props.columns, Fixed, Forget, props.style, props.stripes, Auto)
-				|> add_rows(props.grid, props.min_row_height, props.tint)
+				|> add_rows(props.grid, props.min_row_height, props.tint, props.selection_shape)
 				|> add_handler("deselect", props.on_deselect),
 			[rows],
 		)
@@ -4075,6 +4084,7 @@ usual = {
 	scroll_height: "240",
 	list_height: "320",
 	area_border: "bezel",
+	selection_shape: "automatic",
 	grid: "none none",
 	min_row_height: "16",
 	list_background: "control-background",
@@ -5498,11 +5508,11 @@ expect {
 	}
 	usual_ones = [batch_of(|| Ui.list({ label: "Rows" }, Ui.empty())), batch_of(|| Ui.outline({ label: "Tree" }, Ui.empty()))]
 	others = [
-		batch_of(|| Ui.list({ label: "Rows", grid: { rows: Solid, columns: Solid }, min_row_height: 40, tint: Tinted(Purple) }, Ui.empty())),
-		batch_of(|| Ui.outline({ label: "Tree", grid: { rows: Solid, columns: Solid }, min_row_height: 40, stripes: Striped, tint: Tinted(Purple) }, Ui.empty())),
+		batch_of(|| Ui.list({ label: "Rows", grid: { rows: Solid, columns: Solid }, min_row_height: 40, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
+		batch_of(|| Ui.outline({ label: "Tree", grid: { rows: Solid, columns: Solid }, min_row_height: 40, stripes: Striped, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
 	]
-	usual_ones.all(|batch| !batch.contains("grid") and !batch.contains("row-height") and !batch.contains("tint") and !batch.contains("stripes"))
-		and others.all(|batch| batch.contains("grid") and batch.contains("solid solid") and batch.contains("min-row-height") and batch.contains("40") and batch.contains("tint") and batch.contains("purple"))
+	usual_ones.all(|batch| !batch.contains("grid") and !batch.contains("row-height") and !batch.contains("tint") and !batch.contains("selection-shape") and !batch.contains("stripes"))
+		and others.all(|batch| batch.contains("grid") and batch.contains("solid solid") and batch.contains("min-row-height") and batch.contains("40") and batch.contains("tint") and batch.contains("purple") and batch.contains("selection-shape") and batch.contains("pill"))
 }
 
 ## A list, an outline, tiles and a text area have AppKit's frame and background unless
@@ -5529,12 +5539,13 @@ expect {
 }
 
 ## Add the lines of a list or an outline, the least height of its rows, and the colour
-## of the selected ones.
-add_rows : List(Engine.Attr(ctx)), Ui.GridLines, U32, Ui.Tint -> List(Engine.Attr(ctx))
-add_rows = |attrs, grid, min_row_height, tint|
+## and shape of the selected ones.
+add_rows : List(Engine.Attr(ctx)), Ui.GridLines, U32, Ui.Tint, Ui.SelectionShape -> List(Engine.Attr(ctx))
+add_rows = |attrs, grid, min_row_height, tint, selection_shape|
 	add_set(attrs, "grid", ListWords.grid_word(grid.rows, grid.columns), usual.grid)
 		|> add_set("min-row-height", min_row_height.to_str(), usual.min_row_height)
 		|> add_set("tint", tint_word(tint), usual.tint)
+		|> add_set("selection-shape", ListWords.selection_shape_word(selection_shape), usual.selection_shape)
 
 ## Encode static list display options in either list builder context.
 add_list_appearance : List(Engine.Attr(ctx)), Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped], Ui.SectionHeaders -> List(Engine.Attr(ctx))
@@ -5606,7 +5617,7 @@ list_attrs = |props, selection|
 		|> add_opening(props.opening_height, props.width, props.height)
 		|> add_area(props.border, props.background, usual.list_background)
 		|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
-		|> add_rows(props.grid, props.min_row_height, props.tint)
+		|> add_rows(props.grid, props.min_row_height, props.tint, props.selection_shape)
 		|> add_sort_handler(props.on_sort)
 		|> add_handler("deselect", props.on_deselect)
 		|> add_focus(props.focus_name)
@@ -5628,7 +5639,7 @@ table_row_elem = |{ attrs, kids }, selection|
 
 ## The props of a list that has no sort.
 unsorted : Ui.OrderedListProps(ctx) -> Ui.ListProps(ctx)
-unsorted = |{ label, columns, column_order, remember, style, stripes, grid, min_row_height, tint, border, background, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, grid, min_row_height, tint, border, background, section_headers, filter, focus_name, opening_height, height, width }
+unsorted = |{ label, columns, column_order, remember, style, stripes, grid, min_row_height, tint, selection_shape, border, background, section_headers, filter, focus_name, opening_height, height, width }| { label, columns, column_order, remember, style, stripes, grid, min_row_height, tint, selection_shape, border, background, section_headers, filter, focus_name, opening_height, height, width }
 
 ## What `table_list` and `ordered_list` share. The list keeps the window of its
 ## view, and `view_of` draws the table's rows in it. `moving` says whether the user
@@ -5666,7 +5677,7 @@ windowed_list = |builder, props, initial_rows, rows, moving, view_of, template| 
 					|> add_opening(props.opening_height, props.width, props.height)
 					|> add_area(props.border, props.background, usual.list_background)
 					|> add_list_appearance(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)
-					|> add_rows(props.grid, props.min_row_height, props.tint)
+					|> add_rows(props.grid, props.min_row_height, props.tint, props.selection_shape)
 					|> add_sort_handler(
 						match props.on_sort {
 							Ignored => Ignored
