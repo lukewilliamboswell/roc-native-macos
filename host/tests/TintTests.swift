@@ -194,6 +194,10 @@ enum TintTests {
                           "The tint is only for a value below the limits.")
                 host.setAttr(node, "tint", nil)
                 try check(level.fillColor == usual.0, "The tint stayed.")
+                host.setAttr(node, "enabled", "false")
+                try check(level.alphaValue == ButtonFace.disabledOpacity, "A level that can't be used looks like one that can.")
+                host.setAttr(node, "enabled", "true")
+                try check(level.alphaValue == 1, "A level stays faint.")
             }
         },
         Case("TintTests.aDisabledTitleWithATintIsAsFaintAsOneWithout") {

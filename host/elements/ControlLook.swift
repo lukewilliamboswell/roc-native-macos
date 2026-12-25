@@ -110,6 +110,7 @@ extension Host {
             controlWindow(of: n).focusWillChange(in: control)
         }
         control.isEnabled = enabled
+        if let level = control as? NSLevelIndicator { fadeLevel(level) }
         if let button = control as? NSButton {
             fadeBadge(button)
             switch n.name {
@@ -118,6 +119,12 @@ extension Host {
             }
         }
         if !enabled { leavePopover(control, n) }
+    }
+
+    /// AppKit draws a level that can't be used like one that can.
+    private func fadeLevel(_ level: NSLevelIndicator) {
+        let shown = level.isEnabled ? 1 : CGFloat(ButtonFace.disabledOpacity)
+        if level.alphaValue != shown { level.alphaValue = shown }
     }
 
     /// AppKit draws a badge that can't be used like one that can.
