@@ -75,11 +75,18 @@ Samples := [].{
 	plain_field : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)
 	plain_field = |theme, draw| Ui.box(theme.field.box, draw(theme.field.border))
 
+	## A field that stands on the ground of the window. In a theme with cards it is one of them.
+	field_on_ground : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)
+	field_on_ground = |theme, draw| match theme.group {
+		Card({ fill, .. }) => Samples.field({ ..theme, field: { ..theme.field, box: { ..theme.field.box, fill } } }, draw)
+		_ => Samples.field(theme, draw)
+	}
+
 	## Longer text in the look of the fields of the theme.
 	writing : Theme, Signal(ctx, Str), { label : Str, on_input : Engine.Handler(ctx) } -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	writing = |theme, words, { label: name, on_input }| {
-		area = |border, background| Ui.text_area(words, { label: Engine.const(name), design: theme.field.writing, border, background, on_input, enabled: Samples.enabled() })
+		area = |border, background| Ui.text_area(words, { label: Engine.const(name), color: theme.type.body.color, border, background, on_input, enabled: Samples.enabled() })
 		if (theme.field.every) Ui.box(theme.field.box, area(NoBorder, Clear)) else area(Bezel, TextBackground)
 	}
 
@@ -88,6 +95,13 @@ Samples := [].{
 	framed = |theme, content| match theme.rows.frame {
 		Native => content
 		Framed(box) => Ui.box(box, content)
+	}
+
+	## A frame of the theme stands clear of the divider of a split view. AppKit’s meets it.
+	beside_divider : Theme, Elem(ctx) -> Elem(ctx)
+	beside_divider = |theme, content| match theme.rows.frame {
+		Native => content
+		Framed(_) => Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ trailing: 16 }) }, [content])
 	}
 
 	## A setting that applies at once, in the way of the theme.

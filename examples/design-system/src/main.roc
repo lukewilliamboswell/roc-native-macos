@@ -76,16 +76,18 @@ view = || Ui.windows([
 			frame: Remember("gallery"),
 			min_size: Engine.const(Constrained({ width: Points(900), height: Points(600) })),
 			appearance: State.cells.scheme.signal().map2(State.cells.theme.signal(), |scheme, theme| Ui.WindowAppearance.{ scheme, background: Theme.named(theme).window }),
-			status_bar: StatusBar(status_bar()),
+			status_bar: StatusBar(in_design(status_bar())),
 			close: Handle(Engine.handle(|_| [State.cells.leaving.post(App.quit())])),
 		},
-		Ui.panes(
-			{
-				sidebar: Pane({ width: Between({ min: 190, max: 300 }), background: State.cells.theme.signal().map(|name| Theme.named(name).sidebar) }, sidebar()),
-				inspector: Pane({ width: Between({ min: 220, max: 340 }) }, inspector()),
-				remember: Remember("gallery"),
-			},
-			content(),
+		in_design(
+			Ui.panes(
+				{
+					sidebar: Pane({ width: Between({ min: 190, max: 300 }), background: State.cells.theme.signal().map(|name| Theme.named(name).sidebar) }, sidebar()),
+					inspector: Pane({ width: Between({ min: 220, max: 340 }) }, inspector()),
+					remember: Remember("gallery"),
+				},
+				content(),
+			),
 		),
 	),
 	Engine.when(State.cells.is_preview_open.signal(), Appearance.window, Ui.empty),
@@ -106,6 +108,10 @@ view = || Ui.windows([
 		),
 	),
 ])
+
+## All texts and controls of a part in the design of the theme.
+in_design : Elem(Engine.StoreRoot(_)) -> Elem(Engine.StoreRoot(_))
+in_design = |part| Ui.font({ design: State.cells.theme.signal().map(|name| Theme.named(name).design) }, part)
 
 ## Keep a text between launches, once for each change.
 saves : Str, Signal(Engine.StoreRoot(_), Str) -> Elem(Engine.StoreRoot(_))

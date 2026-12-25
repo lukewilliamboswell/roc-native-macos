@@ -14,7 +14,10 @@ Theme := {
 	## `brand` and `brand_bezel`. A theme without any has the one of its palette everywhere.
 	colours : List({ brand : Ui.Color, brand_bezel : Ui.Color }),
 
-	## The texts, by what they are for.
+	## The design of the system’s font in the whole window: in its texts and in its controls.
+	design : Ui.Design,
+
+	## The texts, by what they are for. One names a design only to stand out.
 	type : {
 		title : Ui.TextProps,
 		summary : Ui.TextProps,
@@ -54,8 +57,8 @@ Theme := {
 	tag : Ui.BoxProps,
 
 	## How a field without a bezel draws its text, and the box that gives it an edge.
-	## `every` has all fields of a page look like that. Longer text has a design of its own.
-	field : { border : Ui.FieldBorder, box : Ui.BoxProps, every : Bool, writing : Ui.Design },
+	## `every` has all fields of a page look like that.
+	field : { border : Ui.FieldBorder, box : Ui.BoxProps, every : Bool },
 
 	## How a list, an outline and tiles stand on the page: in AppKit’s frame, or up to
 	## the edges of a box of the theme, whose fill is their background too. The tint is that
@@ -134,6 +137,7 @@ system : Theme
 system = {
 	palette: { secondary: SecondaryLabel, line: Separator, raised: TextBackground, brand: Purple, brand_bezel: Purple, danger: Red, symbol: Accent, board: { one: ControlBackground, other: UnderPageBackground } },
 	colours: [],
+	design: Inherited,
 	type: {
 		title: { style: LargeTitle, weight: Bold },
 		summary: { color: SecondaryLabel, overflow: Wrap, width: Fill },
@@ -156,7 +160,7 @@ system = {
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
-	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, every: Bool.False, writing: Proportional },
+	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, every: Bool.False },
 	rows: { frame: Native, border: Bezel, background: ControlBackground, grid: {}, tint: Standard, least_height: 16, padding: Axes({ horizontal: 4, vertical: 4 }) },
 	control: { size: Regular, tint: Standard, bezel: Standard, menu: Push, tokens: Standard, setting: Switch },
 }
@@ -169,6 +173,7 @@ studio = {
 	{
 		palette: { secondary: of(studio_shades.secondary), line: of(studio_shades.line), raised: of(studio_shades.raised), brand: of(studio_shades.brand), brand_bezel: of(studio_shades.bezel), danger: of(studio_shades.danger), symbol: of(studio_shades.brand), board: { one: of(studio_shades.panel), other: of(studio_shades.raised) } },
 		colours: [],
+		design: Inherited,
 		type: {
 			title: { style: Title2, weight: Semibold, color: of(studio_shades.label) },
 			summary: { ..quiet, overflow: Wrap, width: Fill },
@@ -191,7 +196,7 @@ studio = {
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
-		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) }, every: Bool.True, writing: Proportional },
+		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) }, every: Bool.True },
 		rows: {
 			frame: Framed({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: Zero, width: Fill, height: Fill }),
 			border: NoBorder,
@@ -214,19 +219,20 @@ paper = {
 	{
 		palette: { secondary: of(paper_shades.secondary), line: of(paper_shades.line), raised: of(paper_shades.raised), brand: of(paper_shades.brand), brand_bezel: of(paper_shades.bezel), danger: of(paper_shades.danger), symbol: of(paper_shades.secondary), board: { one: of(paper_shades.ground), other: of(paper_shades.raised) } },
 		colours: [],
+		design: Serif,
 		type: {
-			title: { size: Fixed(30), design: Serif, color: of(paper_shades.label) },
-			summary: { ..quiet, style: Title3, design: Serif, overflow: Wrap, width: Fill },
-			heading: { style: Title2, design: Serif, color: of(paper_shades.label) },
-			subheading: { style: Title2, design: Serif, color: of(paper_shades.label) },
-			sample: { style: Title2, design: Serif, color: of(paper_shades.label) },
-			name: { size: Fixed(14), weight: Semibold, design: Serif, color: of(paper_shades.label) },
+			title: { size: Fixed(30), color: of(paper_shades.label) },
+			summary: { ..quiet, style: Title3, overflow: Wrap, width: Fill },
+			heading: { style: Title2, color: of(paper_shades.label) },
+			subheading: { style: Title2, color: of(paper_shades.label) },
+			sample: { style: Title2, color: of(paper_shades.label) },
+			name: { size: Fixed(14), weight: Semibold, color: of(paper_shades.label) },
 			body: { color: of(paper_shades.label) },
 			quiet,
-			note: { ..quiet, size: Fixed(14), design: Serif, overflow: Wrap, width: Fill },
+			note: { ..quiet, size: Fixed(14), overflow: Wrap, width: Fill },
 			said: quiet,
 			caption: { ..quiet, style: Subheadline },
-			number: { size: Fixed(14), design: Serif, digits: Monospaced, color: of(paper_shades.label) },
+			number: { size: Fixed(14), digits: Monospaced, color: of(paper_shades.label) },
 			code: { ..quiet, style: Subheadline, design: Monospaced },
 		},
 		window: Solid(of(paper_shades.ground)),
@@ -236,7 +242,7 @@ paper = {
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
-		field: { border: NoBorder({ color: of(paper_shades.label) }), box: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) }, every: Bool.True, writing: Serif },
+		field: { border: NoBorder({ color: of(paper_shades.label) }), box: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) }, every: Bool.True },
 		rows: {
 			frame: Native,
 			border: NoBorder,
@@ -255,25 +261,26 @@ paper = {
 ## the page has the only gradient. In the dark it is an evening sky.
 playful : Theme
 playful = {
-	round = Ui.TextProps.{ design: Rounded, color: of(playful_shades.label) }
-	quiet = { ..round, color: of(playful_shades.secondary) }
+	plain = Ui.TextProps.{ color: of(playful_shades.label) }
+	quiet = { ..plain, color: of(playful_shades.secondary) }
 	{ violet, .. } = playful_colours
 	{
 		palette: { secondary: of(playful_shades.secondary), line: of(playful_shades.line), raised: of(playful_shades.raised), brand: of(violet.brand), brand_bezel: of(violet.bezel), danger: of(playful_shades.danger), symbol: of(violet.brand), board: { one: of(playful_shades.card), other: of(playful_shades.raised) } },
 		colours: [playful_colours.violet, playful_colours.raspberry, playful_colours.blue, playful_colours.green].map(|{ brand, bezel }| { brand: of(brand), brand_bezel: of(bezel) }),
+		design: Rounded,
 		type: {
-			title: { ..round, size: Fixed(30), weight: Bold },
+			title: { ..plain, size: Fixed(30), weight: Bold },
 			summary: { ..quiet, size: Fixed(14), overflow: Wrap, width: Fill },
-			heading: { ..round, style: Title3, weight: Bold },
-			subheading: { ..round, style: Title3, weight: Semibold },
-			sample: { ..round, style: Title3 },
-			name: { ..round, size: Fixed(14), weight: Semibold },
-			body: round,
+			heading: { ..plain, style: Title3, weight: Bold },
+			subheading: { ..plain, style: Title3, weight: Semibold },
+			sample: { ..plain, style: Title3 },
+			name: { ..plain, size: Fixed(14), weight: Semibold },
+			body: plain,
 			quiet,
 			note: { ..quiet, overflow: Wrap, width: Fill },
 			said: quiet,
 			caption: { ..quiet, style: Subheadline },
-			number: { ..round, size: Fixed(15), weight: Semibold, digits: Monospaced },
+			number: { ..plain, size: Fixed(15), weight: Semibold, digits: Monospaced },
 			code: { ..quiet, style: Subheadline, design: Monospaced },
 		},
 		window: Solid(of(playful_shades.ground)),
@@ -292,7 +299,7 @@ playful = {
 		},
 		card: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 6 }) },
-		field: { border: NoBorder({ color: of(playful_shades.label) }), box: { fill: Solid(of(playful_shades.raised)), radius: 12, padding: Axes({ horizontal: 12, vertical: 7 }) }, every: Bool.True, writing: Rounded },
+		field: { border: NoBorder({ color: of(playful_shades.label) }), box: { fill: Solid(of(playful_shades.raised)), radius: 12, padding: Axes({ horizontal: 12, vertical: 7 }) }, every: Bool.True },
 		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }

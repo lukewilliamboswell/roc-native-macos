@@ -83,7 +83,7 @@ Tokens := [].{
 				Ui.hstack(
 					{},
 					[
-						Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), width: Fixed(260) }),
+						Samples.themed(|theme| Samples.field_on_ground(theme, |border| Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), border, width: Fixed(260) }))),
 						Engine.when(question.map(|{ present, .. }| present.is_empty()), || Samples.text(State.cells.token_search.signal().map(|typed| "No token matches “${typed.trim()}”."), |theme| theme.type.quiet), Ui.empty),
 						Ui.spacer(),
 						Samples.themed(|theme| Ui.status_text(State.cells.said.signal(), { text: theme.type.said })),
