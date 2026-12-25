@@ -550,11 +550,11 @@ page = || {
 			Ui.hstack(
 				{ spacing: 12, padding: Axes({ horizontal: 12, vertical: 0 }) },
 				[
-					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits, squeeze: Yield }),
+					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, digits: Monospaced, squeeze: Yield }),
 					Ui.spacer(),
 					Engine.when(working, || Ui.progress_bar(progress.map(|now| Determinate({ completed: now.drawn.to_u64(), total: piece_count.to_u64() })), { label: "Render progress", width: Fixed(96) }), || Ui.empty()),
 					# Pieces arrive too often to read progress aloud. Speak once per finished picture.
-					Ui.status_text(progress.map2(has_blank, status), { announcement: Quiet, text: { style: Caption1, design: MonospacedDigits } }),
+					Ui.status_text(progress.map2(has_blank, status), { announcement: Quiet, text: { style: Caption1, digits: Monospaced } }),
 				],
 			),
 			Engine.when(

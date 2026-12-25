@@ -308,7 +308,7 @@ view = |region| {
 			Ui.hstack(
 				{ align: Center, spacing: 10 },
 				[
-					Ui.text(totals.map2(is_checking, |all, is_on| Verdict.summary(all, is_on, |count| Format.integer(count, region))), { weight: Semibold, design: MonospacedDigits }),
+					Ui.text(totals.map2(is_checking, |all, is_on| Verdict.summary(all, is_on, |count| Format.integer(count, region))), { weight: Semibold, digits: Monospaced }),
 					how_far(is_checking, region),
 					# VoiceOver reads this when it changes.
 					Ui.status_text(
@@ -397,7 +397,7 @@ how_far = |is_checking, region| {
 			{ align: Center, spacing: 8 },
 			[
 				Ui.progress_bar(read.map(Bytes.bar), { label: "Computing digests", width: Fixed(120) }),
-				Ui.text(read.map(|now| Bytes.text(now, |count| Format.bytes(count, region))), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+				Ui.text(read.map(|now| Bytes.text(now, |count| Format.bytes(count, region))), { style: Caption1, color: SecondaryLabel, digits: Monospaced }),
 			],
 		),
 		|| Ui.progress_spinner(is_checking.map(|is_on| if (is_on) Indeterminate else Idle), { label: "Computing digests", size: Small }),

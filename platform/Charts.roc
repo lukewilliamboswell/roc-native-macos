@@ -505,7 +505,7 @@ frame = |{ series, above, below, x, low, high, numbers }, { width, height }| {
 				Stroke(Polyline([{ x: left, y }, { x: right, y }]), { color: if (tick == 0) TertiaryLabel else Separator, width: Value(1) })
 			},
 		),
-		numbers: scale.ticks.map2(names, |tick, text| written({ text, at: { x: left - 6, y: place(plot, tick) }, design: MonospacedDigits, anchor: Right, max_width: AtMost(left - 6) })),
+		numbers: scale.ticks.map2(names, |tick, text| written({ text, at: { x: left - 6, y: place(plot, tick) }, digits: Monospaced, anchor: Right, max_width: AtMost(left - 6) })),
 		legend: legend(series, { left, right }),
 		plot,
 	})
@@ -889,7 +889,7 @@ box = |at, { name, value }, room| {
 	x = floor((at.x - width / 2).min(room.width - width - 1).max(1)) + 0.5
 	y = floor(if (at.y - height - 8 >= 0) at.y - height - 8 else (at.y + 16).min(room.height - height - 1)) + 0.5
 	shape = round_rect({ x, y, width, height })
-	line = |text, down, look| Text({ text: cut(text, most_bytes), at: { x: x + 8, y: y + down }, color: look.color, weight: look.weight, size: text_size, design: MonospacedDigits, anchor: Left, max_width: AtMost(width - 16) })
+	line = |text, down, look| Text(Ui.SceneText.{ text: cut(text, most_bytes), at: { x: x + 8, y: y + down }, color: look.color, weight: look.weight, size: text_size, digits: Monospaced, anchor: Left, max_width: AtMost(width - 16) })
 	[
 		Fill(shape, ControlBackground),
 		Stroke(shape, { color: Separator, width: Value(1) }),

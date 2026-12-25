@@ -1226,3 +1226,6 @@ To-Do has one frame around its tasks, and adding the first one no longer moves t
 
 Buttons, sliders, segmented controls, tabs and level indicators take a colour of the app's own, as in
 `tint: Tinted(Purple)` (xref:../ui.adoc#tints[Tints]). Without one they keep the user's accent colour.
+
+Breaking: `Design` no longer has `MonospacedDigits`. Write `digits: Monospaced` where an app has `design: MonospacedDigits`. The
+new `digits` goes with any design, also with the new ones, `Rounded` and `Serif`. See xref:../ui.adoc#ui-looks[Looks].

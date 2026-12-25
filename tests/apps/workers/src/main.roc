@@ -479,7 +479,7 @@ mandelbrot = || {
 ## Count heartbeats since the picture was asked for.
 heartbeat : () -> Elem(Engine.StoreRoot(_))
 heartbeat = ||
-	Ui.text(cells.ticks.signal().map(|n| "heartbeat ${n.to_str()}"), { style: Caption1, design: MonospacedDigits, color: SecondaryLabel })
+	Ui.text(cells.ticks.signal().map(|n| "heartbeat ${n.to_str()}"), { style: Caption1, digits: Monospaced, color: SecondaryLabel })
 
 ## The Lab: one row per kind of job, then the file panel.
 lab : () -> Elem(Engine.StoreRoot(_))

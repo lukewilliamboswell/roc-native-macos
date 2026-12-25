@@ -4,7 +4,8 @@ import pf.Ui
 import State
 
 ## The colours and text styles that the system has, in a table that a person can
-## search and sort, and the four sizes of a control side by side.
+## search and sort, the designs of its font, and the four
+## sizes of a control side by side.
 Tokens := [].{
 
 	## The names of `Ui.Color` and `Ui.TextStyle`, with what each is for.
@@ -56,7 +57,7 @@ Tokens := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	view = || Ui.vstack(
 		{ spacing: 16, align: Fill, width: Fill, height: Fill },
-		[finder(), Ui.group_box({ title: "The four sizes of a control" }, Engine.state({ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 }, sizes))],
+		[finder(), Ui.group_box({ title: "The font of the system" }, looks()), Ui.group_box({ title: "The four sizes of a control" }, Engine.state({ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 }, sizes))],
 	)
 
 	## The search field and the table under it. The headings leave with their last
@@ -182,6 +183,20 @@ Tokens := [].{
 					},
 				),
 				Engine.when(look.map(|shown| shown != Err(NoSample)), || Ui.text(text(|_| "", |token| token.use), { color: SecondaryLabel, squeeze: Yield }), Ui.empty),
+			],
+		)
+	}
+
+	## The font in its four designs, with digits that keep still in a stopwatch.
+	looks : () -> Elem(ctx)
+	looks = || {
+		designs = [("Proportional", Proportional), ("Rounded", Rounded), ("Serif", Serif), ("Monospaced", Monospaced)]
+		row = |title, samples| Ui.form_row([Ui.text(Engine.const(title), { color: SecondaryLabel })].concat(samples))
+		Ui.form_grid(
+			{ columns: [Trailing, Leading, Leading, Leading, Leading], row_spacing: 8, column_spacing: 20, width: Fill },
+			[
+				row("Designs", designs.map(|(name, design)| Ui.text(Engine.const(name), { design, style: Title3 }))),
+				row("Still digits", designs.map(|(_, design)| Ui.text("01:11.47", { design, digits: Monospaced, style: Title3 }))),
 			],
 		)
 	}

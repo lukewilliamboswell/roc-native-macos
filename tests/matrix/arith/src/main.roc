@@ -33,7 +33,7 @@ view = |count| {
 				[
 					Ui.text("Arithmetic", { style: Title2, weight: Semibold }),
 					Ui.spacer(),
-					Ui.text(n.map(|k| "n ${k.to_str()}"), { style: Headline, design: MonospacedDigits }),
+					Ui.text(n.map(|k| "n ${k.to_str()}"), { style: Headline, digits: Monospaced }),
 					Ui.button("Next", { on_press: count.update(|k| if (k < highest) k + 1 else k), enabled: n.map(|k| k < highest) }),
 				],
 			),

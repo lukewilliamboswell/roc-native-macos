@@ -97,7 +97,7 @@ view = || {
 				Ui.vstack(
 					{ spacing: 8, align: Fill },
 					[
-						Ui.text({ name: cells.name.signal(), status }.Signal.map(|{ name, status: s }| headline(name, s)), { style: Headline, design: MonospacedDigits, overflow: TruncateMiddle, width: Fill }),
+						Ui.text({ name: cells.name.signal(), status }.Signal.map(|{ name, status: s }| headline(name, s)), { style: Headline, digits: Monospaced, overflow: TruncateMiddle, width: Fill }),
 						Ui.slider(status.map(|s| s.position_ms.to_i64_wrap()), { label: "Position", range: Engine.const({ min: 0, max: 60_000 }), on_input: Engine.handle(seeked), enabled: loaded, width: Fill }),
 						Ui.hstack(
 							{ spacing: 8 },
@@ -142,7 +142,7 @@ view = || {
 							[
 								Ui.checkbox("Measure levels", { checked: cells.measuring.signal(), on_change: Engine.handle(|on| [cells.measuring.set(on), cells.level.set(Nothing)]) }),
 								Ui.spacer(),
-								Ui.text(cells.level.signal().map(readout), { design: MonospacedDigits }),
+								Ui.text(cells.level.signal().map(readout), { digits: Monospaced }),
 							],
 						),
 						level_meter(status, cells.measuring.signal(), cells.level.signal().map(meter)),
@@ -243,7 +243,7 @@ row = |label, gain, range, command|
 		[
 			Ui.text(Engine.const(label), { ..caption, align: Trailing, width: Fixed(56) }),
 			Ui.slider(gain.map(whole), { label: Engine.const("${label} gain"), range: Engine.const(range), on_input: Engine.handle(|value| send([command(value.to_f32())])), size: Small, width: Fill }),
-			Ui.text(gain.map(|db| "${signed(whole(db))} dB"), { ..caption, design: MonospacedDigits, align: Trailing, width: Fixed(52) }),
+			Ui.text(gain.map(|db| "${signed(whole(db))} dB"), { ..caption, digits: Monospaced, align: Trailing, width: Fixed(52) }),
 		],
 	)
 

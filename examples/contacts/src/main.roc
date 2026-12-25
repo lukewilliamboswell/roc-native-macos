@@ -183,7 +183,7 @@ status_bar : Format.Region -> Elem(Engine.StoreRoot(_))
 status_bar = |region| Ui.hstack(
 	{ spacing: 8, align: Center, width: Fill },
 	[
-		Ui.text(State.shown().map(|{ is_ready, people, total, .. }| if (is_ready) "${Format.integer(people, region)} of ${Format.integer(total, region)}" else ""), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits }),
+		Ui.text(State.shown().map(|{ is_ready, people, total, .. }| if (is_ready) "${Format.integer(people, region)} of ${Format.integer(total, region)}" else ""), { style: Caption1, color: SecondaryLabel, digits: Monospaced }),
 		# tag::import-bar[]
 		# Only this bar reads the cell, so a report draws nothing else.
 		Engine.when(State.cells.read.signal().map(|read| read != Idle), || Ui.progress_bar(State.cells.read.signal(), { label: "Import", size: Small, width: Fixed(160) }), Ui.empty),
@@ -200,7 +200,7 @@ status_bar = |region| Ui.hstack(
 			Ui.empty,
 		),
 		# Nobody can take these pages back, so there is no Stop.
-		Engine.when(State.cells.printing.signal().map(|now| now != NotYet), || Ui.text(State.cells.printing.signal().map(pages_text), { style: Caption1, design: MonospacedDigits }), Ui.empty),
+		Engine.when(State.cells.printing.signal().map(|now| now != NotYet), || Ui.text(State.cells.printing.signal().map(pages_text), { style: Caption1, digits: Monospaced }), Ui.empty),
 		Ui.text(State.cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }),
 		Engine.when(State.cells.unsure.signal().map(State.is_unsure), || Ui.button("Import Again", { on_press: Engine.handle_by(State.cells.unsure.signal(), |ended, _| import_again(ended)), size: Small }), Ui.empty),
 	],

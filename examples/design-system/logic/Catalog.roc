@@ -123,10 +123,10 @@ Catalog := [].{
 			category,
 			title: "Tokens",
 			symbol: "swatchpalette",
-			summary: "Find the system’s colours and text styles, and compare the four sizes of a control.",
+			summary: "Find the system’s colours and text styles, see its font in each design, and compare the four sizes of a control.",
 			controls: [
 				{ name: "Search field", builder: "search_field", use: "Narrows what is shown while the person types." },
-				{ name: "Text", builder: "text", use: "Has a style of the system instead of a size, so that it stays in proportion to other apps." },
+				{ name: "Text", builder: "text", use: "Has a style of the system instead of a size, so that it stays in proportion to other apps. Choose a rounded or serif design for a title or a large number." },
 				{ name: "Box", builder: "box", use: "Fills an area with a colour of the system, which follows light and dark." },
 				{ name: "Symbol", builder: "image", use: "Draws one of Apple’s symbols in the weight and size of the text beside it." },
 			],

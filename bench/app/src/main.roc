@@ -551,7 +551,7 @@ list_rows = || {
 				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|key, item| Ui.table_row(
 					{},
-					[Ui.text(item_label(key, item), {}), Ui.spacer(), Ui.text(item.signal().map(U64.to_str), { design: MonospacedDigits })],
+					[Ui.text(item_label(key, item), {}), Ui.spacer(), Ui.text(item.signal().map(U64.to_str), { digits: Monospaced })],
 				),
 			),
 			Engine.selected_in(
@@ -615,8 +615,8 @@ table_rows = || {
 					{},
 					[
 						Ui.text(item_label(key, item), {}),
-						Ui.text(key.map(U64.to_str), { design: MonospacedDigits }),
-						Ui.text(item.signal().map(U64.to_str), { design: MonospacedDigits }),
+						Ui.text(key.map(U64.to_str), { digits: Monospaced }),
+						Ui.text(item.signal().map(U64.to_str), { digits: Monospaced }),
 					],
 				),
 			),

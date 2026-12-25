@@ -21,8 +21,18 @@ package enum FontWords {
         case "proportional": return .systemFont(ofSize: size, weight: heft)
         case "monospaced-digits": return .monospacedDigitSystemFont(ofSize: size, weight: heft)
         case "monospaced": return .monospacedSystemFont(ofSize: size, weight: heft)
-        default: fatal("design \(design) is not proportional, monospaced-digits or monospaced")
+        case "rounded": return designed(.rounded, .systemFont(ofSize: size, weight: heft))
+        case "rounded-monospaced-digits": return designed(.rounded, .monospacedDigitSystemFont(ofSize: size, weight: heft))
+        case "serif": return designed(.serif, .systemFont(ofSize: size, weight: heft))
+        case "serif-monospaced-digits": return designed(.serif, .monospacedDigitSystemFont(ofSize: size, weight: heft))
+        default: fatal("design \(design) is not in the grammar")
         }
+    }
+
+    /// `font` in another design, with its size, weight and digits, or `font`
+    /// itself on a system without that design.
+    private static func designed(_ design: NSFontDescriptor.SystemDesign, _ font: NSFont) -> NSFont {
+        font.fontDescriptor.withDesign(design).flatMap { NSFont(descriptor: $0, size: font.pointSize) } ?? font
     }
 }
 

@@ -123,7 +123,7 @@ Panels := [].{
 			Ui.hstack(
 				{ padding: Axes({ horizontal: 6, vertical: 2 }) },
 				[
-					Ui.text(item.map(|r| if (r.current) "▶" else "${r.n.to_str()}."), { design: MonospacedDigits, color: SecondaryLabel, width: Fixed(24), align: Trailing }),
+					Ui.text(item.map(|r| if (r.current) "▶" else "${r.n.to_str()}."), { digits: Monospaced, color: SecondaryLabel, width: Fixed(24), align: Trailing }),
 					Ui.text(item.map(|r| r.title), { squeeze: Yield, overflow: TruncateTail }),
 					Ui.spacer(),
 					Ui.text(item.map(|r| r.about), { style: Caption1, color: SecondaryLabel }),

@@ -31,7 +31,7 @@ Collections := [].{
 					{},
 					[
 						Ui.text("Your palette", { style: Headline }),
-						Ui.text(colors.map(|table| "${table.len().to_str()} of ${Palette.most.to_str()}"), { color: SecondaryLabel, design: MonospacedDigits }),
+						Ui.text(colors.map(|table| "${table.len().to_str()} of ${Palette.most.to_str()}"), { color: SecondaryLabel, digits: Monospaced }),
 						Ui.status_text(State.cells.said.signal(), { text: { style: Subheadline, color: SecondaryLabel } }),
 						Ui.spacer(),
 						Ui.segmented(

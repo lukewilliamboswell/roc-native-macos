@@ -526,7 +526,7 @@ details = |place, item| {
 							[
 								Ui.image("doc.zipper", { color: SecondaryLabel }),
 								Ui.text(file.map(|f| f.name), { width: Fill, overflow: Wrap }),
-								Ui.text(file.map(|f| Format.bytes(f.size_bytes, place.region)), { color: SecondaryLabel, design: MonospacedDigits, style: Caption1 }),
+								Ui.text(file.map(|f| Format.bytes(f.size_bytes, place.region)), { color: SecondaryLabel, digits: Monospaced, style: Caption1 }),
 							],
 						)
 					},

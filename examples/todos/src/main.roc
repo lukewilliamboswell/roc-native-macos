@@ -363,7 +363,7 @@ Theme : { page : Ui.VStackProps, count : Ui.TextProps, no_rows : Ui.BoxProps }
 theme : Theme
 theme = {
 	page: { spacing: 16, align: Fill, width: AtLeast(440), height: Fill, padding: All(20) },
-	count: { style: Subheadline, color: SecondaryLabel, design: MonospacedDigits },
+	count: { style: Subheadline, color: SecondaryLabel, digits: Monospaced },
 	# Like the list, which draws its own frame, so the two change places without a jump.
 	no_rows: { fill: TextBackground, padding: Zero, border: Line({ color: Separator, width: 1 }), radius: 0, height: Fill },
 }

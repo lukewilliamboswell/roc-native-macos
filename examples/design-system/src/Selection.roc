@@ -96,17 +96,17 @@ Selection := [].{
 				Ui.form_row([
 					Ui.text("Opacity", {}),
 					Ui.slider(now.map(|{ opacity, .. }| opacity), { label: "Opacity", range: Engine.const({ min: 0, max: 100 }), spoken: now.map(|{ opacity, .. }| percent(opacity)), on_input: sample.set_value(|held, opacity| { ..held, opacity }), enabled: Samples.enabled() }),
-					Ui.text(now.map(|{ opacity, .. }| percent(opacity)), { design: MonospacedDigits }),
+					Ui.text(now.map(|{ opacity, .. }| percent(opacity)), { digits: Monospaced }),
 				]),
 				Ui.form_row([
 					Ui.text("Zoom", {}),
 					Ui.slider(now.map(|{ zoom, .. }| zoom), { label: "Zoom", range: Engine.const({ min: 50, max: 250 }), ticks: StopAtTicks(5), spoken: now.map(|{ zoom, .. }| percent(zoom)), on_input: sample.set_value(|held, zoom| { ..held, zoom }), enabled: Samples.enabled() }),
-					Ui.text(now.map(|{ zoom, .. }| percent(zoom)), { design: MonospacedDigits }),
+					Ui.text(now.map(|{ zoom, .. }| percent(zoom)), { digits: Monospaced }),
 				]),
 				Ui.form_row([
 					Ui.text("Copies", {}),
 					Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }),
-					Ui.text(now.map(|{ copies, .. }| copies.to_str()), { design: MonospacedDigits }),
+					Ui.text(now.map(|{ copies, .. }| copies.to_str()), { digits: Monospaced }),
 				]),
 			],
 		)

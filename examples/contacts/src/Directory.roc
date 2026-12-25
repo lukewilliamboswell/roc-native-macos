@@ -42,7 +42,7 @@ Directory := [].{
 						},
 						[
 							Ui.text(entry.map(|{ name, .. }| name), { width: Fill, squeeze: Yield }),
-							Ui.text(entry.map(|{ people, .. }| Format.integer(people, region)), { color: SecondaryLabel, design: MonospacedDigits }),
+							Ui.text(entry.map(|{ people, .. }| Format.integer(people, region)), { color: SecondaryLabel, digits: Monospaced }),
 						],
 					)
 				},

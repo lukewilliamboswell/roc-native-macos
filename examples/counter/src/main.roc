@@ -27,7 +27,7 @@ view = |count| {
 			Ui.box(
 				{ fill: ControlBackground, border: Line({ color: Separator, width: 1 }), radius: 16, padding: All(16), width: Fill },
 				# VoiceOver says each new count.
-				Ui.status_text("${count.signal()}", { text: { size: Fixed(72), weight: Medium, design: MonospacedDigits, align: Center, width: Fill } }),
+				Ui.status_text("${count.signal()}", { text: { size: Fixed(72), weight: Medium, digits: Monospaced, align: Center, width: Fill } }),
 			),
 			Ui.hstack(
 				{ spacing: 12 },

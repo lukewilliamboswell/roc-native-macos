@@ -257,7 +257,7 @@ gallery = || {
 					Ui.file_button("Choose Audio…", { on_files: Engine.handle_by(cells.track.signal(), chose), filters: [Audio], icon: Symbol("music.note") }),
 					Ui.button("Play", { on_press: Engine.handle(|_| send([Play])), enabled: loaded, icon: Symbol("play.fill") }),
 					Ui.button("Pause", { on_press: Engine.handle(|_| send([Pause])), enabled: loaded, icon: Symbol("pause.fill") }),
-					Ui.text({ song: cells.song.signal(), playback }.Signal.map(|{ song, playback: s }| playing(song, s)), { design: MonospacedDigits, overflow: TruncateTail, width: Fill }),
+					Ui.text({ song: cells.song.signal(), playback }.Signal.map(|{ song, playback: s }| playing(song, s)), { digits: Monospaced, overflow: TruncateTail, width: Fill }),
 				],
 			),
 			Ui.slider(playback.map(|s| s.position_ms.to_i64_wrap()), { label: "Position", range: Engine.const({ min: 0, max: 300_000 }), on_input: Engine.handle(|value| send([Seek(value.max(0).to_u64_wrap())])), enabled: loaded, width: Fill }),

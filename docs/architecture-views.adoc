@@ -627,7 +627,7 @@ apply to the system font.
 `standard, light, regular, medium, semibold, bold`, `heavy`. AppKit: `standard` keeps the style's font; otherwise `NSFont.systemFont(ofSize:weight:)`.
 
 `design`::
-`proportional, monospaced-digits, monospaced`. AppKit: `monospacedDigitSystemFont(ofSize:weight:)`, `monospacedSystemFont(ofSize:weight:)`.
+`proportional, rounded, serif`, each also with `monospaced-digits` (`monospaced-digits, rounded-monospaced-digits, serif-monospaced-digits`), and `monospaced`. AppKit: `systemFont(ofSize:weight:)`, `monospacedDigitSystemFont(ofSize:weight:)` and `monospacedSystemFont(ofSize:weight:)`. The rounded and serif ones are the first two with `NSFontDescriptor.withDesign(_:)`, or without it where the system has no such design.
 
 `overflow`::
 `clip, truncate-head, truncate-middle, truncate-tail`, `wrap, wrap:N`. AppKit: `lineBreakMode` and `maximumNumberOfLines`; a wrapping `Label` has no intrinsic width and sets `preferredMaxLayoutWidth` to the width it is given.

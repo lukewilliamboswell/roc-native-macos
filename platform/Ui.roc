@@ -354,9 +354,13 @@ Ui := [].{
 	## A weight over the text style's; `Standard` keeps the style's own.
 	Weight : [Standard, Light, Regular, Medium, Semibold, Bold, Heavy]
 
-	## Figures: `MonospacedDigits` keeps a changing number from jiggling;
-	## `Monospaced` sets every character in the fixed-pitch system face.
-	Design : [Proportional, MonospacedDigits, Monospaced]
+	## The design of the system font. `Rounded` and `Serif` suit a title or a
+	## large readout, and `Monospaced` gives every character the same width.
+	Design : [Proportional, Rounded, Serif, Monospaced]
+
+	## The digits of the design. `Monospaced` gives them all the same width, so
+	## that a number keeps still while it changes: `{ design: Rounded, digits: Monospaced }`.
+	Digits : [Standard, Monospaced]
 
 	## The bold and italic traits requested from a packaged font file.
 	FontFace : UiWords.FontFace
@@ -1405,6 +1409,7 @@ Ui := [].{
 		size : FontSize ?? Standard,
 		weight : Weight ?? Standard,
 		design : Design ?? Proportional,
+		digits : Digits ?? Standard,
 		font : TextFont ?? SystemFont,
 		color : Color ?? Label,
 		overflow : TextOverflow ?? TruncateTail,
@@ -1429,6 +1434,7 @@ Ui := [].{
 		style : TextStyle ?? Body,
 		color : Color ?? Label,
 		design : Design ?? Proportional,
+		digits : Digits ?? Standard,
 		overflow : TextOverflow ?? TruncateTail,
 		align : TextAlign ?? Natural,
 		width : Length ?? Fill,
@@ -1445,6 +1451,7 @@ Ui := [].{
 			style: props.style,
 			color: props.color,
 			design: props.design,
+			digits: props.digits,
 			overflow: props.overflow,
 			align: props.align,
 			width: props.width,
@@ -1915,6 +1922,7 @@ Ui := [].{
 		on_input : Handler(ctx),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		design : Design ?? Proportional,
+		digits : Digits ?? Standard,
 		width : Length ?? FillAtLeast(220),
 		height : Length ?? AtLeast(96),
 	}
@@ -1929,7 +1937,7 @@ Ui := [].{
 			labeled,
 			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
-				|> add_set("design", design_word(props.design), usual.design)
+				|> add_set("design", design_word(props.design, props.digits), usual.design)
 				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)
 	}
@@ -3208,6 +3216,7 @@ Ui := [].{
 		size : F64 ?? 11,
 		weight : Weight ?? Regular,
 		design : Design ?? Proportional,
+		digits : Digits ?? Standard,
 		anchor : TextAnchor ?? Center,
 		max_width : [Unbounded, AtMost(F64)] ?? Unbounded,
 	}.{
@@ -3639,7 +3648,7 @@ add_text_look = |attrs, p|
 		|> add_set("text-style", text_style_word(p.style), usual.text_style)
 		|> add_set("font-size", font_size_word(p.size), usual.font_size)
 		|> add_set("weight", weight_word(p.weight), usual.weight)
-		|> add_set("design", design_word(p.design), usual.design)
+		|> add_set("design", design_word(p.design, p.digits), usual.design)
 		|> add_set("color", color_word(p.color), usual.color)
 		|> add_set("overflow", overflow_word(p.overflow), usual.overflow)
 		|> add_set("text-align", text_align_word(p.align), usual.text_align)
@@ -3648,7 +3657,7 @@ add_text_look = |attrs, p|
 ## A label with the usual look has no attribute, and every change that the app
 ## asked for is sent.
 expect {
-	varied = Ui.TextProps.{ style: Headline, size: Fixed(16), weight: Bold, design: MonospacedDigits, color: Red, overflow: Wrap, align: Center, width: Fill, height: Fixed(22), squeeze: Yield }
+	varied = Ui.TextProps.{ style: Headline, size: Fixed(16), weight: Bold, digits: Monospaced, color: Red, overflow: Wrap, align: Center, width: Fill, height: Fixed(22), squeeze: Yield }
 	add_text_look([], Ui.TextProps.{}).is_empty() and add_text_look([], varied).len() == 10
 }
 
@@ -3771,7 +3780,7 @@ text_values = |p| [
 	Present(text_style_word(p.style)),
 	Present(font_size_word(p.size)),
 	Present(weight_word(p.weight)),
-	Present(design_word(p.design)),
+	Present(design_word(p.design, p.digits)),
 	Present(color_word(p.color)),
 	Present(overflow_word(p.overflow)),
 	Present(text_align_word(p.align)),
@@ -4293,13 +4302,22 @@ weight_word = |weight|
 		Heavy => "heavy"
 	}
 
-design_word : Ui.Design -> Str
-design_word = |design|
-	match design {
-		Proportional => "proportional"
-		MonospacedDigits => "monospaced-digits"
-		Monospaced => "monospaced"
+## The design and its digits are one word, because together they name one font.
+design_word : Ui.Design, Ui.Digits -> Str
+design_word = |design, digits|
+	match (design, digits) {
+		(Proportional, Standard) => "proportional"
+		(Proportional, Monospaced) => "monospaced-digits"
+		(Rounded, Standard) => "rounded"
+		(Rounded, Monospaced) => "rounded-monospaced-digits"
+		(Serif, Standard) => "serif"
+		(Serif, Monospaced) => "serif-monospaced-digits"
+		(Monospaced, _) => "monospaced"
 	}
+
+## Every design can keep its digits still, and a monospaced one always does.
+expect [Proportional, Rounded, Serif, Monospaced].map(|design| [Standard, Monospaced].map(|digits| design_word(design, digits)))
+	== [["proportional", "monospaced-digits"], ["rounded", "rounded-monospaced-digits"], ["serif", "serif-monospaced-digits"], ["monospaced", "monospaced"]]
 
 overflow_word : Ui.TextOverflow -> Str
 overflow_word = |overflow|
@@ -4647,14 +4665,14 @@ mark_line = |mark|
 
 ## The text is the rest of the line, so it may have spaces but no line end.
 text_line : Ui.SceneText -> Str
-text_line = |{ text, at, color, size, weight, design, anchor, max_width }| {
+text_line = |{ text, at, color, size, weight, design, digits, anchor, max_width }| {
 	room = match max_width {
 		Unbounded => "any"
 		# A width that an app works out can come out below 0 in a small window.
 		AtMost(width) if width > 0 => num(width.min(1_000_000))
 		AtMost(_) => "0"
 	}
-	"text ${point_words(at)} ${num(size)} ${room} ${weight_word(weight)} ${design_word(design)} ${anchor_word(anchor)} ${color_word(color)} ${one_line(text)}"
+	"text ${point_words(at)} ${num(size)} ${room} ${weight_word(weight)} ${design_word(design, digits)} ${anchor_word(anchor)} ${color_word(color)} ${one_line(text)}"
 }
 
 ## A byte below 32 is never a part of another character.
@@ -4683,7 +4701,7 @@ expect {
 	plain : Ui.Mark
 	plain = Text({ text: "Two  words", at: { x: 1, y: 2.5 } })
 	hostile : Ui.Mark
-	hostile = Text({ text: "é\nsave\t\r", at: { x: 0, y: 0 }, color: Red, size: 9, weight: Bold, design: MonospacedDigits, anchor: BottomRight, max_width: AtMost(40) })
+	hostile = Text({ text: "é\nsave\t\r", at: { x: 0, y: 0 }, color: Red, size: 9, weight: Bold, digits: Monospaced, anchor: BottomRight, max_width: AtMost(40) })
 	rooms : List(Ui.Mark)
 	rooms = [-3, 0.0 / 0, 0, 2e7].map(|width| Text({ text: "", at: { x: 0, y: 0 }, max_width: AtMost(width) }))
 	empty : Ui.Mark
@@ -4920,7 +4938,7 @@ expect {
 		style: Headline,
 		size: Fixed(22),
 		weight: Bold,
-		design: MonospacedDigits,
+		digits: Monospaced,
 		font: PackagedFont({ asset: "one.otf", family: "One" }),
 		color: SecondaryLabel,
 		overflow: Clip,

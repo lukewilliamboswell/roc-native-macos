@@ -476,7 +476,7 @@ Editor := [].{
 					{ spacing: 8 },
 					[
 						Ui.slider(held.map(Editor.thousandths), { label: held.map(|p| "${p.name} value"), range: Engine.const({ min: 0, max: 1000 }), spoken: shown, on_input: Editor.on_param(row, Editor.slid), enabled: held.map(|p| p.follows == Fixed), width: Fill }),
-						Ui.text(shown, { style: Caption1, design: MonospacedDigits, width: Fixed(110) }),
+						Ui.text(shown, { style: Caption1, digits: Monospaced, width: Fixed(110) }),
 					],
 				),
 			],

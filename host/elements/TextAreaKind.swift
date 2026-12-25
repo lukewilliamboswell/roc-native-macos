@@ -1,4 +1,5 @@
 import AppKit
+import HostDrawing
 
 @MainActor
 final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
@@ -38,9 +39,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         case "value":
             host.updateText(n)
         case "design":
-            let size = NSFont.systemFontSize
-            (scroll.documentView as? NSTextView)?.font = (value ?? "proportional") == "proportional"
-                ? .systemFont(ofSize: size) : .monospacedSystemFont(ofSize: size, weight: .regular)
+            (scroll.documentView as? NSTextView)?.font = FontWords.font(size: NSFont.systemFontSize, weight: "regular", design: value ?? "proportional")
         case "enabled":
             guard let text = scroll.documentView as? NSTextView else { return false }
             host.applyTextEnabled(text, n, value)

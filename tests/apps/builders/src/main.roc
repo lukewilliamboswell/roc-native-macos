@@ -42,6 +42,7 @@ main = Engine.program_store(
 		"fixed-children" => fixed_children()
 		"flow" => flow_gallery()
 		"usual-props" => usual_props()
+		"designs" => designs()
 		"unlike-rows" => unlike_rows()
 		"announcements" => announcements()
 		"color-wells" => color_wells()
@@ -634,7 +635,7 @@ ranged = |label, cell, range|
 		[
 			Ui.text(Engine.const(label), { width: Fixed(40) }),
 			Ui.slider(cell.signal(), { label: Engine.const(label), range: Engine.const(range), on_input: Engine.handle(|value| [cell.set(value)]), width: Fill }),
-			Ui.text(cell.signal().map(|n| n.to_str()), { design: MonospacedDigits, align: Trailing, width: Fixed(40) }),
+			Ui.text(cell.signal().map(|n| n.to_str()), { digits: Monospaced, align: Trailing, width: Fixed(40) }),
 		],
 	)
 
@@ -670,7 +671,7 @@ controls = ||
 							[
 								Ui.image("speaker.wave.2.fill", { color: SecondaryLabel }),
 								Ui.slider(cells.level.signal(), { label: "Level", range: Engine.const({ min: 0, max: 100 }), on_input: Engine.handle(|value| [cells.level.set(value)]), width: Fill }),
-								Ui.text("${cells.level.signal()}", { design: MonospacedDigits, align: Trailing, width: Fixed(32) }),
+								Ui.text("${cells.level.signal()}", { digits: Monospaced, align: Trailing, width: Fixed(32) }),
 							],
 						),
 						Ui.progress_bar(cells.level.signal().map(|n| Determinate({ completed: n.to_u64_wrap(), total: 100 })), { label: "Level progress" }),
@@ -787,7 +788,7 @@ shortcuts = || {
 		Ui.vstack_s(
 			presses.map(|n| { spacing: if (n == 0) 8 else 20, align: Center, width: Fill }),
 			[
-				Ui.text("${presses}", { size: Fixed(48), weight: Light, design: MonospacedDigits }),
+				Ui.text("${presses}", { size: Fixed(48), weight: Light, digits: Monospaced }),
 				Ui.hstack_s(
 					presses.map(|n| { spacing: if (n == 0) 6 else 18 }),
 					[
@@ -1244,6 +1245,26 @@ fixed_children = || {
 			Ui.vstack({}, [fixed(), fixed(), Engine.when(cells.grid_optional.signal(), || Ui.text("Beside the boxes", {}), || Ui.empty())]),
 			Ui.checkbox("Last box", { checked: cells.show_details.signal(), on_change: Engine.handle(|on| [cells.show_details.set(on)]) }),
 			Ui.vstack({}, [Ui.vstack({}, [Engine.when(cells.show_details.signal(), || fixed(), || Ui.empty())])]),
+		],
+	)
+}
+
+## The designs of the system font in everything that takes one.
+designs : () -> Elem(Engine.StoreRoot(_))
+designs = || {
+	is_strong = cells.grid_optional.signal()
+	faces = [("Proportional", Proportional), ("Rounded", Rounded), ("Serif", Serif), ("Monospaced", Monospaced)]
+	Ui.vstack(
+		{},
+		[
+			Ui.checkbox("Strong", { checked: is_strong, on_change: Engine.handle(|on| [cells.grid_optional.set(on)]) }),
+			Ui.hstack({}, faces.map(|(name, design)| Ui.text(Engine.const(name), { design, style: Title2, weight: Semibold }))),
+			Ui.hstack({}, faces.map(|(name, design)| Ui.text(Engine.const("${name} 1:11"), { design, digits: Monospaced }))),
+			Ui.text_s("Follows the switch", is_strong.map(|on| if (on) { design: Rounded, digits: Monospaced } else {})),
+			Ui.status_text("Saved 11 times", { text: { design: Rounded, digits: Monospaced } }),
+			Ui.editable_text("Serif name", { design: Serif, on_commit: Engine.handle(|_| []) }),
+			Ui.text_area(cells.notes.signal(), { label: "Rounded notes", design: Rounded, on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(48) }),
+			Ui.surface(Engine.const([Text({ text: "11:11", at: { x: 60, y: 20 }, size: 24, design: Rounded, digits: Monospaced })]), { description: Decorative, width: Fixed(120), height: Fixed(40) }),
 		],
 	)
 }
