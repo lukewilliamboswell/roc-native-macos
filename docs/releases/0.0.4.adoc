@@ -1222,7 +1222,8 @@ Contacts says that nobody matches a search in the middle of the list, which keep
 On a Mac with a Globe key, F alone no longer puts the window in full screen while a list or a picker has the focus, and
 Control-Command-F does so again. macOS no longer logs a line about `NSEventModifierFlagFunction` for each key press.
 
-To-Do has one frame around its tasks, and adding the first one no longer moves the line below them.
+To-Do has a look of its own, an index card with blue ink, in `examples/todos/src/Look.roc`. There is no frame around its
+tasks any more, a finished task fades, and adding the first one no longer moves the line below them.
 
 Buttons, links, checkboxes, radio buttons, sliders, segmented controls, tabs and level indicators take a colour of the app's own, as in
 `tint: Tinted(Purple)` (xref:../ui.adoc#tints[Tints]). Without one they keep the system's colours.

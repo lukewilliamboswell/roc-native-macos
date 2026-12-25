@@ -8,6 +8,8 @@ Command-Z takes back what you did and brings back the whole task, and Shift-Comm
 quit. Click a task's title to rename it: Return saves and Escape cancels. A blank title changes nothing. Your
 list is saved between launches, in a SQLite database. The Dock icon shows how many tasks are open.
 
+The window looks like an index card. `src/Look.roc` says how, and how to give your own app a look.
+
 Open a task's details to give it a date and a reminder. macOS asks once whether To-Do may
 notify you, and then shows the reminder at its time, also when To-Do isn't running.
 *Done* and *In an Hour* on the reminder change the task and leave you in the app that you are using.
@@ -30,9 +32,7 @@ walks through the ordered table, the filter, the moves and the database.
 uses the same count for the app's badge.
 
 [Remind the person of something](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#remind-the-person)
-shows how the reminders follow the tasks.
-
-A link such as `roc-todos://task/1` shows that task.
+shows how the reminders follow the tasks. A link such as `roc-todos://task/1` shows that task.
 [Open files and links from Finder](https://lukewilliamboswell.github.io/roc-native-macos/desktop.html#open-files-and-links-from-finder)
 explains how.
 

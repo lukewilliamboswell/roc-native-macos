@@ -1,6 +1,7 @@
 ## To-Do keeps a checklist in the order that the user gives it. This module
 ## connects the store and the views. Task decisions are in `logic/Todos.roc`,
-## and the jobs that read and save the tasks in `Shelf.roc`. See the manual's "Keep a list and save it between launches".
+## the jobs that read and save the tasks in
+## `Shelf.roc`, and the look of the window in `Look.roc`. See the manual's "Keep a list and save it between launches".
 app [grants, main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
@@ -21,6 +22,7 @@ import pf.Ui
 import pf.Worker
 import time.ClockTime
 import time.GregorianDate
+import Look
 import Shelf
 
 ## The tasks are in a database, and worker jobs read and write it. Edit > Copy and
@@ -355,19 +357,6 @@ calendar_answer = |clock, answer| {
 	[cells.calendar_clock.set(next), check_reminders]
 }
 
-## Page spacing and native appearance colors shared by the view.
-Theme : { page : Ui.VStackProps, count : Ui.TextProps, no_rows : Ui.BoxProps }
-
-## Semantic colors follow the user's appearance. The root's minimum width
-## leaves space for the draft, filter labels and footer at its smallest.
-theme : Theme
-theme = {
-	page: { spacing: 16, align: Fill, width: AtLeast(440), height: Fill, padding: All(20) },
-	count: { style: Subheadline, color: SecondaryLabel, digits: Monospaced },
-	# Like the list, which draws its own frame, so the two change places without a jump.
-	no_rows: { fill: TextBackground, padding: Zero, border: Line({ color: Separator, width: 1 }), radius: 0, height: Fill },
-}
-
 # TODO(omitted-signals)
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
@@ -385,6 +374,7 @@ view = || {
 			frame: Remember("main"),
 			# Keep the Add field and the filters visible while resizing.
 			min_size: Engine.const(Constrained({ width: Points(480), height: Points(500) })),
+			appearance: Engine.const(Look.window),
 			edited: at_risk().map(|why| why != ""),
 			# The user can have been in System Settings, or in another time zone or region.
 			on_activate: Handle(Engine.handle(|_| [cells.calendar_clock.update(|clock| { ..clock, next: Sample })])),
@@ -392,9 +382,9 @@ view = || {
 		},
 		# end::todo-window[]
 		Ui.vstack(
-			theme.page,
+			Look.page,
 			[
-				Ui.text("To-Do", { style: LargeTitle, weight: Bold }),
+				Ui.box(Look.heading, Ui.text("To-Do", Look.title)),
 				loader(),
 				link_opener(),
 				saver(),
@@ -474,7 +464,7 @@ problem_bar : Signal(ctx, [NoTrouble, Trouble(Str)]), HandlerOf(ctx, Engine.Clic
 problem_bar = |trouble, again| Engine.when(
 	trouble.map(|at| at != NoTrouble),
 	|| Ui.hstack(
-		{},
+		{ padding: Look.notice },
 		[
 			Ui.text(
 				trouble.map(
@@ -483,7 +473,7 @@ problem_bar = |trouble, again| Engine.when(
 						NoTrouble => ""
 					},
 				),
-				{ color: Red },
+				Look.trouble,
 			),
 			Ui.spacer(),
 			Ui.button("Try Again", { on_press: again }),
@@ -498,18 +488,21 @@ checklist : () -> Elem(Engine.StoreRoot(_))
 checklist = || {
 	draft = adding()
 	Ui.vstack(
-		{ spacing: 16, align: Fill, height: Fill },
+		{ spacing: 0, align: Fill, height: Fill },
 		[
 			# tag::add-form[]
 			Ui.form(
 				{ on_submit: Engine.handle_by(draft, |at, _| added(at)), align: Fill },
 				[
-					Ui.hstack(
-						{ spacing: 8 },
-						[
-							Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), bezel: Rounded, size: Large, width: Fill }),
-							Ui.submit_button("Add", { icon: Symbol("plus"), size: Large }),
-						],
+					Ui.box(
+						Look.first_line,
+						Ui.hstack(
+							{ spacing: 8 },
+							[
+								Ui.text_field(cells.draft.signal(), { label: "New to-do", focus_name: Named("draft"), placeholder: "What needs doing?", on_input: Engine.handle(|typed| [cells.draft.set(typed)]), border: Look.field, size: Large, width: Fill }),
+								Ui.submit_button("Add", { icon: Symbol("plus"), tint: Look.stamp }),
+							],
+						),
 					),
 				],
 			),
@@ -531,26 +524,31 @@ footer : Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 footer = |only| {
 	counts = both_counts()
-	Ui.hstack(
-		{},
-		[
-			Ui.text({ counts, loading: cells.loading.signal() }.Signal.map(|at| if (at.loading == Here) "${at.counts.open.to_str()} of ${at.counts.total.to_str()} left" else ""), theme.count),
-			# VoiceOver reads this when it changes, so it stays on the page.
-			Ui.status_text(cells.message.signal(), { text: { color: Red, overflow: Wrap } }),
-			Ui.spacer(),
-			Ui.button(
-				"Clear Completed",
-				{
-					enabled: counts.map(|{ open, total }| open < total),
-					on_press: Engine.handle_by(cells.todos.rows.signal(), |todos, _| cleared(todos)),
-				},
-			),
-			menus(only),
-			copy_command(Cut, only),
-			copy_command(Copy, only),
-			paste_command(only),
-			delete_command(only),
-		],
+	Ui.box(
+		Look.footer,
+		Ui.hstack(
+			{},
+			[
+				Ui.text({ counts, loading: cells.loading.signal() }.Signal.map(|at| if (at.loading == Here) "${at.counts.open.to_str()} of ${at.counts.total.to_str()} left" else ""), Look.quiet),
+				# VoiceOver reads this when it changes, so it stays on the page.
+				Ui.status_text(cells.message.signal(), { text: Look.trouble }),
+				Ui.spacer(),
+				Ui.button(
+					"Clear Completed",
+					{
+						enabled: counts.map(|{ open, total }| open < total),
+						bezel: Borderless,
+						tint: Look.pen,
+						on_press: Engine.handle_by(cells.todos.rows.signal(), |todos, _| cleared(todos)),
+					},
+				),
+				menus(only),
+				copy_command(Cut, only),
+				copy_command(Copy, only),
+				paste_command(only),
+				delete_command(only),
+			],
+		),
 	)
 }
 
@@ -939,7 +937,7 @@ reminder_news = || {
 	Engine.when(
 		news.map(|what| what != Nothing),
 		|| Ui.hstack(
-			{ spacing: 8 },
+			{ spacing: 8, padding: Look.notice },
 			[
 				Ui.text(
 					news.map2(
@@ -952,7 +950,7 @@ reminder_news = || {
 							Nothing => ""
 						},
 					),
-					{ style: Subheadline, color: SecondaryLabel, overflow: Wrap },
+					{ ..Look.quiet, overflow: Wrap },
 				),
 				allow_button(news.map(|what| what == NoneYet)),
 			],
@@ -980,34 +978,41 @@ task_list = || {
 	filter = cells.filter.signal()
 	counts = both_counts()
 	Ui.vstack(
-		{ spacing: 8, align: Fill, height: Fill },
+		{ spacing: 0, align: Fill, height: Fill },
 		[
-			# tag::filter-control[]
-			Ui.segmented(
-				filter.map(Todos.filter_name),
-				{
-					label: "To-do filter",
-					choices: Engine.const([{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }]),
-					on_change: Engine.handle(|key| [cells.filter.update(|held| Todos.filter_from_name(key) ?? held)]),
-					width: Fill,
-				},
+			Ui.vstack(
+				{ spacing: 12, align: Fill, padding: Look.part },
+				[
+					# tag::filter-control[]
+					Ui.segmented(
+						filter.map(Todos.filter_name),
+						{
+							label: "To-do filter",
+							choices: Engine.const([{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "done", label: "Done" }]),
+							on_change: Engine.handle(|key| [cells.filter.update(|held| Todos.filter_from_name(key) ?? held)]),
+							tint: Look.stamp,
+							width: Fill,
+						},
+					),
+					# end::filter-control[]
+					# tag::aggregate-checkbox[]
+					Ui.aggregate_checkbox(
+						"Mark all as done",
+						{
+							state: counts.map(Todos.all_done),
+							enabled: counts.map(|{ total, .. }| total > 0),
+							on_change: Engine.handle_by(cells.todos.rows.signal(), all_marked),
+							tint: Look.stamp,
+						},
+					),
+					# end::aggregate-checkbox[]
+				],
 			),
-			# end::filter-control[]
-			# tag::aggregate-checkbox[]
-			Ui.aggregate_checkbox(
-				"Mark all as done",
-				{
-					state: counts.map(Todos.all_done),
-					enabled: counts.map(|{ total, .. }| total > 0),
-					on_change: Engine.handle_by(cells.todos.rows.signal(), all_marked),
-				},
-			),
-			# end::aggregate-checkbox[]
 			Engine.when(
 				{ filter, counts }.Signal.map(|at| Todos.has_any(at.filter, at.counts)),
 				# tag::ordered-list[]
 				|| Ui.ordered_list(
-					{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, filter: filter.map(Todos.filter_name) },
+					{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, border: NoBorder, background: Look.card, tint: Look.stamp, grid: { rows: Solid }, filter: filter.map(Todos.filter_name) },
 					# A task that the user drags is one step to undo, as with the menu.
 					SelectOne({
 						table: cells.todos,
@@ -1017,7 +1022,7 @@ task_list = || {
 					|key, todo| row(key, todo.signal()),
 				),
 				# end::ordered-list[]
-				|| Ui.box(theme.no_rows, empty(filter)),
+				|| empty(filter),
 			),
 		],
 	)
@@ -1031,7 +1036,7 @@ empty = |filter|
 		{ spacing: 8, align: Center, width: Fill, height: FillAtLeast(220), padding: All(24) },
 		[
 			Ui.spacer(),
-			Ui.image("checkmark.circle", { style: LargeTitle, color: SecondaryLabel }),
+			Ui.image("checkmark.circle", Look.empty_symbol),
 			Ui.text(
 				filter.map(
 					|chosen| match chosen {
@@ -1040,7 +1045,7 @@ empty = |filter|
 						Done => "Nothing done yet"
 					},
 				),
-				{ style: Headline },
+				Look.empty_title,
 			),
 			Ui.text(
 				filter.map(
@@ -1050,7 +1055,7 @@ empty = |filter|
 						Done => "Check off a task and it will appear here."
 					},
 				),
-				{ style: Subheadline, color: SecondaryLabel },
+				Look.quiet,
 			),
 			Ui.spacer(),
 		],
@@ -1067,7 +1072,7 @@ row = |key, held| {
 	due_status = { task: held, clock: cells.calendar_clock.signal().map(|clock| { today: clock.today, region: clock.region }) }.Signal
 
 	Ui.table_row(
-		{ spacing: 8, padding: Axes({ horizontal: 8, vertical: 7 }) },
+		{ spacing: 10, padding: Look.row },
 		[
 			Ui.checkbox(
 				title,
@@ -1076,18 +1081,26 @@ row = |key, held| {
 					on_change: edit(key, held, |was, checked| { ..was, state: if (checked) Done else Open }),
 					# The name still identifies this checkbox to VoiceOver.
 					title_display: Hidden,
+					tint: Look.stamp,
 				},
 			),
 			# The editor keeps its draft until commit. Only this row's title
 			# can change, and a blank commit restores the previous title.
 			# tag::rename-task[]
-			Ui.editable_text(title, { on_commit: edit(key, held, Todos.retitle), squeeze: Yield }),
+			Ui.editable_text(
+				title,
+				{
+					on_commit: edit(key, held, Todos.retitle),
+					color: done.map(|is_done| Look.task(if (is_done) Done else Open)),
+					squeeze: Yield,
+				},
+			),
 			# end::rename-task[]
 			Engine.when(
 				held.map(|task| task.due != NoDueDate),
 				|| Ui.text_s(
 					due_status.map(|{ task, clock }| due_text(task, clock)),
-					due_status.map(|{ task, clock }| { style: Caption1, color: if (Todos.overdue(task, clock.today)) Red else SecondaryLabel }),
+					due_status.map(|{ task, clock }| Look.due(if (Todos.overdue(task, clock.today)) Late else InTime)),
 				),
 				|| Ui.empty(),
 			),
@@ -1156,9 +1169,9 @@ details = |key, task| {
 			edge: Leading,
 			on_dismiss: Engine.handle_by({ key, changed }.Signal.map(|at| at), |at, _| if (at.changed) [] else [close(at.key)]),
 			content: || Ui.vstack(
-				{ spacing: 8, padding: All(12) },
+				{ spacing: 8, padding: All(16), width: Fixed(300) },
 				[
-					Ui.text(task.map(|item| item.title), { style: Headline }),
+					Ui.text(task.map(|item| item.title), Look.details_title),
 					schedule(key, task),
 					Ui.text_area(text, { label: "Task notes", on_input: Engine.handle_by(key, write) }),
 					Ui.hstack(
@@ -1221,6 +1234,7 @@ schedule = |key, task| {
 				"Has due date",
 				{
 					checked: has_due,
+					tint: Look.stamp,
 					on_change: edit(key, task, dated).from_payload_by(today, |date, active| if (active) Due(date) else NoDueDate),
 				},
 			),
@@ -1237,6 +1251,7 @@ schedule = |key, task| {
 				"Remind me",
 				{
 					checked: remind,
+					tint: Look.stamp,
 					# Ask for the permission here, where the user sees what it is for. macOS
 					# shows its dialog only the first time.
 					on_change: edit_and(

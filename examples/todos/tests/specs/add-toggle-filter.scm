@@ -69,42 +69,46 @@
     (expect-checked (checkbox "Buy milk") true)
     (expect-checked (checkbox "Read a chapter") true)
     (expect-absent (checkbox "Walk the dog"))
-    (expect-dump (window :width 520 :height 640 :title _ :subtitle "3 items left"
+    (expect-dump (window :width 520 :height 640 :background adaptive:fcfdff:181c2c :title-bar over-content :title _ :subtitle "3 items left"
                    (vstack :views 1
                      (vstack :views 2
-                       (text "To-Do" :text-style large-title :weight bold)
+                       (box :border "sides:0 0 2 0:adaptive:e0626b:d9666f" :fill clear
+                         (text "To-Do" :color adaptive:1f2650:e6eaf9 :text-style large-title :weight bold))
                        (vstack :views 5
                          (form :views 1
-                           (hstack :views 2
-                             (text-field "")
-                             (button "Add")))
-                         (vstack :views 3
-                           (segmented :items ("All" "Active" "Done") :selected "Done")
-                           (checkbox "Mark all as done" :checked mixed)
-                           (list :rows 2 :with-views 2 :height 378 :visible-from 0 :visible-to 1
+                           (box :border "sides:0 0 1 0:separator" :fill clear
+                             (hstack :views 2
+                               (text-field "" :border none :color adaptive:1f2650:e6eaf9)
+                               (button "Add" :tint adaptive:5a62e0:6f78f0))))
+                         (vstack :views 2
+                           (vstack :views 2
+                             (segmented :items ("All" "Active" "Done") :selected "Done" :tint adaptive:5a62e0:6f78f0)
+                             (checkbox "Mark all as done" :checked mixed :tint adaptive:5a62e0:6f78f0))
+                           (list :rows 2 :with-views 2 :height 414 :visible-from 0 :visible-to 1 :background adaptive:fcfdff:181c2c :border none :grid "solid none" :tint adaptive:5a62e0:6f78f0
                              (row :views 4
-                               (checkbox "Buy milk" :checked #t)
+                               (checkbox "Buy milk" :checked #t :tint adaptive:5a62e0:6f78f0)
                                (editable-text "Buy milk")
                                (tooltip "Remove Buy milk"
                                  (button "Remove Buy milk"))
                                (popover :presentation dismissed
                                  (button "Details for Buy milk")))
                              (row :views 4
-                               (checkbox "Read a chapter" :checked #t)
+                               (checkbox "Read a chapter" :checked #t :tint adaptive:5a62e0:6f78f0)
                                (editable-text "Read a chapter")
                                (tooltip "Remove Read a chapter"
                                  (button "Remove Read a chapter"))
                                (popover :presentation dismissed
                                  (button "Details for Read a chapter")))))
-                         (hstack :views 8
-                           (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
-                           (status-text "" :color red)
-                           (spacer)
-                           (button "Clear Completed")
-                           (edit-command)
-                           (edit-command)
-                           (paste-text)
-                           (edit-command))
+                         (box :border "sides:1 0 0 0:separator" :fill clear
+                           (hstack :views 8
+                             (text "3 of 5 left" :color adaptive:59627f:a6b0ce :design monospaced-digits :text-style subheadline)
+                             (status-text "" :color adaptive:b3202c:ff9296)
+                             (spacer)
+                             (button "Clear Completed" :tint adaptive:4149c4:a9b1ff)
+                             (edit-command)
+                             (edit-command)
+                             (paste-text)
+                             (edit-command)))
                          (edit-command)
                          (edit-command))))
                    (dock-tile :badge "3")))
