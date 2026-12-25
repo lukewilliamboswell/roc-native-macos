@@ -15,8 +15,8 @@ Feedback := [].{
 	view = || Engine.state(
 		{ export: Ready, asks: Nothing, typed: "", pages: ["Cover", "Contents", "Harbour map"], said: "" },
 		|sample| Samples.page([
-			|theme| Samples.group(theme, "Work that takes a while", [progress(theme, sample)]),
-			|theme| Samples.group(theme, "Ask, warn and answer", [questions(theme, sample)]),
+			|theme| Samples.group(theme, 0, "Work that takes a while", |own| [progress(own, sample)]),
+			|theme| Samples.group(theme, 1, "Ask, warn and answer", |own| [questions(own, sample)]),
 		]),
 	)
 

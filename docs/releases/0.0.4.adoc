@@ -1262,8 +1262,8 @@ A `Ui.box` can have a material (`fill: Material(Popover)`) or a gradient as its 
 single sides (`Sides`). Breaking: `fill` takes the new `Ui.BoxFill`, so a colour that an app holds as a `Ui.Color` goes in
 `Solid(color)`. A named colour stays as it is. See xref:../ui.adoc#box-looks[Fill, border and shadow of a box].
 
-AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for creative tools and *Paper*
-a calm one to read and write in, beside the look of the system.
+AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for creative tools, *Paper*
+a calm one to read and write in and *Playful* a friendly one with four colours, beside the look of the system.
 
 `Ui.list` and the other list builders, `Ui.outline`, `Ui.tiles`, `Ui.table_tiles` and `Ui.text_area` take `border: NoBorder`, which leaves
 out AppKit's frame, and a `background` colour. The header of a table takes an opaque one too.

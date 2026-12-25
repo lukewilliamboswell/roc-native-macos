@@ -46,12 +46,17 @@ Samples := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	page = |groups| Ui.scroll({ width: Fill, height: Fill }, Samples.at_edges(Flowing, groups.map(Samples.themed)))
 
-	group : Theme, Str, List(Elem(ctx)) -> Elem(ctx)
-	group = |theme, title, content| {
-		parts = Ui.vstack({ spacing: theme.space.parts, align: Fill, width: Fill }, content)
+	## Samples under a title. The place among the groups of the page chooses the colour,
+	## in a theme that has several, and what is in the group gets the theme in that colour.
+	group : Theme, U64, Str, (Theme -> List(Elem(ctx))) -> Elem(ctx)
+	group = |whole, place, title, content| {
+		theme = whole.at(place)
+		heading = Ui.text(Engine.const(title), theme.type.heading)
+		parts = Ui.vstack({ spacing: theme.space.parts, align: Fill, width: Fill }, content(theme))
 		match theme.group {
 			GroupBox => Ui.group_box({ title: Engine.const(title), width: Fill }, parts)
-			Titled(panel) => Ui.vstack({ spacing: theme.space.title, align: Fill, width: Fill }, [Ui.text(Engine.const(title), theme.type.heading), Ui.box(panel, parts)])
+			Titled(box) => Ui.vstack({ spacing: theme.space.title, align: Fill, width: Fill }, [heading, Ui.box(box, parts)])
+			Card(box) => Ui.box(box, Ui.vstack({ spacing: theme.space.parts, align: Fill, width: Fill }, [heading, parts]))
 		}
 	}
 

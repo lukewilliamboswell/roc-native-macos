@@ -12,16 +12,16 @@ Inputs := [].{
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Samples.page([
-		|theme| Samples.group(theme, "One line", [lines(theme)]),
-		|theme| Samples.group(theme, "Several words or lines", [longer(theme)]),
+		|theme| Samples.group(theme, 0, "One line", |own| [lines(own)]),
+		|theme| Samples.group(theme, 1, "Several words or lines", |own| [longer(own)]),
 		|theme| Samples.columns(
 			theme,
 			[
 				[
-					Samples.group(theme, "Dates and times", [dates(theme)]),
-					Samples.group(theme, "In colours of the app’s own", [plain(theme)]),
+					Samples.group(theme, 2, "Dates and times", |own| [dates(own)]),
+					Samples.group(theme, 3, "In colours of the app’s own", |own| [plain(own)]),
 				],
-				[Samples.group(theme, "A day in the calendar", [calendar(theme)])],
+				[Samples.group(theme, 4, "A day in the calendar", |own| [calendar(own)])],
 			],
 		),
 	])

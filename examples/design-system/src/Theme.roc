@@ -10,6 +10,10 @@ Theme := {
 	## `board` has the two of a chequered sheet.
 	palette : { secondary : Ui.Color, line : Ui.Color, raised : Ui.Color, brand : Ui.Color, brand_bezel : Ui.Color, danger : Ui.Color, symbol : Ui.Color, board : { one : Ui.Color, other : Ui.Color } },
 
+	## The strong colours that the groups of a page and the categories take in turn, each as
+	## `brand` and `brand_bezel`. A theme without any has the one of its palette everywhere.
+	colours : List({ brand : Ui.Color, brand_bezel : Ui.Color }),
+
 	## The texts, by what they are for.
 	type : {
 		title : Ui.TextProps,
@@ -38,9 +42,12 @@ Theme := {
 	## side by side, and between things side by side that have little to do with each other.
 	space : { page : { top : U32, sides : U32, bottom : U32 }, groups : U32, title : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32, apart : U32 },
 
-	## How samples that belong together are held: by AppKit’s group box, or by a box
-	## of the theme under their title. The box can be no more than a line.
-	group : [GroupBox, Titled(Ui.BoxProps)],
+	## What is around the title of the page.
+	header : Ui.BoxProps,
+
+	## How samples that belong together are held: by AppKit’s group box, by a box of the
+	## theme under their title, or by one around both. The box can be no more than a line.
+	group : [GroupBox, Titled(Ui.BoxProps), Card(Ui.BoxProps)],
 
 	## A framed item, and a word in a frame.
 	card : Ui.BoxProps,
@@ -64,17 +71,18 @@ Theme := {
 	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
 }.{
 
-	Name : [System, Studio, Paper]
+	Name : [System, Studio, Paper, Playful]
 
 	## In the order of the menu.
 	names : List(Name)
-	names = [System, Studio, Paper]
+	names = [System, Studio, Paper, Playful]
 
 	named : Name -> Theme
 	named = |name| match name {
 		System => system
 		Studio => studio
 		Paper => paper
+		Playful => playful
 	}
 
 	word : Name -> Str
@@ -82,6 +90,20 @@ Theme := {
 		System => "System"
 		Studio => "Studio"
 		Paper => "Paper"
+		Playful => "Playful"
+	}
+
+	## The theme as one group or one category has it: the colours of the theme go round
+	## by place, on the title and on the controls that show a value or a choice.
+	at : Theme, U64 -> Theme
+	at = |theme, place| match theme.colours.get(if (theme.colours.is_empty()) 0 else place % theme.colours.len()) {
+		Err(_) => theme
+		Ok({ brand, brand_bezel }) => {
+			..theme,
+			palette: { ..theme.palette, brand, brand_bezel, symbol: brand },
+			type: { ..theme.type, heading: { ..theme.type.heading, color: brand }, number: { ..theme.type.number, color: brand } },
+			control: { ..theme.control, tint: Tinted(brand), bezel: Tinted(brand_bezel) },
+		}
 	}
 
 	from_word : Str -> Try(Name, [UnknownTheme(Str)])
@@ -103,10 +125,15 @@ Theme := {
 	swatch = |fill| { fill: Solid(fill), border: Line({ color: Separator, width: 1 }), radius: 5, padding: Zero }
 }
 
+## A title that stands on the ground of the window.
+plain_header : Ui.BoxProps
+plain_header = { fill: Clear, radius: 0, padding: Zero, width: Fill }
+
 ## AppKit’s own look. It follows the accent colour and every setting of the person.
 system : Theme
 system = {
 	palette: { secondary: SecondaryLabel, line: Separator, raised: TextBackground, brand: Purple, brand_bezel: Purple, danger: Red, symbol: Accent, board: { one: ControlBackground, other: UnderPageBackground } },
+	colours: [],
 	type: {
 		title: { style: LargeTitle, weight: Bold },
 		summary: { color: SecondaryLabel, overflow: Wrap, width: Fill },
@@ -125,6 +152,7 @@ system = {
 	window: Opaque,
 	sidebar: Standard,
 	space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
+	header: plain_header,
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
@@ -140,6 +168,7 @@ studio = {
 	quiet = Ui.TextProps.{ style: Subheadline, color: of(studio_shades.secondary) }
 	{
 		palette: { secondary: of(studio_shades.secondary), line: of(studio_shades.line), raised: of(studio_shades.raised), brand: of(studio_shades.brand), brand_bezel: of(studio_shades.bezel), danger: of(studio_shades.danger), symbol: of(studio_shades.brand), board: { one: of(studio_shades.panel), other: of(studio_shades.raised) } },
+		colours: [],
 		type: {
 			title: { style: Title2, weight: Semibold, color: of(studio_shades.label) },
 			summary: { ..quiet, overflow: Wrap, width: Fill },
@@ -158,6 +187,7 @@ studio = {
 		window: Solid(of(studio_shades.ground)),
 		sidebar: Solid(of(studio_shades.sidebar)),
 		space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
+		header: plain_header,
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
@@ -183,6 +213,7 @@ paper = {
 	quiet = Ui.TextProps.{ color: of(paper_shades.secondary) }
 	{
 		palette: { secondary: of(paper_shades.secondary), line: of(paper_shades.line), raised: of(paper_shades.raised), brand: of(paper_shades.brand), brand_bezel: of(paper_shades.bezel), danger: of(paper_shades.danger), symbol: of(paper_shades.secondary), board: { one: of(paper_shades.ground), other: of(paper_shades.raised) } },
+		colours: [],
 		type: {
 			title: { size: Fixed(30), design: Serif, color: of(paper_shades.label) },
 			summary: { ..quiet, style: Title3, design: Serif, overflow: Wrap, width: Fill },
@@ -201,6 +232,7 @@ paper = {
 		window: Solid(of(paper_shades.ground)),
 		sidebar: Solid(of(paper_shades.sidebar)),
 		space: { page: { top: 28, sides: 40, bottom: 28 }, groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
+		header: plain_header,
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
@@ -215,6 +247,53 @@ paper = {
 			padding: Axes({ horizontal: 4, vertical: 6 }),
 		},
 		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+	}
+}
+
+## A friendly tool to learn with or to plan a trip: round letters, soft cards and four strong
+## colours that take turns, so that a person finds a group again by its colour. The title of
+## the page has the only gradient. In the dark it is an evening sky.
+playful : Theme
+playful = {
+	round = Ui.TextProps.{ design: Rounded, color: of(playful_shades.label) }
+	quiet = { ..round, color: of(playful_shades.secondary) }
+	{ violet, .. } = playful_colours
+	{
+		palette: { secondary: of(playful_shades.secondary), line: of(playful_shades.line), raised: of(playful_shades.raised), brand: of(violet.brand), brand_bezel: of(violet.bezel), danger: of(playful_shades.danger), symbol: of(violet.brand), board: { one: of(playful_shades.card), other: of(playful_shades.raised) } },
+		colours: [playful_colours.violet, playful_colours.raspberry, playful_colours.blue, playful_colours.orange].map(|{ brand, bezel }| { brand: of(brand), brand_bezel: of(bezel) }),
+		type: {
+			title: { ..round, size: Fixed(30), weight: Bold },
+			summary: { ..quiet, size: Fixed(14), overflow: Wrap, width: Fill },
+			heading: { ..round, style: Title3, weight: Bold },
+			subheading: { ..round, style: Title3, weight: Semibold },
+			sample: { ..round, style: Title3 },
+			name: { ..round, size: Fixed(14), weight: Semibold },
+			body: round,
+			quiet,
+			note: { ..quiet, overflow: Wrap, width: Fill },
+			said: quiet,
+			caption: { ..quiet, style: Subheadline },
+			number: { ..round, size: Fixed(15), weight: Semibold, digits: Monospaced },
+			code: { ..quiet, style: Subheadline, design: Monospaced },
+		},
+		window: Solid(of(playful_shades.ground)),
+		sidebar: Solid(of(playful_shades.sidebar)),
+		space: { page: { top: 16, sides: 24, bottom: 28 }, groups: 18, title: 8, parts: 14, rows: 14, details: 10, lines: 10, controls: 14, apart: 24 },
+		header: { fill: Gradient({ colors: [of(playful_shades.dawn), of(playful_shades.dusk)], direction: ToTrailing }), radius: 20, padding: Axes({ horizontal: 20, vertical: 16 }), width: Fill },
+		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),
+		rows: {
+			frame: Framed({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(8), width: Fill, height: Fill }),
+			border: NoBorder,
+			background: of(playful_shades.card),
+			grid: {},
+			tint: Tinted(of(violet.bezel)),
+			least_height: 32,
+			padding: Axes({ horizontal: 4, vertical: 4 }),
+		},
+		card: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 10 }) },
+		tag: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 6 }) },
+		field: { border: NoBorder({ color: of(playful_shades.label) }), box: { fill: Solid(of(playful_shades.raised)), radius: 12, padding: Axes({ horizontal: 12, vertical: 7 }) }, every: Bool.True, writing: Rounded },
+		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -255,6 +334,32 @@ paper_shades = {
 	danger: { light: 0xB3261A, dark: 0xFF8A73 },
 }
 
+## Lavender under white cards, and in the dark a deep violet. The title stands on the gradient from `dawn` to `dusk`.
+playful_shades : { ground : Shade, sidebar : Shade, card : Shade, raised : Shade, dawn : Shade, dusk : Shade, line : Shade, label : Shade, secondary : Shade, danger : Shade }
+playful_shades = {
+	ground: { light: 0xF4F1FE, dark: 0x1A1536 },
+	sidebar: { light: 0xE9E3FC, dark: 0x140F2C },
+	card: { light: 0xFFFFFF, dark: 0x2A2352 },
+	raised: { light: 0xEEE9FC, dark: 0x382F6A },
+	dawn: { light: 0xE0D4FF, dark: 0x43338A },
+	dusk: { light: 0xFFD6E4, dark: 0x6A2C5E },
+	line: { light: 0xD9D0F3, dark: 0x4A4084 },
+	label: { light: 0x241C45, dark: 0xF3EFFF },
+	secondary: { light: 0x5D5480, dark: 0xBDB3E0 },
+	danger: { light: 0xC4281C, dark: 0xFF8A80 },
+}
+
+## `bezel` is for white titles, so in the dark it is deeper than `brand`, which is for text and signs.
+playful_colours : { violet : Ink, raspberry : Ink, blue : Ink, orange : Ink }
+playful_colours = {
+	violet: { brand: { light: 0x6A3FD0, dark: 0xBBA6FF }, bezel: { light: 0x6A3FD0, dark: 0x7F5AE6 } },
+	raspberry: { brand: { light: 0xC2255C, dark: 0xFF95B8 }, bezel: { light: 0xC2255C, dark: 0xD23C72 } },
+	blue: { brand: { light: 0x0A6CB0, dark: 0x7CC8FF }, bezel: { light: 0x0A6CB0, dark: 0x1579BE } },
+	orange: { brand: { light: 0xAD4B00, dark: 0xFFBC70 }, bezel: { light: 0xAD4B00, dark: 0xB85A0A } },
+}
+
+Ink : { brand : Shade, bezel : Shade }
+
 ## Whether every text can be read on every ground in light and dark.
 can_read : List(Shade), List(Shade) -> Bool
 can_read = |texts, grounds| texts.all(
@@ -271,9 +376,19 @@ expect {
 	can_read([label, secondary, brand, danger], [ground, raised])
 }
 
+expect {
+	{ ground, sidebar, card, raised, dawn, dusk, label, secondary, danger, .. } = playful_shades
+	{ violet, raspberry, blue, orange } = playful_colours
+	can_read([label, secondary], [ground, sidebar, card, raised, dawn, dusk]) and can_read([danger], [card]) and can_read([violet, raspberry, blue, orange].map(|ink| ink.brand), [card, raised, ground])
+}
+
 ## AppKit writes a white title on the bezel in both looks, and the bezel stands out from what it is on.
-expect [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].all(
-	|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
-)
+expect {
+	{ violet, raspberry, blue, orange } = playful_colours
+	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].concat([violet, raspberry, blue, orange].map(|ink| (ink.bezel, playful_shades.card)))
+	bezels.all(
+		|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
+	)
+}
 
 expect Theme.names.all(|name| Theme.from_word(Theme.word(name)) == Ok(name)) and Theme.from_word("Neon") == Err(UnknownTheme("Neon"))

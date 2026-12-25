@@ -14,6 +14,10 @@ Catalog := [].{
 	all : List(Category)
 	all = [Appearance, Buttons, Selection, Inputs, Collections, Layout, Feedback, Tokens]
 
+	## Where a category stands in the sidebar, from 0.
+	place : Category -> U64
+	place = |category| Catalog.all.find_first_index(|other| other == category) ?? 0
+
 	entries : List(Entry)
 	entries = Catalog.all.map(Catalog.about)
 

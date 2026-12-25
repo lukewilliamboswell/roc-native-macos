@@ -132,7 +132,7 @@ sidebar = || {
 								on_select: Engine.handle_by(item, |{ entry, .. }, _| State.show(entry.category)),
 							},
 							[
-								Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image_s(Catalog.about(shown).symbol, State.cells.theme.signal().map(|name| { color: Theme.named(name).palette.symbol }))),
+								Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image_s(Catalog.about(shown).symbol, State.cells.theme.signal().map(|name| { color: Theme.named(name).at(Catalog.place(shown)).palette.symbol }))),
 								Ui.text(item.map(|{ entry, .. }| entry.title), {}),
 								Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { ..Theme.in_row.quiet, style: Caption1 }),
 							],
@@ -161,8 +161,16 @@ content = || {
 			Samples.at_edges(
 				Above,
 				[
-					Samples.text(about.map(|{ title, .. }| title), |theme| theme.type.title),
-					Samples.text(about.map(|{ summary, .. }| summary), |theme| theme.type.summary),
+					Ui.box_s(
+						State.cells.theme.signal().map(|name| Theme.named(name).header),
+						Ui.vstack(
+							{ spacing: 4, align: Fill, width: Fill },
+							[
+								Samples.text(about.map(|{ title, .. }| title), |theme| theme.type.title),
+								Samples.text(about.map(|{ summary, .. }| summary), |theme| theme.type.summary),
+							],
+						),
+					),
 				],
 			),
 			# Only the shown category is on the page.

@@ -61,10 +61,10 @@ Tokens := [].{
 		State.cells.theme.signal().map(|name| Ui.VStackProps.{ spacing: Theme.named(name).space.groups, align: Fill, width: Fill, height: Fill }),
 		[
 			finder(),
-			Samples.themed(|theme| Samples.group(theme, "The font and the symbols of the system", [looks(theme)])),
+			Samples.themed(|theme| Samples.group(theme, 0, "The font and the symbols of the system", |own| [looks(own)])),
 			Engine.state(
 				{ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 },
-				|sample| Samples.themed(|theme| Samples.group(theme, "The four sizes of a control", [sizes(theme, sample)])),
+				|sample| Samples.themed(|theme| Samples.group(theme, 1, "The four sizes of a control", |own| [sizes(own, sample)])),
 			),
 		],
 	)

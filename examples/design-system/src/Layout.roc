@@ -14,12 +14,12 @@ Layout := [].{
 	view = || Engine.state(
 		{ is_open: Bool.False, page: "Page", is_landscape: Bool.False, has_bleed: Bool.True, part: "Contents", remark: "Move the harbour map to the middle, where the staples are." },
 		|sample| Samples.page([
-			|theme| Samples.group(theme, "Panes to divide", [panes(theme)]),
-			|theme| Samples.group(theme, "Up to the edges of a panel", [edges(theme, sample)]),
-			|theme| Samples.columns(theme, [[Samples.group(theme, "Settings", [settings(theme, sample)])], [Samples.group(theme, "Pages of the same kind", [pages(theme, sample)])]]),
-			|theme| Samples.group(theme, "What fits in the window", [flow(theme), swatches(theme)]),
-			|theme| Samples.group(theme, "Panels", [panels(theme)]),
-			|theme| Samples.group(theme, "Larger than its space", [drawing(theme)]),
+			|theme| Samples.group(theme, 0, "Panes to divide", |own| [panes(own)]),
+			|theme| Samples.group(theme, 1, "Up to the edges of a panel", |own| [edges(own, sample)]),
+			|theme| Samples.columns(theme, [[Samples.group(theme, 2, "Settings", |own| [settings(own, sample)])], [Samples.group(theme, 3, "Pages of the same kind", |own| [pages(own, sample)])]]),
+			|theme| Samples.group(theme, 4, "What fits in the window", |own| [flow(own), swatches(own)]),
+			|theme| Samples.group(theme, 5, "Panels", |own| [panels(own)]),
+			|theme| Samples.group(theme, 6, "Larger than its space", |own| [drawing(own)]),
 		]),
 	)
 

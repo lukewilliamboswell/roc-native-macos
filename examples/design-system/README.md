@@ -4,8 +4,8 @@ Choose the control for a Mac app, and try it before you build it. The gallery sh
 the system's own controls in eight categories. Turn the samples off to see how they
 look when they can't be used, switch between light and dark, and compare the four
 sizes of a control. View > Theme gives the whole window another look: *System* is
-AppKit’s own, *Studio* is dense and dark for creative tools, and *Paper* is a calm page to
-read and write on. Each has a light and a dark form. The inspector says when to use each control.
+AppKit’s own, *Studio* is dense and dark for creative tools, *Paper* is a calm page to
+read and write on, and *Playful* has soft cards in four colours. Each has a light and a dark form. The inspector says when to use each control.
 
 Keep a palette of your own colours beside the system's. Pick a colour, name it, put
 the colours in order, and see how well they can be read on each other. A second

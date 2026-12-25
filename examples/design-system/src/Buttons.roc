@@ -15,10 +15,10 @@ Buttons := [].{
 	view = || Engine.state(
 		{ did: "Nothing yet", is_help_open: Bool.False, span: "Week", volume: 60 },
 		|sample| Samples.page([
-			|theme| Samples.columns(theme, [[Samples.group(theme, "What a button does", [roles(theme, sample), Ui.status_text(sample.signal().map(|{ did, .. }| "Last action: ${did}"), { text: theme.type.quiet })])], [Samples.group(theme, "Help and links", [help(theme, sample)])]]),
-			|theme| Samples.group(theme, "How a button is drawn", [bezels(theme, sample)]),
-			|theme| Samples.group(theme, "A colour of the app’s own", [tints(theme, sample)]),
-			|theme| Samples.group(theme, "Several actions", [menus(theme, sample)]),
+			|theme| Samples.columns(theme, [[Samples.group(theme, 0, "What a button does", |own| [roles(own, sample), Ui.status_text(sample.signal().map(|{ did, .. }| "Last action: ${did}"), { text: own.type.quiet })])], [Samples.group(theme, 1, "Help and links", |own| [help(own, sample)])]]),
+			|theme| Samples.group(theme, 2, "How a button is drawn", |own| [bezels(own, sample)]),
+			|theme| Samples.group(theme, 3, "A colour of the app’s own", |own| [tints(own, sample)]),
+			|theme| Samples.group(theme, 4, "Several actions", |own| [menus(own, sample)]),
 		]),
 	)
 

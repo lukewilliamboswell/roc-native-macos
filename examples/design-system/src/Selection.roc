@@ -32,13 +32,13 @@ Selection := [].{
 				theme,
 				[
 					[
-						Samples.group(theme, "On or off", [switches(theme, sample)]),
-						Samples.group(theme, "A value in a range", [ranges(theme, sample)]),
+						Samples.group(theme, 0, "On or off", |own| [switches(own, sample)]),
+						Samples.group(theme, 1, "A value in a range", |own| [ranges(own, sample)]),
 					],
 					[
-						Samples.group(theme, "One of several", [choices(theme, sample)]),
-						Samples.group(theme, "How much there is", [levels(theme, sample)]),
-						Samples.group(theme, "A colour of the app’s own", [tinted(theme, sample)]),
+						Samples.group(theme, 2, "One of several", |own| [choices(own, sample)]),
+						Samples.group(theme, 3, "How much there is", |own| [levels(own, sample)]),
+						Samples.group(theme, 4, "A colour of the app’s own", |own| [tinted(own, sample)]),
 					],
 				],
 			),
