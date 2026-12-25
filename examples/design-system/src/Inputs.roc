@@ -123,7 +123,7 @@ Inputs := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Notes"),
-					Ui.text_area(now.map(|{ notes, .. }| notes), { label: "Notes", design: theme.field.writing, on_input: change(|held, notes| { ..held, notes }), enabled: Samples.enabled() }),
+					Samples.writing(theme, now.map(|{ notes, .. }| notes), { label: "Notes", on_input: change(|held, notes| { ..held, notes }) }),
 				]),
 			],
 		)

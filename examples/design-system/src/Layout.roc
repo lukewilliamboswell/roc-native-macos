@@ -38,7 +38,7 @@ Layout := [].{
 	edges : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	edges = |theme, sample| {
-		panel = |content| Ui.box({ fill: Solid(theme.palette.raised), radius: 12, padding: Zero, border: Line({ color: theme.palette.line, width: 1 }), width: Fill }, content)
+		panel = |content| Ui.box({ fill: Solid(theme.palette.raised), radius: theme.card.radius + 4, padding: Zero, border: Line({ color: theme.palette.line, width: 1 }), width: Fill }, content)
 		parts = [{ title: "Cover", pages: "1" }, { title: "Contents", pages: "2" }, { title: "Harbour map", pages: "4 and 5" }, { title: "Tide tables", pages: "6 to 11" }]
 		Ui.hstack(
 			{ spacing: 12, distribution: FillEqually, width: Fill },
@@ -61,7 +61,7 @@ Layout := [].{
 				panel(
 					Ui.text_area(
 						sample.signal().map(|{ remark, .. }| remark),
-						{ label: "Remarks", on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
+						{ label: "Remarks", design: theme.field.writing, on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
 					),
 				),
 			],

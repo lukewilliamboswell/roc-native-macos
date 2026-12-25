@@ -232,7 +232,7 @@ Collections := [].{
 							grid: theme.rows.grid,
 							tint: theme.rows.tint,
 							min_row_height: theme.rows.least_height,
-							columns: Columns([{ key: "control", heading: "Control", width: 220 }, { key: "builder", heading: "Builder", width: 160 }, { key: "use", heading: "When to use it", width: 420 }]),
+							columns: Columns([{ key: "control", heading: "Control", width: 190 }, { key: "builder", heading: "Builder", width: 130 }, { key: "use", heading: "When to use it", width: 270 }]),
 							on_deselect: Handled(tree.update(|held| { ..held, chosen: "" })),
 							width: Fill,
 							height: Fill,

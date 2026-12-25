@@ -70,6 +70,14 @@ Samples := [].{
 	plain_field : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)
 	plain_field = |theme, draw| Ui.box(theme.field.box, draw(theme.field.border))
 
+	## Longer text in the look of the fields of the theme.
+	writing : Theme, Signal(ctx, Str), { label : Str, on_input : Engine.Handler(ctx) } -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	writing = |theme, words, { label: name, on_input }| {
+		area = |border, background| Ui.text_area(words, { label: Engine.const(name), design: theme.field.writing, border, background, on_input, enabled: Samples.enabled() })
+		if (theme.field.every) Ui.box(theme.field.box, area(NoBorder, Clear)) else area(Bezel, TextBackground)
+	}
+
 	## A list, an outline or tiles, in the frame that the theme has for them.
 	framed : Theme, Elem(ctx) -> Elem(ctx)
 	framed = |theme, content| match theme.rows.frame {

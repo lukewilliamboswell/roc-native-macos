@@ -229,7 +229,7 @@ of = |shade| Adaptive(shade)
 studio_shades : { ground : Shade, sidebar : Shade, panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
 studio_shades = {
 	ground: { light: 0xE6E7EB, dark: 0x17171A },
-	sidebar: { light: 0xDCDDE3, dark: 0x1F1F23 },
+	sidebar: { light: 0xF1F1F4, dark: 0x1F1F23 },
 	panel: { light: 0xFCFCFD, dark: 0x232327 },
 	raised: { light: 0xEDEEF1, dark: 0x323238 },
 	line: { light: 0xCFD0D6, dark: 0x3F3F47 },
