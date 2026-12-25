@@ -161,7 +161,8 @@ active appearance and settings.
 
 Use `Adaptive` when the app needs its own colours and check the contrast
 of both the light and dark values against the surrounding content. Pair
-colour with a second cue, such as a text label for an error. See
+colour with a second cue, such as a text label for an error. This holds for the
+xref:ui.adoc#tints[tint of a control] too, which VoiceOver does not say. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
 [specs="examples/media-player/tests/specs/reduced-motion.scm"]

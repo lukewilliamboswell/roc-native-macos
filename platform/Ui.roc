@@ -417,6 +417,14 @@ Ui := [].{
 	## the title as its VoiceOver label.
 	Bezel : [Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help]
 
+	## The colour that marks a control. `Standard` is AppKit's own, which is the
+	## accent colour that the user chose wherever AppKit marks something with it.
+	## `Tinted` is the app's own, for the few controls that stand for something in
+	## the app. AppKit chooses a title that can be read on it, dims it while the
+	## control is disabled and takes it away while the window is inactive. Only
+	## controls that AppKit can tint have the option (docs/ui.adoc, Tints).
+	Tint : [Standard, Tinted(Color)]
+
 	## What a button means to its window: `Default` answers Return and is
 	## drawn in the accent colour, `Cancel` answers Escape, `Destructive` is
 	## drawn as destructive.
@@ -1600,6 +1608,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : Bezel ?? Push,
 		role : ButtonRole ?? Normal,
+		tint : Tint ?? Standard,
 		icon : Icon ?? NoIcon,
 		title_display : TitleDisplay ?? Visible,
 		size : ControlSize ?? Regular,
@@ -1614,7 +1623,7 @@ Ui := [].{
 	button = |title, props|
 		Engine.element(
 			"ui-button",
-			button_attrs(role_word(props.role), Engine.on_click(props.on_press), { enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: props.height, squeeze: props.squeeze, focus_name: props.focus_name }),
+			button_attrs(role_word(props.role), Engine.on_click(props.on_press), { enabled: props.enabled, bezel: props.bezel, tint: props.tint, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: props.height, squeeze: props.squeeze, focus_name: props.focus_name }),
 			[Engine.text_s(title)],
 		)
 
@@ -1646,6 +1655,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : Bezel ?? Push,
+		tint : Tint ?? Standard,
 		icon : Icon ?? NoIcon,
 		title_display : TitleDisplay ?? Visible,
 		size : ControlSize ?? Regular,
@@ -1660,7 +1670,7 @@ Ui := [].{
 	submit_button = |title, props|
 		Engine.element(
 			"ui-button",
-			button_attrs("default", Engine.attr("submit", ""), { enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: props.height, squeeze: props.squeeze, focus_name: props.focus_name }),
+			button_attrs("default", Engine.attr("submit", ""), { enabled: props.enabled, bezel: props.bezel, tint: props.tint, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: props.height, squeeze: props.squeeze, focus_name: props.focus_name }),
 			[Engine.text_s(title)],
 		)
 
@@ -2067,6 +2077,7 @@ Ui := [].{
 		on_input : HandlerOf(ctx, I64),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
 	}
@@ -2088,6 +2099,7 @@ Ui := [].{
 				|> add_set_s("value-of", props.value_of, usual.value_of)
 				|> add_set_s("spoken", props.spoken, usual.spoken)
 				|> add_set("ticks", UiWords.slider_ticks_word(props.ticks), usual.ticks)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -2144,6 +2156,7 @@ Ui := [].{
 		on_change : [Ignored, Handled(HandlerOf(ctx, I64))] ?? Ignored,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 		width : Length ?? Auto,
 	}
 
@@ -2155,6 +2168,7 @@ Ui := [].{
 			.append(Engine.attr_s("range", props.range.map(UiWords.range_word)))
 			.append(Engine.attr_s("value", value.map(|n| n.to_str())))
 			|> add_set("style", UiWords.level_style_word(props.style), usual.level_style)
+			|> add_set("tint", tint_word(props.tint), usual.tint)
 			|> add_set_s("warning", props.warning.map(UiWords.level_threshold_word), usual.limit)
 			|> add_set_s("critical", props.critical.map(UiWords.level_threshold_word), usual.limit)
 			|> add_control(props.enabled, props.size)
@@ -2315,12 +2329,26 @@ Ui := [].{
 		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
 	}
 
+	## As `ChoiceProps`, with a colour for the selected segment.
+	SegmentedProps(ctx) := {
+		label : Signal(ctx, Str),
+		label_placement : LabelPlacement ?? Hidden,
+		focus_name : FocusName(ctx) ?? Unnamed,
+		choices : Signal(ctx, List(Choice)),
+		on_change : Handler(ctx),
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
+		width : Length ?? Auto,
+		squeeze : Squeeze ?? Standard,
+	}
+
 	## Show one segment per choice and select the first matching key.
 	## VoiceOver names the control from `props.label`.
-	segmented : Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)
+	segmented : Signal(ctx, Str), SegmentedProps(ctx) -> Elem(ctx)
 	segmented = |selected, props| {
 		labeled = { tag: "ui-segmented", label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }), focus_name: props.focus_name }
-		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }))
+		wrap_labeled(labeled, choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size }) |> add_set("tint", tint_word(props.tint), usual.tint))
 	}
 
 	## Radio buttons share the group's enabled state. The handler receives the chosen key.
@@ -2358,6 +2386,7 @@ Ui := [].{
 		page : Str -> Elem(ctx),
 		spacing : U32 ?? 16,
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 	}
 
 	## Shows the page for `selected` under a centred tab bar, with 16 points
@@ -2368,7 +2397,7 @@ Ui := [].{
 		labeled = { tag: "ui-segmented", label: props.label, placement: Hidden, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: props.focus_name }
 		look = { choices: Engine.const(props.choices), on_change: props.on_change, enabled: Engine.const(Bool.True), size: props.size }
 		# The host tells a look at another tab from a changed value by this.
-		bar = wrap_labeled(labeled, choice_attrs(labeled, selected, look).append(Engine.attr("tabs", "true")))
+		bar = wrap_labeled(labeled, choice_attrs(labeled, selected, look).append(Engine.attr("tabs", "true")) |> add_set("tint", tint_word(props.tint), usual.tint))
 		vstack(
 			{ spacing: props.spacing, align: Fill },
 			[
@@ -2787,6 +2816,7 @@ Ui := [].{
 		focus_name : FocusName(ctx) ?? Unnamed,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : Bezel ?? Push,
+		tint : Tint ?? Standard,
 		icon : Icon ?? NoIcon,
 		title_display : TitleDisplay ?? Visible,
 		size : ControlSize ?? Regular,
@@ -2801,7 +2831,7 @@ Ui := [].{
 	menu_button = |title, props|
 		Engine.element(
 			"ui-menu-button",
-			button_attrs("normal", Engine.attr_s("title", title), { enabled: props.enabled, bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name }),
+			button_attrs("normal", Engine.attr_s("title", title), { enabled: props.enabled, bezel: props.bezel, tint: props.tint, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name }),
 			[Engine.element("ui-menu", [], props.items)],
 		)
 
@@ -2965,6 +2995,7 @@ Ui := [].{
 		selection : [SingleFile, MultipleFiles] ?? SingleFile,
 		filters : List(Files.FileFilter) ?? [],
 		bezel : Bezel ?? Push,
+		tint : Tint ?? Standard,
 		icon : Icon ?? NoIcon,
 		title_display : TitleDisplay ?? Visible,
 		size : ControlSize ?? Regular,
@@ -2980,7 +3011,7 @@ Ui := [].{
 	file_button = |title, props|
 		Engine.element(
 			"ui-file-button",
-			button_attrs("normal", Engine.on_files(Change, props.on_files), { enabled: Engine.const(Bool.True), bezel: props.bezel, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name })
+			button_attrs("normal", Engine.on_files(Change, props.on_files), { enabled: Engine.const(Bool.True), bezel: props.bezel, tint: props.tint, icon: props.icon, title_display: props.title_display, size: props.size, width: props.width, height: Auto, squeeze: props.squeeze, focus_name: props.focus_name })
 				|> add_set("multiple", bool_word(props.selection == MultipleFiles), "false")
 				|> add_set("filters", FileInternal.filter_words(props.filters), ""),
 			[Engine.text_s(title)],
@@ -3593,7 +3624,7 @@ expect {
 Frame : { width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze }
 
 ## The look props every button shares.
-ButtonLook(ctx) : { enabled : Signal(ctx, Bool), bezel : Ui.Bezel, icon : Ui.Icon, title_display : Ui.TitleDisplay, size : Ui.ControlSize, width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze, focus_name : Ui.FocusName(ctx) }
+ButtonLook(ctx) : { enabled : Signal(ctx, Bool), bezel : Ui.Bezel, tint : Ui.Tint, icon : Ui.Icon, title_display : Ui.TitleDisplay, size : Ui.ControlSize, width : Ui.Length, height : Ui.Length, squeeze : Ui.Squeeze, focus_name : Ui.FocusName(ctx) }
 
 ## A label that keeps its look sends what differs from the usual look, after
 ## `attrs`.
@@ -3803,6 +3834,7 @@ usual = {
 	size: "regular",
 	role: "normal",
 	button_bezel: "push",
+	tint: "standard",
 	icon: "none",
 	title_display: "visible",
 	placeholder: "",
@@ -4096,6 +4128,7 @@ button_attrs = |role, own, props|
 		|> add_set("role", role, usual.role)
 		|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled)
 		|> add_set("bezel", bezel_word(props.bezel), usual.button_bezel)
+		|> add_set("tint", tint_word(props.tint), usual.tint)
 		|> add_set("icon", icon_word(props.icon), usual.icon)
 		|> add_set("title-display", title_display_word(props.title_display), usual.title_display)
 		|> add_set("size", control_size_word(props.size), usual.size)
@@ -4288,6 +4321,15 @@ text_align_word = |align|
 		Trailing => "trailing"
 		Justified => "justified"
 	}
+
+tint_word : Ui.Tint -> Str
+tint_word = |tint| match tint {
+	Standard => "standard"
+	Tinted(color) => color_word(color)
+}
+
+## A tint is sent only when the app gives one, and then as the word of its colour.
+expect [Standard, Tinted(Purple), Tinted(Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }))].map(tint_word) == ["standard", "purple", "adaptive:1a3359:bfd9ff"]
 
 color_word : Ui.Color -> Str
 color_word = |color|

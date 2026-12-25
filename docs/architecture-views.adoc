@@ -649,6 +649,14 @@ apply to the system font.
 `borderless` bezel sets `isBordered = false`. The `help` bezel moves the
 button’s title to its accessibility label so AppKit draws the question mark.
 
+`tint` (button, file button, menu button, slider, segmented, level)::
+`standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a
+border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor`;
+`NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button uses only
+`contentTintColor`, because AppKit keeps a dark title on the bezels of a pop-up button that it tints. A
+segmented control gets the colour for its window's appearance, again at each change of that,
+because AppKit can draw the light form of a dynamic colour in a dark window.
+
 `text` (tooltip)::
 Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.
 Empty text clears both. A text change alone skips layout.

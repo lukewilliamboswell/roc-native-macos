@@ -131,7 +131,7 @@ extension WindowHost {
         case "ui-menu-button":
             let title = Host.quote(n.attrs["title"] ?? "")
             let enabled = (n.view as? NSControl)?.isEnabled ?? (n.attrs["enabled"] != "false")
-            return ("menu-button \(title) \(localMenuItems(n))\(enabled ? "" : " :enabled #f")", [])
+            return ("menu-button \(title) \(localMenuItems(n))\(tint(n))\(enabled ? "" : " :enabled #f")", [])
         default: break
         }
         if n.name == "ui-editable-text" {
@@ -271,7 +271,7 @@ extension WindowHost {
         case let control as NSSegmentedControl:
             let titles = (0..<control.segmentCount).map { Host.quote(control.label(forSegment: $0) ?? "") }
             let chosen = control.selectedSegment >= 0 ? " :selected \(Host.quote(control.label(forSegment: control.selectedSegment) ?? ""))" : ""
-            return ("\(name) :items (\(titles.joined(separator: " ")))\(chosen)", [])
+            return ("\(name) :items (\(titles.joined(separator: " ")))\(chosen)\(tint(n))", [])
         case let toggle as NSSwitch:
             let label = Host.quote(n.controlLabel)
             return ("\(name) \(label) :checked \(toggle.state == .on ? "#t" : "#f")\(toggle.isEnabled ? "" : " :enabled #f")", [])
@@ -284,7 +284,7 @@ extension WindowHost {
                 let label = Host.quote(n.attrs["label"] ?? "")
                 return ("\(name) \(label) :expanded \(b.state == .on ? "#t" : "#f")\(b.isEnabled ? "" : " :enabled #f")", [])
             }
-            return ("\(name) \(Host.quote(Host.title(of: b, n)))\(b.isEnabled ? "" : " :enabled #f")", [])
+            return ("\(name) \(Host.quote(Host.title(of: b, n)))\(tint(n))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text" || n.name == "ui-status-text":
             let usual = ["text-style": "body", "font-size": "standard", "weight": "standard", "design": "proportional", "color": "label"]
             let font = n.attrs["font"].flatMap { _ in f.font }.map { " :font \(Host.quote($0.fontName))" } ?? ""
@@ -322,12 +322,12 @@ extension WindowHost {
             let number = level.number
             let min = number.bounds.lowerBound == 0 ? "" : " :min \(number.bounds.lowerBound)"
             let style = n.attrs["style"] ?? "continuous"
-            return ("\(name) \(label) :value \(number.value)\(min) :max \(number.bounds.upperBound) :style \(style)\(level.isEnabled ? "" : " :enabled #f")", [])
+            return ("\(name) \(label) :value \(number.value)\(min) :max \(number.bounds.upperBound) :style \(style)\(tint(n))\(level.isEnabled ? "" : " :enabled #f")", [])
         case let s as NSSlider:
             if let controlled = Host.sliderDisplayedEngineValue(s, n), Int64(exactly: s.doubleValue) != controlled {
-                return ("\(name) :value \(controlled).0", [])
+                return ("\(name) :value \(controlled).0\(tint(n))", [])
             }
-            return ("\(name) :value \(s.doubleValue)", [])
+            return ("\(name) :value \(s.doubleValue)\(tint(n))", [])
         case let s as NSScrollView where n.name == "ui-text-area":
             let text = s.documentView as? NSTextView
             return ("\(name) \(Host.quote(text?.string ?? ""))\(text?.isEditable == false ? " :enabled #f" : "")", [])
@@ -372,6 +372,8 @@ extension WindowHost {
 
     /// The look attributes among `usual`'s keys whose value is not the
     /// usual one, as ` :name value …`, so a dump shows what the app styled.
+    private func tint(_ n: Node) -> String { looks(n, ["tint": "standard"]) }
+
     func looks(_ n: Node, _ usual: [String: String]) -> String {
         let changed = usual.keys.sorted().compactMap { key in
             n.attrs[key].flatMap { $0 == usual[key] ? nil : " :\(key) \(Host.atom($0))" }

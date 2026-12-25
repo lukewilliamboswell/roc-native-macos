@@ -64,7 +64,10 @@ extension Host {
     func applyButton(_ button: NSButton, _ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
         case "title": break
-        case "bezel": setBezel(button, value ?? "push")
+        case "bezel":
+            setBezel(button, value ?? "push")
+            setTint(button, n)
+        case "tint": setTint(button, n)
         case "role":
             setRole(button, n, value ?? "normal")
         case "submit":
@@ -109,6 +112,14 @@ extension Host {
         case "help": button.bezelStyle = .helpButton
         default: fatal("bezel \(word) is not in the grammar")
         }
+    }
+
+    /// AppKit tints the bezel of a button that has one, and otherwise the title and symbol.
+    /// It chooses the colour of a title on a tinted bezel.
+    func setTint(_ button: NSButton, _ n: Node) {
+        let tint = Host.tint(n.attrs["tint"])
+        button.bezelColor = button.isBordered ? tint : nil
+        button.contentTintColor = button.isBordered ? nil : tint
     }
 
     /// `default` answers Return (as a form's submit button does), `cancel`

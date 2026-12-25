@@ -47,6 +47,7 @@ main = Engine.program_store(
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
 		"slider-marks" => slider_marks()
+		"tints" => tints()
 		"live-choices" => live_choices()
 		"pickers" => pickers()
 		"toggles" => toggles()
@@ -327,6 +328,55 @@ number_controls = ||
 			),
 		],
 	)
+
+## Each control that AppKit can tint, in a colour of the app's own. The first group
+## has the usual one, and the last is disabled.
+tints : () -> Elem(Engine.StoreRoot(_))
+tints = || {
+	level = cells.level.signal()
+	tinted = |title, tint, enabled| {
+		named = |name| Engine.const("${title} ${name}")
+		choices = Engine.const(Ui.choices(["Day", "Week"]))
+		pressed = Engine.handle(|_| [])
+		Ui.group_box(
+			{ title: Engine.const(title) },
+			Ui.vstack(
+				{},
+				[
+					Ui.hstack(
+						{},
+						[
+							Ui.button(named("button"), { tint, enabled, on_press: pressed }),
+							Ui.button(named("delete"), { tint, enabled, role: Destructive, on_press: pressed }),
+							Ui.button(named("plain"), { tint, enabled, bezel: Borderless, icon: Symbol("star.fill"), on_press: pressed }),
+							Ui.menu_button(named("menu"), { tint, enabled, bezel: Borderless, items: [] }),
+						],
+					),
+					Ui.hstack(
+						{},
+						[
+							Ui.segmented("Week", { label: named("span"), tint, enabled, choices, on_change: Engine.handle(|_| []) }),
+							Ui.slider(level, { label: named("slider"), tint, enabled, range: Engine.const({ min: 0, max: 100 }), width: Fixed(120), on_input: Engine.handle(|value| [cells.level.set(value)]) }),
+							Ui.level_indicator(level, { label: named("level"), tint, enabled, range: Engine.const({ min: 0, max: 100 }), warning: Engine.const(From(90)), width: Fixed(80) }),
+						],
+					),
+				],
+			),
+		)
+	}
+	Ui.vstack(
+		{ padding: All(12) },
+		[
+			tinted("Standard", Standard, Engine.const(Bool.True)),
+			tinted("Purple", Tinted(Purple), Engine.const(Bool.True)),
+			tinted("Yellow", Tinted(Yellow), Engine.const(Bool.True)),
+			tinted("Own", Tinted(Adaptive({ light: 0x1a3359, dark: 0xbfd9ff })), Engine.const(Bool.True)),
+			tinted("Off", Tinted(Purple), Engine.const(Bool.False)),
+			Ui.form({ on_submit: Engine.does([]) }, [Ui.submit_button("Submit", { tint: Tinted(Teal) })]),
+			Ui.tabs("One", { label: "Pages", tint: Tinted(Teal), choices: Ui.choices(["One", "Two"]), on_change: Engine.does([]), page: |page| Ui.text(Engine.const(page), {}) }),
+		],
+	)
+}
 
 ## One slider stops at its marks, and the other only shows them.
 slider_marks : () -> Elem(Engine.StoreRoot(_))

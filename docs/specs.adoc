@@ -69,6 +69,8 @@ another also `:behind #t`.
 A clean window omits the attribute.
 A window that the app hides includes `:hidden #t`.
 
+A control with a tint adds its colour, as in `(button "Publish" :tint purple)`.
+
 Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
 For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
 

@@ -116,7 +116,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.time_picker[`time_picker`] | `Signal(ctx, ClockTime), TimePickerProps(ctx) -> Elem(ctx)` | `NSDatePicker` for a time of day
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.color_well[`color_well`] | `Signal(ctx, U32), ColorWellProps(ctx) -> Elem(ctx)` | `NSColorWell`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.dropdown[`dropdown`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSPopUpButton` showing the selection
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), ChoiceProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.segmented[`segmented`] | `Signal(ctx, Str), SegmentedProps(ctx) -> Elem(ctx)` | `NSSegmentedControl` showing the selection
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.radio_group[`radio_group`] | `Signal(ctx, Str), RadioGroupProps(ctx) -> Elem(ctx)` | one radio button per choice
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.tabs[`tabs`] | `Signal(ctx, Str), TabsProps(ctx) -> Elem(ctx)` | a centred segmented control above an `Engine.switch` of pages
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image[`image`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.image_s[`image_s`] | `Str, ImageProps -> Elem(ctx)` | `NSImageView` of an SF Symbol (`"star.fill"`)
@@ -444,7 +444,7 @@ the table gives a different default. Sizes are in points.
 | `EditingMode` | `[Editable, Locked]`
 | `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `editing : Signal(ctx, EditingMode) ?? Engine.const(Editable), style : TextStyle ?? Body, color : Color ?? Label, design : Design ?? Proportional, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
 | `TextProps` | `style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Proportional, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
-| `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
+| `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, tint : Tint ?? Standard, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | Label placement | `label_placement : LabelPlacement ?? Hidden` on text, caret, secure and search fields, combo boxes, text areas, sliders, steppers, level indicators, switches, colour wells, date and time pickers, dropdowns, segmented controls, radio groups, progress bars and spinners
@@ -460,16 +460,17 @@ the table gives a different default. Sizes are in points.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
 | `AggregateCheckboxProps(ctx)` | Required `state : Signal(ctx, CheckState)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
-| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", ticks : SliderTicks ?? NoTicks, enabled, size, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", ticks : SliderTicks ?? NoTicks, enabled, size, tint : Tint ?? Standard, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 }), on_change : HandlerOf(ctx, I64)`. Defaults to `step : Signal(ctx, I64) ?? Engine.const(1), ends: Stops, enabled: true, size: Regular`.
-| `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 })`. Defaults to `style: ContinuousCapacity, warning, critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold), on_change: Ignored, enabled: true, size: Regular, width: Auto`.
+| `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 })`. Defaults to `style: ContinuousCapacity, warning, critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold), on_change: Ignored, enabled: true, size: Regular, tint: Standard, width: Auto`.
 | `DatePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, GregorianDate)` (required), `min, max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit), style : DatePickerStyle ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `TimePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, ClockTime)` (required), `precision : [Minutes, Seconds] ?? Minutes, style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : Signal(ctx, List(Choice))` and `on_change : Handler(ctx)` (required), `enabled, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `SegmentedProps(ctx)` | as `ChoiceProps`, with `tint : Tint ?? Standard`
 | `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : Signal(ctx, List(Choice)), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular`.
-| `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
+| `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, tint : Tint ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio). The picture is decoded in the background, and its place stays empty until then
 | `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
@@ -482,14 +483,14 @@ the table gives a different default. Sizes are in points.
 | `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
 | `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
-| `MenuButtonProps(ctx)` | `items : List(Elem(ctx))` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
+| `MenuButtonProps(ctx)` | `items : List(Elem(ctx))` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), bezel : Bezel ?? Push, tint : Tint ?? Standard, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `EditCommandProps(ctx)` | `on_run : Handler(ctx)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), title : EditTitle(ctx) ?? StandardTitle`
 | `EditCommand` | `[Undo, Redo, Cut, Copy, Delete]`
 | `PasteFilesProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `folders : [Refuse, Take] ?? Refuse, pictures : [Skip, Take] ?? Skip`
 | `PasteTextProps(ctx)` | `on_text : HandlerOf(ctx, Try(Str, [TooLarge, Unavailable]))` (required)
 | `EditTitle(ctx)` | `[StandardTitle, Titled(Signal(ctx, Str))]`
 | `ShortcutProps(ctx)` | `on_key : HandlerOf(ctx, Engine.Key)` (required)
-| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `selection : [SingleFile, MultipleFiles] ?? SingleFile, filters : List(Files.FileFilter) ?? [], bezel, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `FileButtonProps(ctx)` | `on_files : Engine.FilesHandler(ctx)` (required), `selection : [SingleFile, MultipleFiles] ?? SingleFile, filters : List(Files.FileFilter) ?? [], bezel, tint, icon, title_display, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `DropZoneProps(ctx)` | `on_drop : Engine.FilesHandler(ctx)` (required), `folders : [Refuse, Take] ?? Refuse`, `padding : Insets ?? All(16), radius : U32 ?? 10, width : Length ?? Fill, height`
 | `PopoverProps(ctx)` | `presentation : Signal(ctx, PopoverPresentation), on_dismiss : HandlerOf(ctx, {}), label : Signal(ctx, Str), content : () -> Elem(ctx)` (required), `edge : PopoverEdge ?? Below`
 | `PopoverPresentation` | `[Presented, Dismissed]`
@@ -1021,6 +1022,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `LevelThreshold` | `NoThreshold` or `From(I64)`
 | `ColorWellStyle` | `Standard` opens the colour panel, `Minimal` opens a popover of swatches, and `Expanded` offers both
 | `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
+| `Tint` | `Standard` (AppKit's own colour) or `Tinted(Color)`: see xref:ui.adoc#tints[Tints]
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
 | `DateLimit` | `NoLimit` or `Limit(GregorianDate)` for an inclusive bound
@@ -1053,12 +1055,55 @@ request apply to both together. The control keeps its `focus_name`.
 A change to the label signal updates the title VoiceOver reads and the
 text on screen together.
 
-AppKit controls keep their system fonts, colours, bezels, focus rings and selection.
+AppKit controls keep their system fonts, bezels, focus rings and selection, and their
+colours except for a xref:ui.adoc#tints[tint].
 The platform also leaves out
 shadows, gradients, opacity, animation, absolute positions and per-side
 borders. AppKit draws controls to match the system. There is no cascade: a
 text inside a box does not inherit anything from the box, so one call site
 says everything about its element.
+
+[specs="tests/apps/builders/tests/specs/tints.scm"]
+[#tints]
+=== Tints
+
+`tint: Tinted(color)` gives a control a colour of the app's own. Without it a control has AppKit's
+colours, and follows the accent colour that the user chose in System Settings. Use a tint for the
+few controls that stand for something in the app, because it takes the user's choice away from them.
+
+[source,roc]
+----
+Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
+----
+
+[cols="2,3,3",options="header"]
+|===
+| Control | AppKit property | What has the colour
+
+| `button`, `submit_button`, `file_button` | `NSButton.bezelColor`, and `contentTintColor` with `bezel: Borderless` | The bezel of `Push` and `FlexiblePush`, or the title and symbol of `Borderless`. The other bezels stay as they are
+| `menu_button` | `contentTintColor` | The title and symbol with `bezel: Borderless`. The other bezels stay as they are
+| `slider` | `NSSlider.trackFillColor` | The track up to the thumb. A slider with `ticks` has none
+| `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
+| `level_indicator` | `NSLevelIndicator.fillColor` | The bar or the stars. From `warning` and `critical` on, the bar has the system's colours. `Relevancy` stays as it is
+|===
+
+A tint replaces the accent colour of the default button, so that button looks like any other with
+the same tint. Return still presses it. A tinted `Destructive` button looks like a tinted `Normal` one too.
+Give only the main action of a window a tint, and say in its title what it does.
+
+AppKit chooses black or white for the title on a tinted bezel, makes the colour darker or lighter during
+a press and pale while the control is disabled. In a window that is not active, a bezel, a selected
+segment and a track are grey, as they are without a tint. A borderless title, and a level, keep their colour there.
+A title without a bezel has exactly the colour you give, so choose one that can be read
+on the window in light and dark: `Yellow` cannot in a light one.
+
+These controls have no `tint`, because AppKit has no public property for it: switches, steppers, disclosure
+triangles, progress bars and spinners, dropdowns, text fields, and date and time pickers. Checkboxes and radio buttons
+have `bezelColor`, but AppKit ignores it in xref:architecture-build.adoc#sdk-version[the look that an app has]. Toolbar items have a
+tint only from macOS 26 on. The buttons of an alert keep the look of every alert. A
+link keeps the system's link colour, and a colour well shows the colour that it holds.
+
+VoiceOver does not say a colour, so say with a title, a symbol or a value what a tint stands for.
 
 [#window-appearance]
 === Window appearance

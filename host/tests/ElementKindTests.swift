@@ -173,7 +173,7 @@ enum ElementKindTests {
         case (_, "padding"), (_, "distribution"), (_, "squeeze"), (_, "baseline"), (_, "border"), (_, "divider"), (_, "filter"), (_, "sort"),
              (_, "weight"), (_, "design"), (_, "color"), (_, "overflow"), (_, "editing"), (_, "announcement"), (_, "scaling"), (_, "enabled"),
              (_, "size"), (_, "role"), (_, "icon"), (_, "placeholder"), (_, "step"), (_, "precision"), (_, "direction"), (_, "detail"),
-             (_, "spoken"), (_, "ticks"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
+             (_, "spoken"), (_, "ticks"), (_, "tint"), (_, "regions"), (_, "space"), (_, "pacing"), (_, "trail"), (_, "reset"): attribute
         case ("ui-slider", "value-of"), ("ui-split", "opening-primary"), ("ui-split", "min-primary"), ("ui-split", "min-secondary"): attribute.replacing("-", with: "_")
         default: nil
         }
@@ -727,10 +727,11 @@ enum ElementKindTests {
             case let label as Label:
                 words.append("\(look(of: label.font)) \(String(describing: label.textColor)) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
                 if let label = label as? EditableLabel { words.append("\(label.locked)") }
-            case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil)")
-            case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.numberOfTickMarks) \(slider.allowsTickMarkValuesOnly)")
+            case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil) \(String(describing: button.bezelColor)) \(String(describing: button.contentTintColor))")
+            case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.numberOfTickMarks) \(slider.allowsTickMarkValuesOnly) \(String(describing: slider.trackFillColor))")
             case let stepper as InputStepper: words.append("\(stepper.step) \(stepper.wraps)")
-            case let level as NSLevelIndicator: words.append("\(level.levelIndicatorStyle.rawValue) \(level.warningValue) \(level.criticalValue)")
+            case let level as NSLevelIndicator: words.append("\(level.levelIndicatorStyle.rawValue) \(level.warningValue) \(level.criticalValue) \(String(describing: level.fillColor))")
+            case let segments as InputSegments: words.append("\(String(describing: segments.selectedSegmentBezelColor))")
             case let picker as NSDatePicker:
                 words.append("\(String(describing: picker.minDate)) \(String(describing: picker.maxDate)) \(picker.datePickerElements.rawValue) \(picker.datePickerStyle.rawValue)")
             case let well as NSColorWell: words.append("\(well.colorWellStyle.rawValue)")
@@ -1056,7 +1057,7 @@ enum ElementKindTests {
     private static let controlLayout: Words = [("size", "small"), ("enabled", "false")]
     private static let controlLabel: Words = [("label", "Control label")]
     private static let buttonLayout: Words = [("title", "Send"), ("bezel", "borderless"), ("role", "normal"),
-                                               ("submit", ""), ("icon", "symbol:star"), ("title-display", "visible")]
+                                               ("submit", ""), ("icon", "symbol:star"), ("title-display", "visible"), ("tint", "purple")]
     private static let buttons: [Fixture] = [
         Fixture("button", InputButton.self, layout: buttonLayout + controlLayout) { _, _, view in
             view.title == "Send" && view.image != nil && view.keyEquivalent == "\r" && !view.isBordered
@@ -1148,7 +1149,7 @@ enum ElementKindTests {
             view.itemTitles == ["First", "Second"] && view.indexOfSelectedItem == 1 && view.controlSize == .small
                 && view.accessibilityLabel() == "Control label" && !view.isEnabled
         },
-        Fixture("segmented", NSSegmentedControl.self, layout: choiceLayout, paint: controlLabel) { _, _, view in
+        Fixture("segmented", NSSegmentedControl.self, layout: choiceLayout + [("tint", "purple")], paint: controlLabel) { _, _, view in
             view.segmentCount == 2 && view.label(forSegment: 1) == "Second" && view.selectedSegment == 1 && !view.isEnabled
         },
         Fixture("radio-group", RadioGroup.self, layout: choiceLayout + [("direction", "horizontal")], paint: controlLabel) { _, _, view in
@@ -1156,7 +1157,7 @@ enum ElementKindTests {
                 && view.selectedButton === view.buttons.last && view.buttons.allSatisfy { !$0.isEnabled }
         },
         Fixture("slider", InputSlider.self, layout: numberLayout + [("value", "14"), ("ticks", "stops 5")],
-                paint: controlLabel + [("value-of", "A song"), ("spoken", "Twelve")]) { _, _, view in
+                paint: controlLabel + [("value-of", "A song"), ("spoken", "Twelve"), ("tint", "purple")]) { _, _, view in
             view.minValue == 2 && view.maxValue == 18 && view.doubleValue == 14 && !view.isEnabled
                 && view.numberOfTickMarks == 5 && view.allowsTickMarkValuesOnly
         },
@@ -1166,7 +1167,7 @@ enum ElementKindTests {
         },
         Fixture("level", InputLevelIndicator.self, layout: numberLayout + [("warning", "13"), ("critical", "16"),
                                                                            ("editable", "true"), ("style", "discrete")],
-                paint: controlLabel + [("value", "12")]) { _, _, view in
+                paint: controlLabel + [("value", "12"), ("tint", "purple")]) { _, _, view in
             view.number.value == 12 && view.warningValue == 11 && view.criticalValue == 14
                 && view.levelIndicatorStyle == .discreteCapacity && view.isEditable
         },
@@ -1353,7 +1354,7 @@ enum ElementKindTests {
                 && native.items.first?.title == "Run" && native.items.first?.isEnabled == false
         },
         Fixture("menu-button", NSPopUpButton.self, layout: [
-            ("title", "Options"), ("bezel", "borderless"), ("icon", "symbol:star"), ("title-display", "visible"),
+            ("title", "Options"), ("bezel", "borderless"), ("icon", "symbol:star"), ("title-display", "visible"), ("tint", "purple"),
         ] + controlLayout) { host, node, button in
             let menu = insert(host, "ui-menu", in: node)
             guard button.pullsDown, button.numberOfItems == 1, let native = button.menu,

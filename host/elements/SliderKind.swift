@@ -92,7 +92,7 @@ final class SliderKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "spoken", "value-of": return true
+        case "label", "spoken", "value-of", "tint": return true
         default: return false
         }
     }
@@ -118,6 +118,7 @@ final class SliderKind: ElementHandler, ElementKind {
             slider.allowsTickMarkValuesOnly = ticks?.stops == true
             // A value between two marks shows at the nearest one.
             host.applyAttr(n, "value", n.attrs["value"])
+        case "tint": slider.trackFillColor = Host.tint(value)
         case "spoken": slider.spoken = value ?? ""
         case "value-of":
             slider.valueOf = value ?? ""

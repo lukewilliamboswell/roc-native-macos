@@ -16,6 +16,21 @@ final class InputSegments: NSSegmentedControl, ChoiceControl {
 
     func choose(_ index: Int?) { selectedSegment = index ?? -1 }
 
+    var tint: NSColor? {
+        didSet { showTint() }
+    }
+
+    /// AppKit can draw the light form of a colour in a dark window, so it gets the form for this one.
+    private func showTint() {
+        guard let tint else { return selectedSegmentBezelColor = nil }
+        effectiveAppearance.performAsCurrentDrawingAppearance { selectedSegmentBezelColor = NSColor(cgColor: tint.cgColor) }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if tint != nil { showTint() }
+    }
+
     override func mouseDown(with event: NSEvent) {
         whileChoosing { super.mouseDown(with: event) }
     }
@@ -53,6 +68,7 @@ final class SegmentedKind: ElementHandler, ElementKind {
             host.applyChoices(n, control)
         case "value":
             host.applyChoice(control, value)
+        case "tint": control.tint = Host.tint(value)
         case "size":
             host.applyControlSize(control, value)
         case "enabled":

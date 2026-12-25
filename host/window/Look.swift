@@ -119,6 +119,12 @@ extension Host {
 
     static func color(_ word: String) -> NSColor { ColorWords.color(word) }
 
+    /// The colour that the app gives a control, or nil for AppKit's own.
+    static func tint(_ word: String?) -> NSColor? {
+        guard let word, word != "standard" else { return nil }
+        return color(word)
+    }
+
     /// `none`, `line:WIDTH:COLOUR` or `dashed:WIDTH:COLOUR`.
     static func stroke(_ word: String) -> Stroke {
         if word == "none" { return .none }

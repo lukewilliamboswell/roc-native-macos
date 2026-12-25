@@ -18,7 +18,7 @@ final class LevelKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "value": return true
+        case "label", "value", "tint": return true
         default: return false
         }
     }
@@ -29,6 +29,7 @@ final class LevelKind: ElementHandler, ElementKind {
         switch name {
         case "range", "value", "warning", "critical", "editable", "style":
             host.applyLevel(level, n, attribute: name)
+        case "tint": level.fillColor = Host.tint(value)
         case "size":
             host.applyControlSize(level, value, font: false)
         case "enabled":

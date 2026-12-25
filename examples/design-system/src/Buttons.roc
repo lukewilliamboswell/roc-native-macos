@@ -6,16 +6,17 @@ import State
 ## The roles and the bezels of a button, and the menus that hold several actions.
 Buttons := [].{
 
-	## The last action, and whether the help is open.
-	Sample : { did : Str, is_help_open : Bool }
+	## The last action, whether the help is open, and what the tinted controls show.
+	Sample : { did : Str, is_help_open : Bool, span : Str, volume : I64 }
 
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Engine.state(
-		{ did: "Nothing yet", is_help_open: Bool.False },
+		{ did: "Nothing yet", is_help_open: Bool.False, span: "Week", volume: 60 },
 		|sample| Samples.page([
 			Samples.group("What a button does", [roles(sample), Ui.status_text(sample.signal().map(|{ did, .. }| "Last action: ${did}"), { text: { color: SecondaryLabel } })]),
 			Samples.group("How a button is drawn", [bezels(sample)]),
+			Samples.group("A colour of the app’s own", [tints(sample)]),
 			Samples.group("Several actions", [menus(sample)]),
 			Samples.group("Help and links", [help(sample)]),
 		]),
@@ -43,6 +44,25 @@ Buttons := [].{
 			Ui.button("Add Page", { icon: Symbol("plus"), on_press: did(sample, "Add Page"), enabled: Samples.enabled() }),
 		]),
 	)
+
+	## The colour marks what belongs together here. AppKit picks a title that can be
+	## read on it, and each control still says in words what it does.
+	tints : Engine.State(ctx, Sample) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	tints = |sample| {
+		tint = Tinted(Purple)
+		now = sample.signal()
+		Ui.wrap(
+			{ spacing_x: 12, spacing_y: 12 },
+			[
+				Ui.button("Publish", { tint, on_press: did(sample, "Publish"), enabled: Samples.enabled() }),
+				Ui.button("Favourite", { tint, bezel: Borderless, icon: Symbol("star.fill"), on_press: did(sample, "Favourite"), enabled: Samples.enabled() }),
+				Ui.segmented(now.map(|{ span, .. }| span), { label: "Span", tint, choices: Engine.const(Ui.choices(["Day", "Week", "Month"])), on_change: sample.set_value(|held, span| { ..held, span }), enabled: Samples.enabled() }),
+				Ui.slider(now.map(|{ volume, .. }| volume), { label: "Volume", tint, range: Engine.const({ min: 0, max: 100 }), on_input: sample.set_value(|held, volume| { ..held, volume }), enabled: Samples.enabled(), width: Fixed(140) }),
+				Ui.level_indicator(now.map(|{ volume, .. }| volume), { label: "Loudness", tint, range: Engine.const({ min: 0, max: 100 }), enabled: Samples.enabled(), width: Fixed(100) }),
+			],
+		)
+	}
 
 	menus : Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
