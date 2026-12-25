@@ -21,8 +21,10 @@ import Collections
 import Feedback
 import Inputs
 import Layout
+import Samples
 import Selection
 import State
+import Theme
 import Tokens
 
 ## Copy puts a colour or the name of a token on the clipboard. The gallery reads no
@@ -32,9 +34,9 @@ grants = Grants.use([Grants.clipboard])
 expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
-main = Engine.program_store({ storage_keys: ["palette", "scheme", "preview"], media: SystemFacts.queries }, start, |_boot| view())
+main = Engine.program_store({ storage_keys: ["palette", "scheme", "theme", "preview"], media: SystemFacts.queries }, start, |_boot| view())
 
-## The palette and the appearance come back as the person left them.
+## The palette, the theme and the appearance come back as the person left them.
 start : Engine.Boot -> Engine.Store(_, _)
 start = |boot| {
 	palette = Engine.boot_storage(boot, "palette").map_ok(Palette.from_text) ?? { colors: Palette.starting, others: [] }
@@ -58,6 +60,7 @@ start = |boot| {
 		.with_initial(State.cells.colors.rows, OrderedTable.from_list(palette.colors) ?? OrderedTable.empty({}))
 		.with_initial(State.cells.other_lines, palette.others)
 		.with_initial(State.cells.scheme, Ui.decode_window_scheme(Engine.boot_storage(boot, "scheme") ?? "") ?? FollowSystem)
+		.with_initial(State.cells.theme, Theme.from_word(Engine.boot_storage(boot, "theme") ?? "") ?? System)
 		.with_initial(State.cells.preview, preview)
 		.with_initial(State.cells.saved_preview, preview)
 		.with_initial(State.cells.facts, SystemFacts.at_boot(boot) ?? SystemFacts.usual)
@@ -89,6 +92,7 @@ view = || Ui.windows([
 	Engine.selected_in_ordered(State.cells.colors, { query: Engine.const({}), keep: Collections.every_color }, |{ only, .. }| menus(only)),
 	saves("palette", State.cells.colors.rows.signal().map2(State.cells.other_lines.signal(), |table, others| Palette.to_text({ colors: table.to_list(), others }))),
 	saves("scheme", State.cells.scheme.signal().map(Ui.encode_window_scheme)),
+	saves("theme", State.cells.theme.signal().map(Theme.word)),
 	saves("preview", State.cells.saved_preview.signal().map(State.preview_to_text)),
 	# The settings of the system can change while the app runs.
 	Engine.watch(
@@ -114,7 +118,7 @@ sidebar = || {
 	found = State.cells.search.signal().map(Catalog.search)
 	Engine.when(
 		found.map(|entries| entries.is_empty()),
-		|| Ui.vstack({ padding: All(16), width: Fill }, [Ui.text(State.cells.search.signal().map(|typed| "No control matches “${typed.trim()}”."), { color: SecondaryLabel, overflow: Wrap, width: Fill })]),
+		|| Ui.vstack({ padding: All(16), width: Fill }, [Samples.text(State.cells.search.signal().map(|typed| "No control matches “${typed.trim()}”."), |theme| theme.type.summary)]),
 		|| Ui.list(
 			{ label: "Categories", style: SourceList, focus_name: Named("categories"), width: Fill, height: Fill },
 			Engine.each(
@@ -127,9 +131,9 @@ sidebar = || {
 							on_select: Engine.handle_by(item, |{ entry, .. }, _| State.show(entry.category)),
 						},
 						[
-							Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image(Catalog.about(shown).symbol, { color: Accent })),
+							Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image_s(Catalog.about(shown).symbol, State.cells.theme.signal().map(|name| { color: Theme.named(name).palette.symbol }))),
 							Ui.text(item.map(|{ entry, .. }| entry.title), {}),
-							Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { style: Caption1, color: SecondaryLabel, squeeze: Yield }),
+							Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { ..Theme.in_row.quiet, style: Caption1 }),
 						],
 					)
 				},
@@ -150,8 +154,8 @@ content = || {
 			Ui.vstack(
 				{ spacing: 4, align: Fill },
 				[
-					Ui.text(about.map(|{ title, .. }| title), { style: LargeTitle, weight: Bold }),
-					Ui.text(about.map(|{ summary, .. }| summary), { color: SecondaryLabel, overflow: Wrap, width: Fill }),
+					Samples.text(about.map(|{ title, .. }| title), |theme| theme.type.title),
+					Samples.text(about.map(|{ summary, .. }| summary), |theme| theme.type.summary),
 				],
 			),
 			# Only the shown category is on the page.
@@ -180,6 +184,7 @@ toolbar = || Ui.toolbar(
 		Ui.toolbar_toggle_sidebar(),
 		Ui.toolbar_sidebar_separator(),
 		Ui.toolbar_flexible_space(),
+		Ui.toolbar_menu("Theme", { key: "theme", icon: Symbol("paintbrush"), items: themes() }),
 		Ui.toolbar_menu("Appearance", { key: "appearance", icon: Symbol("circle.lefthalf.filled"), items: schemes() }),
 		Ui.toolbar_search(
 			State.cells.search.signal(),
@@ -195,7 +200,13 @@ toolbar = || Ui.toolbar(
 	],
 )
 
-## The View menu and the toolbar have the same three choices.
+## The View menu and the toolbar have the same choices.
+themes : () -> List(Elem(ctx))
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+themes = || Theme.names.map(
+	|name| Ui.menu_toggle(Engine.const(Theme.word(name)), { checked: State.cells.theme.signal().map(|now| now == name), on_toggle: Engine.handle(|_| [State.cells.theme.set(name)]) }),
+)
+
 schemes : () -> List(Elem(ctx))
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 schemes = || [("System", FollowSystem), ("Light", Light), ("Dark", Dark)].map(
@@ -206,7 +217,7 @@ schemes = || [("System", FollowSystem), ("Light", Light), ("Dark", Dark)].map(
 menus : Signal(ctx, [One(U64), NotOne]) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
 menus = |only| Ui.menu_bar(
-	{ view: [Ui.menu("Appearance", schemes())] },
+	{ view: [Ui.menu("Theme", themes()), Ui.menu("Appearance", schemes())] },
 	[
 		Ui.menu("Palette", Collections.commands(only)),
 		Ui.menu(
@@ -243,9 +254,9 @@ inspector = || Ui.vstack(
 						|line| Ui.vstack(
 							{ align: Fill, width: Fill, spacing: 2 },
 							[
-								Ui.text(line.item().map(|{ name, .. }| name), { style: Headline }),
-								Ui.text(line.item().map(|{ builder, .. }| "Ui.${builder}"), { style: Caption1, design: Monospaced, color: SecondaryLabel }),
-								Ui.text(line.item().map(|{ use, .. }| use), { overflow: Wrap, width: Fill }),
+								Samples.text(line.item().map(|{ name, .. }| name), |theme| theme.type.name),
+								Samples.text(line.item().map(|{ builder, .. }| "Ui.${builder}"), |theme| theme.type.code),
+								Samples.text(line.item().map(|{ use, .. }| use), |theme| { ..theme.type.body, overflow: Wrap, width: Fill }),
 							],
 						),
 					),
@@ -257,11 +268,11 @@ inspector = || Ui.vstack(
 
 status_bar : () -> Elem(Engine.StoreRoot(_))
 status_bar = || {
-	quiet = Ui.TextProps.{ style: Caption1, color: SecondaryLabel }
+	quiet = |theme| theme.type.caption
 	Ui.hstack(
 		{ width: Fill },
 		[
-			Ui.text(
+			Samples.text(
 				State.cells.category.signal().map(
 					|category| match Catalog.about(category).controls.len() {
 						1 => "1 control"
@@ -271,12 +282,16 @@ status_bar = || {
 				quiet,
 			),
 			Ui.spacer(),
-			Ui.text(
-				State.cells.scheme.signal().map(
-					|scheme| match scheme {
-						FollowSystem => "Light or dark as the system"
-						Light => "Light"
-						Dark => "Dark"
+			Samples.text(
+				State.cells.scheme.signal().map2(
+					State.cells.theme.signal(),
+					|scheme, theme| {
+						shown = match scheme {
+							FollowSystem => "Light or dark as the system"
+							Light => "Light"
+							Dark => "Dark"
+						}
+						if (theme == System) shown else "${Theme.word(theme)}. ${shown}"
 					},
 				),
 				quiet,

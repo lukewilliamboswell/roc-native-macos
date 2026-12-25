@@ -700,7 +700,6 @@ Repo := [].{
 		{ name: "Ui.encode_window_state", fixture: "windows", reason: "The windows fixture records the order of presentation changes reported by the host." },
 		{ name: "Ui.encode_window_title", fixture: "windows", reason: "The windows fixture checks the encoding of a literal title." },
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
-		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
 		{ name: "Ui.label_attr_word", fixture: "builders", reason: "The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces." },
 		{ name: "Ui.regions_text", fixture: "surface", reason: "The chart checks how its key, spoken value and bar rectangle travel together when the week changes." },
 		{ name: "Ui.table_tiles", fixture: "builders", reason: "The large tile grid checks that scrolling materialises only the visible window of rows." },

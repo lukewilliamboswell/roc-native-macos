@@ -1,0 +1,32 @@
+; Another theme keeps what a person typed, what is open and the place on the page.
+(test "themes"
+  (steps
+    ; A command of a menu keeps the name that is being edited in a list.
+    (select (list-row "Harbour"))
+    (focus (list "Palette"))
+    (press "Enter") (press "q") (press "u")
+    (menu "View" "Theme" "Studio")
+    (expect-visible (within (list "Palette") (editable-text "qu")))
+    ; Text that is typed stays, also while an input method writes it.
+    (press "cmd+4" :heard true)
+    (type (text-field "Project name") "Harbour wall")
+    (menu "View" "Theme" "System")
+    (expect-text (text-field "Project name") "Harbour wall")
+    (compose (text-field "Project name") "ka")
+    (menu "View" "Theme" "Studio")
+    (expect-text (text-field "Project name") "ka")
+    (press "cmd+6" :heard true)
+    (toggle (disclosure "For the printer"))
+    (menu "View" "Theme" "System")
+    (expect-visible (checkbox "Let pictures run over the edge"))
+    (menu "View" "Theme" "Studio")
+    (focus (list "Categories"))
+    (press "cmd+3" :heard true)
+    (expect-tree (slider "Opacity") (slider :value 80.0 :tint adaptive:00756a:2fd6c3))
+    (menu "View" "Theme" "System")
+    (expect-focused (list "Categories"))
+    (expect-tree (slider "Opacity") (slider :value 80.0))
+    (menu "View" "Theme" "Studio")
+    (reload)
+    (expect-visible (text "Studio. Light or dark as the system"))
+    (screenshot "studio")))

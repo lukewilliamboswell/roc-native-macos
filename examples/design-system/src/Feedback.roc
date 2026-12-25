@@ -1,6 +1,7 @@
 import pf.Engine exposing [Elem]
 import pf.Ui
 import Samples
+import Theme
 
 ## An export that takes a while, and the ways to tell a person something or to ask.
 Feedback := [].{
@@ -14,20 +15,20 @@ Feedback := [].{
 	view = || Engine.state(
 		{ export: Ready, asks: Nothing, typed: "", pages: ["Cover", "Contents", "Harbour map"], said: "" },
 		|sample| Samples.page([
-			Samples.group("Work that takes a while", [progress(sample)]),
-			Samples.group("Ask, warn and answer", [questions(sample)]),
+			|theme| Samples.group(theme, "Work that takes a while", [progress(theme, sample)]),
+			|theme| Samples.group(theme, "Ask, warn and answer", [questions(theme, sample)]),
 		]),
 	)
 
 	## The export is only a clock. It stops when another category is shown,
 	## because the view that waits for it goes away.
-	progress : Engine.State(ctx, Sample) -> Elem(ctx)
+	progress : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	progress = |sample| {
+	progress = |theme, sample| {
 		export = sample.signal().map(|held| held.export)
 		is_running = export.map(is_under_way)
 		Ui.vstack(
-			{ align: Fill, width: Fill, spacing: 12 },
+			{ align: Fill, width: Fill, spacing: theme.space.parts },
 			[
 				Engine.watch_latest(
 					export,
@@ -37,9 +38,9 @@ Feedback := [].{
 				Ui.hstack(
 					{},
 					[
-						Ui.button("Export Pages", { on_press: sample.update(|held| { ..held, export: Running(0) }), enabled: Samples.enabled().map2(is_running, |on, busy| on and !busy) }),
+						Ui.button("Export Pages", { size: theme.control.size, on_press: sample.update(|held| { ..held, export: Running(0) }), enabled: Samples.enabled().map2(is_running, |on, busy| on and !busy) }),
 						# What runs can always be stopped, also with the samples off.
-						Ui.button("Stop", { on_press: sample.update(|held| { ..held, export: Ready }), enabled: is_running }),
+						Ui.button("Stop", { size: theme.control.size, on_press: sample.update(|held| { ..held, export: Ready }), enabled: is_running }),
 						Ui.progress_spinner(is_running.map(|busy| if (busy) Indeterminate else Idle), { label: "Exporting", size: Small }),
 						Ui.status_text(
 							export.map(
@@ -49,7 +50,7 @@ Feedback := [].{
 									Done => "Exported ${steps.to_str()} pages"
 								},
 							),
-							{ text: { color: SecondaryLabel } },
+							{ text: theme.type.quiet },
 						),
 					],
 				),
@@ -61,21 +62,21 @@ Feedback := [].{
 							Done => Determinate({ completed: steps, total: steps })
 						},
 					),
-					{ label: "Exported pages", width: Fill },
+					{ label: "Exported pages", size: theme.control.size, width: Fill },
 				),
 			],
 		)
 	}
 
 	## A popover explains, a sheet asks for something, and an alert warns.
-	questions : Engine.State(ctx, Sample) -> Elem(ctx)
+	questions : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	questions = |sample| {
+	questions = |theme, sample| {
 		now = sample.signal()
 		asks = |question| sample.update(|held| { ..held, asks: question, typed: "" })
 		no_page = now.map(|{ pages, .. }| pages.is_empty())
 		Ui.vstack(
-			{ align: Leading, spacing: 12 },
+			{ align: Leading, spacing: theme.space.parts },
 			[
 				Ui.hstack(
 					{},
@@ -85,15 +86,15 @@ Feedback := [].{
 								label: "Pages of the document",
 								presentation: now.map(|held| if (held.asks == Details) Presented else Dismissed),
 								on_dismiss: sample.update(|held| if (held.asks == Details) { ..held, asks: Nothing } else held),
-								content: || Ui.vstack({ padding: All(16), align: Leading }, [Ui.text(now.map(|{ pages, .. }| if (pages.is_empty()) "No pages" else Str.join_with(pages, "\n")), { overflow: Wrap })]),
+								content: || Ui.vstack({ padding: All(16), align: Leading }, [Ui.text(now.map(|{ pages, .. }| if (pages.is_empty()) "No pages" else Str.join_with(pages, "\n")), { ..theme.type.body, overflow: Wrap })]),
 							},
-							Ui.button("Show Pages", { on_press: sample.update(|held| { ..held, asks: if (held.asks == Details) Nothing else Details }), enabled: Samples.enabled() }),
+							Ui.button("Show Pages", { size: theme.control.size, on_press: sample.update(|held| { ..held, asks: if (held.asks == Details) Nothing else Details }), enabled: Samples.enabled() }),
 						),
-						Ui.button("New Page…", { on_press: asks(NewPage), enabled: Samples.enabled() }),
-						Ui.button("Delete All Pages…", { role: Destructive, on_press: asks(Delete), enabled: Samples.enabled().map2(no_page, |on, none| on and !none) }),
+						Ui.button("New Page…", { size: theme.control.size, on_press: asks(NewPage), enabled: Samples.enabled() }),
+						Ui.button("Delete All Pages…", { role: Destructive, size: theme.control.size, on_press: asks(Delete), enabled: Samples.enabled().map2(no_page, |on, none| on and !none) }),
 					],
 				),
-				Ui.status_text(now.map(|{ said, .. }| said), { text: { color: SecondaryLabel } }),
+				Ui.status_text(now.map(|{ said, .. }| said), { text: theme.type.quiet }),
 				new_page(sample),
 				Ui.alert(
 					"Delete all pages?",

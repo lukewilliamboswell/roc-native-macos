@@ -6,6 +6,7 @@ import pf.SystemFacts
 import pf.Ui
 import time.ClockTime
 import time.GregorianDate
+import Theme
 
 ## What the gallery remembers while it runs. The project of Inputs is here too,
 ## because a person who comes back from another category wants to go on with it.
@@ -53,6 +54,7 @@ State := [Gallery].{
 			search: Engine.cell(""),
 			are_samples_on: Engine.cell(Bool.True),
 			scheme: Engine.cell(FollowSystem),
+			theme: Engine.cell(System),
 			tokens: Engine.selectable_table({
 				rows: Table.empty({}),
 				selectable: |_, row| match row {
@@ -87,6 +89,7 @@ State := [Gallery].{
 		search : Engine.Cell(_, Str),
 		are_samples_on : Engine.Cell(_, Bool),
 		scheme : Engine.Cell(_, Ui.WindowScheme),
+		theme : Engine.Cell(_, Theme.Name),
 		tokens : Engine.SelectableTable(_, U64, Token),
 		token_search : Engine.Cell(_, Str),
 		token_sort : Engine.Cell(_, Ui.ColumnSort),

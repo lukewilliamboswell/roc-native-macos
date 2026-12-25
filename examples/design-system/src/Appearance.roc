@@ -3,6 +3,7 @@ import pf.SystemFacts
 import pf.Ui
 import Samples
 import State
+import Theme
 
 ## The material, the title bar and the size limits of a window, tried on a second
 ## window, and what the person has set for the whole system.
@@ -11,46 +12,50 @@ Appearance := [].{
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Samples.page([
-		Samples.group("A window to try", [settings(), saving()]),
-		Samples.group("Settings of the system", [facts()]),
+		|theme| Samples.group(theme, "A window to try", [settings(theme), saving(theme)]),
+		|theme| Samples.group(theme, "Settings of the system", [facts(theme)]),
 	])
 
-	settings : () -> Elem(ctx)
+	settings : Theme -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	settings = || {
+	settings = |theme| {
 		now = State.cells.preview.signal()
 		change = |f| Engine.handle(|key| [State.cells.preview.update(|look| f(look, key))])
 		Ui.form_grid(
-			{ row_spacing: 12 },
+			{ row_spacing: theme.space.rows },
 			[
 				Ui.form_row([
-					Ui.text("Background", {}),
+					Samples.label(theme, "Background"),
 					Ui.dropdown(
 						now.map(|{ background, .. }| Ui.encode_window_background(background)),
 						{
 							label: "Background",
+							size: theme.control.size,
 							choices: Engine.const(backgrounds.map(|(label, background)| { key: Ui.encode_window_background(background), label })),
 							on_change: change(|look, key| { ..look, background: Ui.decode_window_background(key) ?? look.background }),
 						},
 					),
 				]),
 				Ui.form_row([
-					Ui.text("Title bar", {}),
+					Samples.label(theme, "Title bar"),
 					Ui.radio_group(
 						now.map(|{ title_bar, .. }| Ui.encode_window_title_bar(title_bar)),
 						{
 							label: "Title bar",
+							size: theme.control.size,
 							choices: Engine.const([("Standard", Standard), ("Transparent", Transparent), ("Over the content", OverContent)].map(|(label, title_bar)| { key: Ui.encode_window_title_bar(title_bar), label })),
 							on_change: change(|look, key| { ..look, title_bar: Ui.decode_window_title_bar(key) ?? look.title_bar }),
 						},
 					),
 				]),
 				Ui.form_row([
-					Ui.text("Size", {}),
+					Samples.label(theme, "Size"),
 					Ui.segmented(
 						now.map(|{ limits, .. }| State.limits_word(limits)),
 						{
 							label: "Size",
+							size: theme.control.size,
+							tint: theme.control.tint,
 							choices: Engine.const([{ key: "compact", label: "Compact" }, { key: "standard", label: "Standard" }, { key: "any", label: "Any" }]),
 							on_change: change(|look, key| { ..look, limits: State.limits_from(key) ?? look.limits }),
 						},
@@ -61,9 +66,9 @@ Appearance := [].{
 	}
 
 	## What is saved comes back at the next launch, and with Revert.
-	saving : () -> Elem(ctx)
+	saving : Theme -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	saving = || {
+	saving = |theme| {
 		now = State.cells.preview.signal()
 		saved = State.cells.saved_preview.signal()
 		is_changed = now.map2(saved, |look, kept| look != kept)
@@ -72,24 +77,24 @@ Appearance := [].{
 			[
 				Engine.when(
 					State.cells.is_preview_open.signal(),
-					|| Ui.button("Close Window", { on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.False)]) }),
-					|| Ui.button("Open Window", { on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.True)]) }),
+					|| Ui.button("Close Window", { size: theme.control.size, on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.False)]) }),
+					|| Ui.button("Open Window", { size: theme.control.size, on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.True)]) }),
 				),
 				Ui.spacer(),
-				Ui.button("Save", { on_press: Engine.handle_by(now, |look, _| [State.cells.saved_preview.set(look)]), enabled: is_changed }),
-				Ui.button("Revert", { on_press: Engine.handle_by(saved, |kept, _| [State.cells.preview.set(kept)]), enabled: is_changed }),
-				Ui.button("Reset", { on_press: Engine.handle(|_| [State.cells.preview.set(State.usual_preview)]), enabled: now.map(|look| look != State.usual_preview) }),
+				Ui.button("Save", { size: theme.control.size, on_press: Engine.handle_by(now, |look, _| [State.cells.saved_preview.set(look)]), enabled: is_changed }),
+				Ui.button("Revert", { size: theme.control.size, on_press: Engine.handle_by(saved, |kept, _| [State.cells.preview.set(kept)]), enabled: is_changed }),
+				Ui.button("Reset", { size: theme.control.size, on_press: Engine.handle(|_| [State.cells.preview.set(State.usual_preview)]), enabled: now.map(|look| look != State.usual_preview) }),
 			],
 		)
 	}
 
 	## They change while the app runs. AppKit's own controls follow them by themselves.
-	facts : () -> Elem(ctx)
+	facts : Theme -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	facts = || {
-		line = |title, says| Ui.form_row([Ui.text(Engine.const(title), {}), Ui.text(State.cells.facts.signal().map(says), { color: SecondaryLabel })])
+	facts = |theme| {
+		line = |title, says| Ui.form_row([Samples.label(theme, title), Ui.text(State.cells.facts.signal().map(says), theme.type.quiet)])
 		Ui.form_grid(
-			{},
+			{ row_spacing: theme.space.details },
 			[
 				line("Appearance", |{ scheme, .. }| if (scheme == Dark) "Dark" else "Light"),
 				line("Contrast", |{ contrast, .. }| if (contrast == Increased) "Increased" else "Standard"),
@@ -121,9 +126,9 @@ Appearance := [].{
 			Ui.vstack(
 				{ padding: All(40), align: Leading, width: Fill, height: Fill },
 				[
-					Ui.text("Harbour", { style: LargeTitle, weight: Bold }),
-					Ui.text("The background and the title bar are the ones that you choose in the gallery.", { overflow: Wrap, width: Fill }),
-					Ui.text(
+					Samples.text("Harbour", |theme| theme.type.title),
+					Samples.text("The background and the title bar are the ones that you choose in the gallery.", |theme| { ..theme.type.body, overflow: Wrap, width: Fill }),
+					Samples.text(
 						State.cells.preview_state.signal().map2(
 							limits,
 							|presented, now| {
@@ -135,7 +140,7 @@ Appearance := [].{
 								}
 							},
 						),
-						{ color: SecondaryLabel },
+						|theme| theme.type.quiet,
 					),
 				],
 			),

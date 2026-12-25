@@ -2,7 +2,9 @@ import logic.Catalog
 import logic.Palette
 import pf.Engine exposing [Elem, OrderedTable, Signal]
 import pf.Ui
+import Samples
 import State
+import Theme
 
 ## A palette that a person keeps, as a list or as tiles, and the controls of the
 ## gallery in a tree.
@@ -27,28 +29,30 @@ Collections := [].{
 		Ui.vstack(
 			{ align: Fill, width: Fill, height: Fill, padding: Each({ bottom: 12 }) },
 			[
-				Ui.hstack(
-					{},
-					[
-						Ui.text("Your palette", { style: Headline }),
-						Ui.text(colors.map(|table| "${table.len().to_str()} of ${Palette.most.to_str()}"), { color: SecondaryLabel, digits: Monospaced }),
-						Ui.status_text(State.cells.said.signal(), { text: { style: Subheadline, color: SecondaryLabel } }),
-						Ui.spacer(),
-						Ui.segmented(
-							State.cells.layout.signal().map(|layout| if (layout == AsList) "List" else "Tiles"),
-							{ label: "Show the palette as", choices: Engine.const(Ui.choices(["List", "Tiles"])), on_change: Engine.handle(|key| [State.cells.layout.set(if (key == "List") AsList else AsTiles)]) },
-						),
-						Ui.button(
-							"Add Colour",
-							{ icon: Symbol("plus"), enabled: colors.map(|table| table.len() < Palette.most), on_press: Engine.handle_by({ colors, only }.Signal.map(|at| at), |at, _| add(at.colors, at.only)) },
-						),
-					],
+				Samples.themed(
+					|theme| Ui.hstack(
+						{},
+						[
+							Ui.text("Your palette", theme.type.name),
+							Ui.text(colors.map(|table| "${table.len().to_str()} of ${Palette.most.to_str()}"), { ..theme.type.quiet, digits: Monospaced }),
+							Ui.status_text(State.cells.said.signal(), { text: theme.type.said }),
+							Ui.spacer(),
+							Ui.segmented(
+								State.cells.layout.signal().map(|layout| if (layout == AsList) "List" else "Tiles"),
+								{ label: "Show the palette as", size: theme.control.size, tint: theme.control.tint, choices: Engine.const(Ui.choices(["List", "Tiles"])), on_change: Engine.handle(|key| [State.cells.layout.set(if (key == "List") AsList else AsTiles)]) },
+							),
+							Ui.button(
+								"Add Colour",
+								{ icon: Symbol("plus"), size: theme.control.size, enabled: colors.map(|table| table.len() < Palette.most), on_press: Engine.handle_by({ colors, only }.Signal.map(|at| at), |at, _| add(at.colors, at.only)) },
+							),
+						],
+					),
 				),
 				Ui.split(
 					{ opening_primary: 420, min_primary: 240, min_secondary: 220, remember: Remember("palette") },
 					{
 						primary: Engine.when(colors.map(|table| table.len() == 0), nothing_yet, || Engine.when(State.cells.layout.signal().map(|layout| layout == AsList), rows, || tiles(only))),
-						secondary: Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ top: 8, leading: 16 }) }, [Engine.when(only.map(|found| found != NotOne), || details(only), || Ui.text("Select a colour to change it.", { color: SecondaryLabel, overflow: Wrap, width: Fill }))]),
+						secondary: Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ top: 8, leading: 16 }) }, [Engine.when(only.map(|found| found != NotOne), || details(only), || Samples.text("Select a colour to change it.", |theme| { ..theme.type.quiet, overflow: Wrap, width: Fill }))]),
 					},
 				),
 				Ui.edit_command(Delete, { enabled: only.map(|found| found != NotOne), on_run: Engine.handle_by({ colors, only }.Signal.map(|at| at), |at, _| remove(at.colors, at.only)) }),
@@ -109,7 +113,7 @@ Collections := [].{
 					held.signal().map(|{ name, .. }| name),
 					{ on_commit: Engine.handle_by({ key, colors: State.cells.colors.rows.signal() }.Signal.map(|at| at), |at, name| rename(at.colors, One(at.key), name)), squeeze: Yield },
 				),
-				Ui.text(held.signal().map(|{ rgb, .. }| Palette.web(rgb)), { color: SecondaryLabel, design: Monospaced }),
+				Ui.text(held.signal().map(|{ rgb, .. }| Palette.web(rgb)), Theme.in_row.code),
 			],
 		),
 	)
@@ -134,7 +138,7 @@ Collections := [].{
 							{ align: Center, width: Fill, height: Fill, padding: All(8), spacing: 6 },
 							[
 								swatch(held.signal().map(|{ rgb, .. }| rgb), 40),
-								Ui.text(held.signal().map(|{ name, .. }| name), { style: Caption1 }),
+								Ui.text(held.signal().map(|{ name, .. }| name), Theme.in_row.caption),
 							],
 						),
 					),
@@ -144,13 +148,16 @@ Collections := [].{
 	)
 
 	nothing_yet : () -> Elem(ctx)
-	nothing_yet = || Ui.vstack(
-		{ align: Center, width: Fill, height: Fill, padding: All(24) },
-		[
-			Ui.image("paintpalette", { style: LargeTitle, color: SecondaryLabel }),
-			Ui.text("No colours yet", { style: Headline }),
-			Ui.text("Add a colour to try it on text and shapes.", { color: SecondaryLabel, overflow: Wrap }),
-		],
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	nothing_yet = || Samples.themed(
+		|theme| Ui.vstack(
+			{ align: Center, width: Fill, height: Fill, padding: All(24) },
+			[
+				Ui.image("paintpalette", { style: LargeTitle, color: theme.palette.secondary }),
+				Ui.text("No colours yet", theme.type.name),
+				Ui.text("Add a colour to try it on text and shapes.", { ..theme.type.quiet, overflow: Wrap }),
+			],
+		),
 	)
 
 	## The selected colour, on a light and a dark ground. The name can be edited here
@@ -167,7 +174,7 @@ Collections := [].{
 		)
 		rgb = shown.map(|color| color.rgb)
 		ground = |title, back| Ui.box(
-			{ fill: Adaptive({ light: back, dark: back }), border: Line({ color: Separator, width: 1 }), padding: All(12), width: Fill },
+			{ ..Theme.swatch(Adaptive({ light: back, dark: back })), radius: 8, padding: All(12), width: Fill },
 			Ui.vstack(
 				{ spacing: 4 },
 				[
@@ -211,7 +218,7 @@ Collections := [].{
 	controls = |tree| Ui.vstack(
 		{ align: Fill, width: Fill, height: Fill, padding: Each({ top: 12 }) },
 		[
-			Ui.text("Controls in this gallery", { style: Headline }),
+			Samples.text("Controls in this gallery", |theme| theme.type.name),
 			Ui.outline(
 				{
 					label: "Controls in this gallery",
@@ -236,8 +243,8 @@ Collections := [].{
 							},
 							[
 								Ui.text(line.map(|{ name, .. }| name), {}),
-								Ui.text(line.map(|{ builder, .. }| builder), { design: Monospaced, color: SecondaryLabel }),
-								Ui.text(line.map(|{ use, .. }| use), { color: SecondaryLabel, squeeze: Yield }),
+								Ui.text(line.map(|{ builder, .. }| builder), Theme.in_row.code),
+								Ui.text(line.map(|{ use, .. }| use), Theme.in_row.quiet),
 							],
 						)
 					},
@@ -249,7 +256,7 @@ Collections := [].{
 
 swatch : Signal(ctx, U32), U32 -> Elem(ctx)
 swatch = |rgb, side| Ui.box_s(
-	rgb.map(|ink| { fill: Adaptive({ light: ink, dark: ink }), border: Line({ color: Separator, width: 1 }), radius: 5, padding: Zero, width: Fixed(side), height: Fixed(side) }),
+	rgb.map(|ink| { ..Theme.swatch(Adaptive({ light: ink, dark: ink })), width: Fixed(side), height: Fixed(side) }),
 	Ui.empty(),
 )
 

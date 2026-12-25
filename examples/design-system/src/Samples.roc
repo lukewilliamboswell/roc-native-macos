@@ -1,6 +1,7 @@
 import pf.Engine exposing [Elem, Signal]
 import pf.Ui
 import State
+import Theme
 
 ## The page that a category of samples stands on.
 Samples := [].{
@@ -10,14 +11,36 @@ Samples := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	enabled = || State.cells.are_samples_on.signal()
 
+	## A part of a page in the chosen theme. Another theme builds it anew, because a
+	## control takes its size and its tint only once. Keep what the part shows in a
+	## state around it.
+	themed : (Theme -> Elem(ctx)) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	themed = |part| Engine.switch(State.cells.theme.signal(), Theme.names, |name| part(Theme.named(name)))
+
+	## A text in one of the looks of the theme, which changes where it stands.
+	text : Signal(ctx, Str), (Theme -> Ui.TextProps) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	text = |words, look| Ui.text_s(words, State.cells.theme.signal().map(|name| look(Theme.named(name))))
+
 	## The groups below each other. They scroll when the window is low.
-	page : List(Elem(ctx)) -> Elem(ctx)
-	page = |groups| Ui.scroll({ width: Fill, height: Fill }, Ui.vstack({ spacing: 16, align: Fill, width: Fill }, groups))
+	page : List((Theme -> Elem(ctx))) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	page = |groups| Ui.scroll(
+		{ width: Fill, height: Fill },
+		Ui.vstack_s(State.cells.theme.signal().map(|name| Ui.VStackProps.{ spacing: Theme.named(name).space.groups, align: Fill, width: Fill }), groups.map(Samples.themed)),
+	)
 
-	group : Str, List(Elem(ctx)) -> Elem(ctx)
-	group = |title, content| Ui.group_box({ title: Engine.const(title), width: Fill }, Ui.vstack({ spacing: 12, align: Fill, width: Fill }, content))
+	group : Theme, Str, List(Elem(ctx)) -> Elem(ctx)
+	group = |theme, title, content| {
+		parts = Ui.vstack({ spacing: theme.space.parts, align: Fill, width: Fill }, content)
+		match theme.group {
+			GroupBox => Ui.group_box({ title: Engine.const(title), width: Fill }, parts)
+			Panel(panel) => Ui.vstack({ spacing: 6, align: Fill, width: Fill }, [Ui.text(Engine.const(title), theme.type.heading), Ui.box(panel, parts)])
+		}
+	}
 
-	## A remark under a sample.
-	note : Signal(ctx, Str) -> Elem(ctx)
-	note = |text| Ui.text(text, { style: Callout, color: SecondaryLabel, overflow: Wrap, width: Fill })
+	## The name of a control beside it.
+	label : Theme, Str -> Elem(ctx)
+	label = |theme, title| Ui.text(Engine.const(title), theme.type.body)
 }

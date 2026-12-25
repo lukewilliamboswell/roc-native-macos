@@ -1,7 +1,9 @@
 import logic.Tokens as TokenRows
 import pf.Engine exposing [Elem, Signal, Table]
 import pf.Ui
+import Samples
 import State
+import Theme
 
 ## The colours and text styles that the system has, in a table that a person can
 ## search and sort, the designs of its font and the looks of a symbol, and the four
@@ -55,9 +57,16 @@ Tokens := [].{
 
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
-	view = || Ui.vstack(
-		{ spacing: 16, align: Fill, width: Fill, height: Fill },
-		[finder(), Ui.group_box({ title: "The font and the symbols of the system" }, looks()), Ui.group_box({ title: "The four sizes of a control" }, Engine.state({ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 }, sizes))],
+	view = || Ui.vstack_s(
+		State.cells.theme.signal().map(|name| Ui.VStackProps.{ spacing: Theme.named(name).space.groups, align: Fill, width: Fill, height: Fill }),
+		[
+			finder(),
+			Samples.themed(|theme| Samples.group(theme, "The font and the symbols of the system", [looks(theme)])),
+			Engine.state(
+				{ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 },
+				|sample| Samples.themed(|theme| Samples.group(theme, "The four sizes of a control", [sizes(theme, sample)])),
+			),
+		],
 	)
 
 	## The search field and the table under it. The headings leave with their last
@@ -75,9 +84,9 @@ Tokens := [].{
 					{},
 					[
 						Ui.search_field(State.cells.token_search.signal(), { label: "Search tokens", placeholder: "Name or use", on_input: Engine.handle(|typed| [State.cells.token_search.set(typed)]), width: Fixed(260) }),
-						Engine.when(question.map(|{ present, .. }| present.is_empty()), || Ui.text(State.cells.token_search.signal().map(|typed| "No token matches “${typed.trim()}”."), { color: SecondaryLabel }), Ui.empty),
+						Engine.when(question.map(|{ present, .. }| present.is_empty()), || Samples.text(State.cells.token_search.signal().map(|typed| "No token matches “${typed.trim()}”."), |theme| theme.type.quiet), Ui.empty),
 						Ui.spacer(),
-						Ui.status_text(State.cells.said.signal(), { text: { style: Subheadline, color: SecondaryLabel } }),
+						Samples.themed(|theme| Ui.status_text(State.cells.said.signal(), { text: theme.type.said })),
 					],
 				),
 				Engine.selected_in(State.cells.tokens, { query: question, plan }, |{ only, .. }| copy_name(only)),
@@ -150,7 +159,7 @@ Tokens := [].{
 				),
 			},
 			[
-				Ui.text_s(text(TokenRows.title, |token| token.name), look.map(|shown| if (shown == Err(NoSample)) { style: Headline } else {})),
+				Ui.text_s(text(TokenRows.title, |token| token.name), look.map(|shown| if (shown == Err(NoSample)) Theme.in_row.heading else {})),
 				Engine.switch(
 					look.map(
 						|shown| match shown {
@@ -164,7 +173,7 @@ Tokens := [].{
 						Filled => Ui.box_s(
 							look.map(
 								|shown| match shown {
-									Ok(Fill(ink)) => { fill: Solid(ink), border: Line({ color: Separator, width: 1 }), radius: 4, padding: Zero, width: Fixed(64), height: Fixed(14) }
+									Ok(Fill(fill)) => { ..Theme.swatch(fill), radius: 4, width: Fixed(64), height: Fixed(14) }
 									_ => {}
 								},
 							),
@@ -182,23 +191,23 @@ Tokens := [].{
 						NoSample => Ui.empty()
 					},
 				),
-				Engine.when(look.map(|shown| shown != Err(NoSample)), || Ui.text(text(|_| "", |token| token.use), { color: SecondaryLabel, squeeze: Yield }), Ui.empty),
+				Engine.when(look.map(|shown| shown != Err(NoSample)), || Ui.text(text(|_| "", |token| token.use), Theme.in_row.quiet), Ui.empty),
 			],
 		)
 	}
 
 	## The font in its four designs, with digits that keep still in a stopwatch, and
 	## a symbol in each way to colour it and in some weights.
-	looks : () -> Elem(ctx)
-	looks = || {
+	looks : Theme -> Elem(ctx)
+	looks = |theme| {
 		designs = [("Proportional", Proportional), ("Rounded", Rounded), ("Serif", Serif), ("Monospaced", Monospaced)]
-		row = |title, samples| Ui.form_row([Ui.text(Engine.const(title), { color: SecondaryLabel })].concat(samples))
-		symbol = |name, title, props| Ui.hstack({}, [Ui.image(name, { ..props, style: Title2 }), Ui.text(Engine.const(title), {})])
+		row = |title, samples| Ui.form_row([Ui.text(Engine.const(title), theme.type.quiet)].concat(samples))
+		symbol = |name, title, props| Ui.hstack({}, [Ui.image(name, { ..props, style: Title2 }), Samples.label(theme, title)])
 		Ui.form_grid(
 			{ columns: [Trailing, Leading, Leading, Leading, Leading], row_spacing: 8, column_spacing: 20, width: Fill },
 			[
-				row("Designs", designs.map(|(name, design)| Ui.text(Engine.const(name), { design, style: Title3 }))),
-				row("Still digits", designs.map(|(_, design)| Ui.text("01:11.47", { design, digits: Monospaced, style: Title3 }))),
+				row("Designs", designs.map(|(name, design)| Ui.text(Engine.const(name), { ..theme.type.sample, design }))),
+				row("Still digits", designs.map(|(_, design)| Ui.text("01:11.47", { ..theme.type.sample, design, digits: Monospaced }))),
 				row(
 					"Colours",
 					[
@@ -220,16 +229,16 @@ Tokens := [].{
 
 	## The same five controls in each size. They share one state, so a change in
 	## one row shows how the other sizes draw it.
-	sizes : Engine.State(ctx, Sample) -> Elem(ctx)
+	sizes : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	sizes = |sample| Ui.form_grid(
+	sizes = |theme, sample| Ui.form_grid(
 		{ columns: [Trailing, Leading, Leading, Leading, Leading, Fill], row_spacing: 10, column_spacing: 12, width: Fill },
 		[("Mini", Mini), ("Small", Small), ("Regular", Regular), ("Large", Large)].map(
 			|(title, size)| {
 				now = sample.signal()
 				enabled = State.cells.are_samples_on.signal()
 				Ui.form_row([
-					Ui.text(title, { color: SecondaryLabel }),
+					Ui.text(title, theme.type.quiet),
 					Ui.button("Advance", { on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
 					Ui.text_field(now.map(|held| held.name), { label: "${title} name", on_input: sample.set_value(|held, name| { ..held, name }), size, enabled, width: Fixed(130) }),
 					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, enabled }),

@@ -3,7 +3,8 @@
 Choose the control for a Mac app, and try it before you build it. The gallery shows
 the system's own controls in eight categories. Turn the samples off to see how they
 look when they can't be used, switch between light and dark, and compare the four
-sizes of a control. The inspector says when to use each of them.
+sizes of a control. View > Theme gives the whole window another look: *System* is
+AppKit’s own, and *Studio* is dense and dark for creative tools, with a light form too. The inspector says when to use each of them.
 
 Keep a palette of your own colours beside the system's. Pick a colour, name it, put
 the colours in order, and see how well they can be read on each other. A second
@@ -17,9 +18,10 @@ selected colour as `#E8D5B0`, or the name of the selected token.
 ![AppKit Gallery in the dark, with the system’s colours and the four sizes of a control](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/design-system.png)
 
 The app may only write to the clipboard (`Grants.clipboard`). The palette, the
-appearance and the saved look of the second window stay on this Mac between launches.
+theme, the appearance and the saved look of the second window stay on this Mac between launches.
 
-Each category is one module in `src/` that you can read from top to bottom. Start
+Each category is one module in `src/` that you can read from top to bottom, and
+`src/Theme.roc` holds the themes. Start
 with `src/Buttons.roc`, and take the module whose controls you need.
 
 After installing the tool, run these commands in the project directory
