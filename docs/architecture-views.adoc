@@ -595,7 +595,7 @@ The spec driver reads the title for named locators and uses the same
 control for accessibility checks.
 
 `width, height` (every element)::
-`auto, fill, fill-at-least:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. Bounds in the xref:architecture-views.adoc#layout-rules[layout rules]. `fill` takes spare room along a stack, and the stack's inner size across it.
+`auto, fill, fill-at-least:N, fill-at-most:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. Bounds in the xref:architecture-views.adoc#layout-rules[layout rules]. `fill` takes spare room along a stack, and the stack's inner size across it.
 
 `squeeze` (every element)::
 `standard, yield, resist`. Who gets narrower first when a row has too little width.

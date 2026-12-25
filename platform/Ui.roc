@@ -334,8 +334,10 @@ Ui := [].{
 
 	## A side of an element's frame. `Auto` is its natural size; `Fill` takes
 	## the room its stack offers on that side (`FillAtLeast(n)` too, but never
-	## less than `n` points); the others bound it, in points.
-	Length : [Auto, Fill, FillAtLeast(U32), Fixed(U32), AtLeast(U32), AtMost(U32), Between({ min : U32, max : U32 })]
+	## less than `n` points, and `FillAtMost(n)` never more); the others bound it,
+	## in points. The alignment of its container places an element that takes less
+	## than the room.
+	Length : [Auto, Fill, FillAtLeast(U32), FillAtMost(U32), Fixed(U32), AtLeast(U32), AtMost(U32), Between({ min : U32, max : U32 })]
 
 	## Which element gives way first when its row is too narrow: `Yield`
 	## truncates or shrinks before its neighbours, `Resist` after them.
@@ -4589,6 +4591,7 @@ length_word = |length|
 		Auto => "auto"
 		Fill => "fill"
 		FillAtLeast(points) => "fill-at-least:${points.to_str()}"
+		FillAtMost(points) => "fill-at-most:${points.to_str()}"
 		Fixed(points) => "fixed:${points.to_str()}"
 		AtLeast(points) => "at-least:${points.to_str()}"
 		AtMost(points) => "at-most:${points.to_str()}"
@@ -5336,12 +5339,13 @@ expect {
 ## Every `Length` reaches the host in its grammar.
 expect {
 	cases : List(Ui.Length)
-	cases = [Auto, Fill, FillAtLeast(240), Fixed(36), AtLeast(220), AtMost(400), Between({ min: 80, max: 200 })]
+	cases = [Auto, Fill, FillAtLeast(240), FillAtMost(520), Fixed(36), AtLeast(220), AtMost(400), Between({ min: 80, max: 200 })]
 	actual = Str.join_with(cases.map(length_word), "\n")
 	expected =
 		\\auto
 		\\fill
 		\\fill-at-least:240
+		\\fill-at-most:520
 		\\fixed:36
 		\\at-least:220
 		\\at-most:400

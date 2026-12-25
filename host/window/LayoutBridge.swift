@@ -127,6 +127,7 @@ extension LayoutBound {
         case ("auto", 1): break
         case ("fill", 1): fills = true
         case ("fill-at-least", 2): fills = true; least = points(1)
+        case ("fill-at-most", 2): fills = true; most = points(1)
         case ("fixed", 2): exact = points(1)
         case ("at-least", 2): least = points(1)
         case ("at-most", 2): most = points(1)

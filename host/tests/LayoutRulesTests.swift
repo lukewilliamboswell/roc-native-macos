@@ -15,6 +15,7 @@ enum LayoutRulesTests {
         Case("LayoutRulesTests.manyChangesAskAContainerOnce") { try manyChangesAskAContainerOnce() },
         Case("LayoutRulesTests.scrollAreaOpensThenYields") { try scrollAreaOpensThenYields() },
         Case("LayoutRulesTests.sharesSpareRoom") { try sharesSpareRoom() },
+        Case("LayoutRulesTests.fillsUpToALimit") { try fillsUpToALimit() },
         Case("LayoutRulesTests.shrinksByClass") { try shrinksByClass() },
         Case("LayoutRulesTests.wrappingTextKeepsAFloor") { try wrappingTextKeepsAFloor() },
         Case("LayoutRulesTests.wrapsThenAligns") { try wrapsThenAligns() },
@@ -559,6 +560,32 @@ enum LayoutRulesTests {
         try check(row(filled, 200) { $0.distribution = .fill }.map(\.width) == [20, 40, 35], "Room that nobody can take was not left at the end.")
         try check(row([leaf(10), leaf(90)], 110) { $0.distribution = .equal }.map(\.width) == [50, 50], "Equal lengths differ.")
         try check(row([leaf(10), leaf(10), leaf(10)], 110) { $0.distribution = .spacing }.map(\.x) == [0, 50, 100], "Gaps differ.")
+    }
+
+    /// `FillAtMost`: the room up to a limit, and the alignment places what is left over.
+    private static func fillsUpToALimit() throws {
+        let places: [(LayoutStack.Align, Double, Double)] = [(.start, 0, 0), (.center, 100, 40), (.end, 200, 80), (.fill, 0, 0)]
+        for (align, x, y) in places {
+            for (room, width) in [(300.0, 100.0), (60, 60)] {
+                let view = leaf(20), column = LayoutItem(.stack(LayoutStack(vertical: true, align: align)))
+                view.width = LayoutBound(most: 100, fills: true)
+                column.hold([view])
+                column.place(LayoutFrame(width: room, height: 100), scale: 2, mirrored: false) { _ in }
+                try check(view.frame.width == width && view.frame.x == (width < room ? x : 0),
+                          "In \(room) points aligned at \(align) the view is \(view.frame.width) wide at \(view.frame.x).")
+                try check(column.measure().width == 20, "The limit made the content \(column.measure().width) wide.")
+            }
+            let tall = LayoutItem(.stack(LayoutStack(vertical: true))), line = LayoutItem(.stack(LayoutStack(vertical: false, align: align)))
+            tall.hold([leaf(20)])
+            tall.height = LayoutBound(most: 40, fills: true)
+            line.hold([tall])
+            line.place(LayoutFrame(width: 100, height: 120), scale: 2, mirrored: false) { _ in }
+            try check(tall.frame.height == 40 && tall.frame.y == y, "Aligned at \(align) the view is \(tall.frame.height) high at \(tall.frame.y).")
+        }
+        let views = [leaf(20), leaf(20), leaf(20)]
+        for view in views { view.width.fills = true }
+        views[1].width.most = 50
+        try check(row(views, 270).map(\.width) == [100, 50, 100], "The others did not share what the limit leaves.")
     }
 
     /// A text field or a slider has a height and no width.

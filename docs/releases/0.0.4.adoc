@@ -1337,3 +1337,5 @@ Before, its last picture was stretched until the next frame.
 Breaking: the `width` of a `Column` is `Points(155)` instead of `155`. The new `width: Fill` takes the room that the other columns leave in a table or
 an outline, never less than `min_width`, and several share it. A width that a person gives a column stays. `remember` now saves only such widths,
 so a column that nobody resized follows the app's next version. The Email column of Contacts fills its window.
+
+`Length` has `FillAtMost(n)`, which takes the room there is up to `n` points. See xref:../ui.adoc#fill-at-most[Take the room up to a limit].

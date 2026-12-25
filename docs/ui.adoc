@@ -1029,7 +1029,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 |===
 | Type | Values
 
-| `Length` | `Auto` (natural size), `Fill` (the room its stack offers on that side), `FillAtLeast(n)` (fill, never under `n`), `Fixed(n), AtLeast(n), AtMost(n), Between({ min, max })`
+| `Length` | `Auto` (natural size), `Fill` (the room its stack offers on that side), `FillAtLeast(n)` (fill, never under `n`), `FillAtMost(n)` (fill, never over `n`: see <<fill-at-most,Take the room up to a limit>>), `Fixed(n), AtLeast(n), AtMost(n), Between({ min, max })`
 | `Squeeze` | `Standard, Yield` (truncates or shrinks before its neighbours, and never makes the window wider), `Resist` (after them)
 | `Insets` | `Zero, All(n), Axes({ horizontal, vertical }), Each({ top, leading, bottom, trailing })` (each defaults to 0: `Each({ top: 8 })`)
 | `HorizontalAlign` | `Leading, Center, Trailing, Fill` (stretch each child to the stack's width)
@@ -1113,6 +1113,19 @@ text inside a box does not inherit anything from the box, so one call site
 says everything about its element.
 
 [specs="tests/apps/builders/tests/specs/tints.scm"]
+[specs="tests/apps/builders/tests/specs/fill-at-most.scm"]
+[#fill-at-most]
+=== Take the room up to a limit
+
+`FillAtMost(520)` takes the room there is, but never more than 520 points. A form with `width: FillAtMost(520)` gets
+narrower with its window, and doesn't stretch across a wide one. `AtMost(520)` is another length: it keeps the size of the content
+and only limits it.
+
+The alignment of the container places the element in the room that is left over: a `Ui.vstack` with `width: Fill` and
+`align: Center` puts it in the middle, and one with `Leading` or `Fill` at the leading edge. `height: FillAtMost(n)` works the
+same way in a `Ui.hstack`. Along a stack, the other children that fill take what the limit leaves over. The limit doesn't hold the window: a
+person can still make it larger. In a `Ui.grid` every child is as wide as its column, whatever its own length, so put it in a stack there.
+
 [#tints]
 === Tints
 

@@ -41,6 +41,7 @@ main = Engine.program_store(
 		"visible-labels" => visible_labels()
 		"fixed-children" => fixed_children()
 		"flow" => flow_gallery()
+		"fill-at-most" => fill_at_most()
 		"usual-props" => usual_props()
 		"designs" => designs()
 		"fonts" => fonts()
@@ -1348,6 +1349,25 @@ fixed_children = || {
 			Ui.vstack({}, [fixed(), fixed(), Engine.when(cells.grid_optional.signal(), || Ui.text("Beside the boxes", {}), || Ui.empty())]),
 			Ui.checkbox("Last box", { checked: cells.show_details.signal(), on_change: Engine.handle(|on| [cells.show_details.set(on)]) }),
 			Ui.vstack({}, [Ui.vstack({}, [Engine.when(cells.show_details.signal(), || fixed(), || Ui.empty())])]),
+		],
+	)
+}
+
+## Boxes that take the room up to a limit, across and down, in stacks of each alignment,
+## beside others that fill, and in a scroll area.
+fill_at_most : () -> Elem(Engine.StoreRoot(_))
+fill_at_most = || {
+	bar = |fill, width, height| Ui.box({ fill, width, height, padding: Zero, radius: 4 }, Ui.empty())
+	limited = || bar(Accent, FillAtMost(280), Fixed(20))
+	Ui.vstack(
+		{ width: Fill, height: Fill, align: Fill, padding: All(12) },
+		[
+			Ui.vstack({ align: Leading, width: Fill }, [limited()]),
+			Ui.vstack({ align: Center, width: Fill }, [limited()]),
+			Ui.vstack({ align: Trailing, width: Fill }, [limited()]),
+			Ui.hstack({ width: Fill }, [bar(Green, Fill, Fixed(20)), limited(), bar(Green, Fill, Fixed(20))]),
+			Ui.vstack({ align: Center, width: Fill }, [Ui.scroll({ width: FillAtMost(400), height: Fixed(60) }, Ui.vstack({ align: Center, width: Fill }, [limited()]))]),
+			Ui.hstack({ width: Fill, height: Fill, align: Center }, [bar(Purple, Fixed(60), FillAtMost(120)), bar(Purple, Fixed(60), Fill)]),
 		],
 	)
 }
