@@ -451,6 +451,16 @@ enum LayoutRulesTests {
             LayoutFrame(x: 0, y: 33, width: 90, height: 16), LayoutFrame(x: 98, y: 30, width: 302, height: 22),
             LayoutFrame(x: 140, y: 60, width: 260, height: 16),
         ], "The grid placed its cells at \(items.map(\.frame)).")
+        // A filling field over two columns leaves the spare width to the filling one.
+        let wide = LayoutItem(.leaf(field.answer)), short = [label, field, name, name].map { LayoutItem(.leaf($0.answer)) }
+        wide.width = .init(fills: true)
+        let form = LayoutItem(.container(LayoutGrid(
+            cells: [.init(row: 0, column: 0, spans: false), .init(row: 0, column: 1, spans: false), .init(row: 0, column: 2, spans: false),
+                    .init(row: 1, column: 0, spans: false), .init(row: 1, column: 1, spans: true)],
+            rows: 2, columns: [.end, .fill, .start])))
+        form.hold(short + [wide])
+        form.place(LayoutFrame(width: 400, height: 60), scale: 1, mirrored: false) { _ in }
+        try check((short[1].frame.width, short[2].frame.x, wide.frame.width) == (204, 310, 302), "The form gave its widths as \(short.map(\.frame)) and \(wide.frame).")
         try lastLinesLineUp()
     }
 

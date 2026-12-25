@@ -1828,7 +1828,7 @@ for a controlled popover that protects a draft.
 control column. For each column, `ColumnPlacement` is `Leading`,
 `Center, Trailing` or `Fill`. `GridBaseline` is `FirstBaseline`,
 `LastBaseline` or `Unaligned`. Spacing is in points.
-A `Fill` column takes the spare width. Without one, each column is as
+A `Fill` column takes the spare width, also when a cell with `width: Fill` spans it and others. Without one, each column is as
 wide as its widest cell, and a grid that is wider than its columns leaves the
 rest empty after the last one. A grid also suits details that are only read, with a
 name or a described symbol before each value.

@@ -210,28 +210,28 @@ package struct LayoutGrid: LayoutContainer {
 
     /// The width of each column, and the least it can shrink to.
     private func widths(_ children: [LayoutItem], _ width: Double?) -> (natural: [Double], least: [Double]) {
-        var natural = columns.map { _ in 0.0 }, least = natural
+        var natural = columns.map { _ in 0.0 }, least = natural, fills = columns.map { $0 == .fill }
         for (child, cell) in zip(children, cells) where !child.hidden && !cell.spans {
             let own = child.measure()
+            if child.fillsWidth { fills[cell.column] = true }
             natural[cell.column] = max(natural[cell.column], own.width)
             least[cell.column] = max(least[cell.column], own.leastWidth)
         }
-        for (child, cell) in zip(children, cells) where !child.hidden && cell.spans {
+        // A cell over several columns takes its width in one that fills, or else in the last.
+        let growing = cells.map { cell in fills.indices.first { $0 >= cell.column && fills[$0] } ?? columns.count - 1 }
+        for ((child, cell), column) in zip(zip(children, cells), growing) where !child.hidden && cell.spans {
+            if child.fillsWidth { fills[column] = true }
             let own = child.measure(), before = across * Double(columns.count - 1 - cell.column)
             func widen(_ widths: inout [Double], _ wanted: Double) {
                 let held = widths[cell.column...].reduce(0, +) + before
-                widths[columns.count - 1] += max(0, wanted - held)
+                widths[column] += max(0, wanted - held)
             }
             widen(&natural, own.width)
             widen(&least, own.leastWidth)
         }
         guard let width else { return (natural, least) }
         let room = width - across * Double(max(0, columns.count - 1)), used = natural.reduce(0, +)
-        let filling = columns.indices.filter { column in
-            columns[column] == .fill || zip(children, cells).contains { child, cell in
-                !child.hidden && child.fillsWidth && (cell.spans ? column == columns.count - 1 : cell.column == column)
-            }
-        }
+        let filling = fills.indices.filter { fills[$0] }
         if used < room, !filling.isEmpty {
             for column in filling { natural[column] += (room - used) / Double(filling.count) }
         } else if used > room {
