@@ -201,6 +201,8 @@ package final class Host: NSObject {
     var byView: [ObjectIdentifier: Node] = [:]
     /// The system font, for what is in no `ui-font`.
     let pageFonts = FontScope(outer: nil, word: "proportional")
+    /// Those that the batch gave another design.
+    var changedFonts: [FontScope] = []
     var editingTokenField: TokenField?
     private var deferredTokenDetaches: [() -> Void] = []
     /// The native targets last given each wrapper's tooltip and help.
@@ -1593,7 +1595,8 @@ package final class Host: NSObject {
                 commands[op, default: CommandTotals()].bytes += r.at - commandStart
             }
         }
-        if !turnQueue.retired {
+        if turnQueue.retired { changedFonts = [] } else {
+            spreadFonts()
             menuKeysMoved = Observe.first("menus") { menuMirror.rebuildMarked() }
             // The page can open its first window after this, or none at all.
             if let owner = countedWindow {

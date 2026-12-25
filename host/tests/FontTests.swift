@@ -14,6 +14,7 @@ enum FontTests {
         Case("FontTests.outlineRowsFollow") { try rowsFollow("ui-outline", row: "ui-outline-row") },
         Case("FontTests.sheetsAndPopoversFollow") { try sheetsAndPopoversFollow() },
         Case("FontTests.whatWentIsFreed") { try whatWentIsFreed() },
+        Case("FontTests.onlyWhatStaysIsTold") { try onlyWhatStaysIsTold() },
         Case("FontTests.panesCanBeInside") { try panesCanBeInside() },
         Case("FontTests.rejectsDigits", fatalMessage: "ui-font: design monospaced-digits is not inherited, proportional, rounded, serif or monospaced") {
             try AlertTests.withHost { $0.apply([0] + font("monospaced-digits", 1, in: 0)) }
@@ -197,6 +198,28 @@ enum FontTests {
             }
             try check(gone == nil, "The font still holds a button that went.")
         } }
+    }
+
+    /// A theme changes the design and makes much of the page anew in one batch.
+    private static func onlyWhatStaysIsTold() throws {
+        try AlertTests.withHost { host in
+            var parts: [Part] = [("ui-font", 1, 0, [("design", "serif")]), ("ui-vstack", 2, 1, []), ("ui-button", 3, 2, [])]
+            parts += [("ui-font", 4, 2, []), ("ui-button", 5, 4, [])]
+            for id in UInt32(100)..<120 { parts.append(("ui-button", id, 2, [])) }
+            host.apply(make(parts))
+            let before = host.primaryWindow.work.attrApply
+            var batch: [UInt8] = [0]
+            batch += AlertTests.attr("design", "rounded", at: 1)
+            for id in UInt32(100)..<120 {
+                batch += AlertTests.remove(id)
+                batch += AlertTests.elem("ui-button", id + 100, in: 2)
+            }
+            host.apply(batch)
+            for id: UInt32 in [3, 5, 200, 219] { try has("rounded", host, id, "After a change") }
+            // The design itself, the two buttons that stay, and each new one once.
+            let told = host.primaryWindow.work.attrApply - before
+            try check(told <= 23, "\(told) attributes were applied for 2 buttons that stay and 20 new ones.")
+        }
     }
 
     private static func panesCanBeInside() throws {

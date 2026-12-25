@@ -11,15 +11,25 @@ final class FontScope {
     let outer: FontScope?
     fileprivate(set) var word: String
     /// The nodes that take their font from here, among them each `ui-font` in it.
-    private(set) var nodes: [ObjectIdentifier: Node] = [:]
+    var nodes: [Node] { members.values.map(\.node) }
+    /// Each with the design that it shows.
+    private var members: [ObjectIdentifier: (node: Node, design: String)] = [:]
 
     init(outer: FontScope?, word: String) {
         self.outer = outer
         self.word = word
     }
 
-    fileprivate func join(_ n: Node) { nodes[ObjectIdentifier(n)] = n }
-    fileprivate func leave(_ n: Node) { nodes.removeValue(forKey: ObjectIdentifier(n)) }
+    fileprivate func join(_ n: Node) { members[ObjectIdentifier(n)] = (n, design) }
+    fileprivate func leave(_ n: Node) { members.removeValue(forKey: ObjectIdentifier(n)) }
+
+    /// The nodes that show another design than that of now, which they are to take.
+    fileprivate func takeOutdated() -> [Node] {
+        let design = design
+        let outdated = members.filter { $0.value.design != design }
+        for (id, member) in outdated { members[id] = (member.node, design) }
+        return outdated.values.map(\.node)
+    }
 
     /// One of the designs of the system font, never `inherited`.
     var design: String { word == FontKind.inherited ? outer?.design ?? "proportional" : word }
@@ -82,17 +92,15 @@ final class FontKind: ElementHandler, ElementKind {
         }
         let scope = host.fonts(of: n), before = scope.design
         scope.word = word
-        if scope.design != before { spread(scope) }
+        guard scope.design != before else { return true }
+        // Much of what is in it can leave in the same batch, or come with the new design.
+        if host.turnQueue.applying { host.changedFonts.append(scope) } else { host.spread(scope) }
         return true
     }
 
     func applyFont(_ n: Node) {
         guard let scope = host?.fonts(of: n), scope.word == Self.inherited else { return }
-        spread(scope)
-    }
-
-    private func spread(_ scope: FontScope) {
-        for node in scope.nodes.values { host?.applyFont(node) }
+        host?.spread(scope)
     }
 }
 
@@ -124,6 +132,17 @@ extension Host {
     func leaveFonts(_ n: Node) {
         // One that was never asked for its fonts joined none.
         if n.fonts != nil { scope(around: n).leave(n) }
+    }
+
+    /// Give the views that stay after a batch the designs that it changed.
+    func spreadFonts() {
+        let scopes = changedFonts
+        changedFonts = []
+        for scope in scopes { spread(scope) }
+    }
+
+    fileprivate func spread(_ scope: FontScope) {
+        for node in scope.takeOutdated() { applyFont(node) }
     }
 
     fileprivate func applyFont(_ n: Node) {
