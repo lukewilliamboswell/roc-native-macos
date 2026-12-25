@@ -3531,6 +3531,10 @@
           "evidence": "the NSFont.Weight constant NSFontWeightSemibold (https://developer.apple.com/documentation/appkit/nsfont/weight)"
         },
         {
+          "name": "_NSForegroundColorAttributeName",
+          "evidence": "AppKit string constant, the attribute NSAttributedString.Key.foregroundColor (https://developer.apple.com/documentation/foundation/nsattributedstring/key/foregroundcolor), for the title of a tinted checkbox or radio button and the placeholder of a field without a border. A program of our own that uses it links it from AppKit (nm -m)"
+        },
+        {
           "name": "_NSPasteboardURLReadingFileURLsOnlyKey",
           "evidence": "the reading option NSPasteboardURLReadingFileURLsOnlyKey, with which a pasteboard gives only the URLs of files (https://developer.apple.com/documentation/appkit/nspasteboard/readingoptionkey/urlreadingfileurlsonly)"
         },
