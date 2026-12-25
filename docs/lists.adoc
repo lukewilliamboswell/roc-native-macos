@@ -304,6 +304,9 @@ changes when the user filters the list or corrects a spelling.
 include::../examples/contacts/src/Directory.roc[tag=contact-directory]
 ----
 
+When nobody matches, `Ui.overlay` puts a message over the middle of the list. The list stays under it,
+so its headings and its place don't move.
+
 `Desk` in `logic/Desk.roc` says what the list shows and what to ask the book
 for next. The page holds the rows near those in sight, whatever the size of the
 book. A group, a search, a new order and a scroll each ask for another page of rows. The

@@ -59,20 +59,33 @@ Directory := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	table = || {
 		page = State.shown()
-		Ui.vstack(
-			{ align: Fill, width: Fill, height: Fill },
+		Ui.overlay(
+			{ horizontal: Center, vertical: Center, height: Fill },
+			# Derived apart, so that a typed letter looks at no row.
+			Engine.derive(
+				page.map(|{ question, version, rows, start: first, lines, .. }| { question, version, total: rows, start: first, rows: lines }),
+				people_list,
+			),
+			Engine.when(page.map(|{ is_ready, people, .. }| is_ready and people == 0), || nobody(page.map(|{ question: { search, .. }, .. }| search)), Ui.empty),
+		)
+	}
+
+	## What the middle of a list without rows says. The headings stay, so nothing
+	## moves when somebody comes back.
+	nobody : Signal(ctx, Str) -> Elem(ctx)
+	nobody = |search| {
+		message = |symbol, title, hint| Ui.vstack(
+			{ spacing: 6, align: Center },
 			[
-				Engine.when(
-					page.map(|{ is_ready, people, .. }| is_ready and people == 0),
-					|| Ui.text(page.map(|{ question: { search, .. }, .. }| if (search.trim().is_empty()) "No contacts yet" else "No contacts match “${search}”"), { style: Subheadline, color: SecondaryLabel, overflow: Wrap, width: Fill }),
-					Ui.empty,
-				),
-				# Derived apart, so that a typed letter looks at no row.
-				Engine.derive(
-					page.map(|{ question, version, rows, start: first, lines, .. }| { question, version, total: rows, start: first, rows: lines }),
-					people_list,
-				),
+				Ui.image(symbol, { style: LargeTitle, scale: Large, color: TertiaryLabel }),
+				Ui.text(title, { style: Headline, color: SecondaryLabel, overflow: Wrap, align: Center }),
+				Ui.text(hint, { style: Subheadline, color: SecondaryLabel, overflow: Wrap, align: Center }),
 			],
+		)
+		Engine.when(
+			search.map(|typed| typed.trim().is_empty()),
+			|| message("person.2", "No contacts yet", "Add one with File > New Contact, or drop a vCard here."),
+			|| message("magnifyingglass", search.map(|typed| "No contacts match “${typed.trim()}”"), "Check the spelling or try another search."),
 		)
 	}
 

@@ -1214,3 +1214,5 @@ notifications, when a dropped file came too late, or when a worker's input was n
 said `ok` for all of these, so the count of failed requests in `effects.sql` was too low.
 
 The toolbar buttons that show and hide the sidebar and the inspector no longer draw "Hide Sidebar" over their icon.
+
+Contacts says that nobody matches a search in the middle of the list, which keeps its place.
