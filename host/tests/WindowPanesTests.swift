@@ -24,6 +24,7 @@ enum WindowPanesTests {
         Case("WindowPanesTests.menuItemIsDimmedUnderAnAlert") { try menuItemIsDimmedUnderAnAlert() },
         Case("WindowPanesTests.toolbarButtonIsDimmedWithoutItsPane") { try toolbarButtonIsDimmedWithoutItsPane() },
         Case("WindowPanesTests.toolbarButtonsShowOnlyTheirIcons") { try toolbarButtonsShowOnlyTheirIcons() },
+        Case("WindowPanesTests.panesStartBelowTheToolbar") { try panesStartBelowTheToolbar() },
         Case("WindowPanesTests.narrowWindowWinsOverQuickToggles") { try narrowWindowWinsOverQuickToggles() },
         Case("WindowPanesTests.captureSaysWhyASideWent") { try captureSaysWhyASideWent() },
         Case("WindowPanesTests.dragPastTheScreenFails") { try dragPastTheScreenFails() },
@@ -56,7 +57,7 @@ enum WindowPanesTests {
 
     /// A sidebar with a field over a scroll area, beside a page with a field.
     /// AppKit moves a pane for `moving` seconds, and by itself for a quarter of a second.
-    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false, standard: Bool = false, rows: UInt32 = 1, moving: Double = 0.001,
+    private static func withPanes(remember: String, saved: String? = nil, inspector: Bool = false, toolbar: String? = nil, size: String? = nil, standard: Bool = false, rows: UInt32 = 1, moving: Double = 0.001,
                                   _ body: (Host, WindowHost, WindowPanes) throws -> Void) throws {
         let sidebarKey = try require(LocalStorage.panePrefixes["sidebar"], "The sidebar has no key.") + remember
         func forget() { for prefix in LocalStorage.panePrefixes.values { LocalStorage.current.remove(prefix + remember) } }
@@ -69,7 +70,8 @@ enum WindowPanesTests {
             batch += AlertTests.elem(name, id, in: parent)
             for (name, value) in attrs { batch += AlertTests.attr(name, value, at: id) }
         }
-        element("ui-panes", 1, [("remember", remember)])
+        if let size { element("ui-window", 90, [("startup-size", size)]) }
+        element("ui-panes", 1, in: size == nil ? 0 : 90, [("remember", remember)])
         element("ui-pane", sidebar, in: 1, [("role", "sidebar"), ("opening", "shown")] + (standard ? [] : [("min-width", "180"), ("max-width", "320")]))
         element("ui-vstack", 3, in: sidebar)
         element("ui-text-field", sideField, in: 3, [("value", "Side")])
@@ -78,10 +80,16 @@ enum WindowPanesTests {
         for row in 100..<(100 + rows) { element("ui-button", row, in: 6) }
         element("ui-pane", 20, in: 1)
         if inspector {
-            element("ui-pane", 30, in: 1, [("role", "inspector"), ("opening", "collapsed"), ("min-width", "60"), ("max-width", "90")])
+            element("ui-pane", 30, in: 1, [("role", "inspector"), ("opening", size == nil ? "collapsed" : "shown"), ("min-width", "60"), ("max-width", "90")])
             element("ui-button", 31, in: 30)
         }
         element("ui-text-field", contentField, in: 20, [("value", "Page"), ("width", "fill-at-least:420")])
+        if let toolbar {
+            element("ui-toolbar", 80, in: size == nil ? 0 : 90, [("display", toolbar)])
+            for (id, name) in [(81, "ui-toolbar-toggle-sidebar"), (82, "ui-toolbar-inspector-separator"), (83, "ui-toolbar-toggle-inspector")] as [(UInt32, String)] {
+                element(name, id, in: 80)
+            }
+        }
         for field in [sideField, contentField] { batch += InputOrderTests.listen("input", at: field, kind: 1) }
         try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
             let owner = host.primaryWindow
@@ -595,6 +603,40 @@ enum WindowPanesTests {
             }
             let menu = try require(Menus.standard?.sidebar, "The View menu has no item for the sidebar.")
             try check(Menus.isAvailable(menu, in: owner.window) && menu.title == "Hide Sidebar", "The menu item says \(menu.title).")
+        }
+    }
+
+    /// AppKit lays the panes out before a toolbar comes, and lets an inspector reach up
+    /// beside the title then. In a window that opens with its size, that stayed.
+    private static func panesStartBelowTheToolbar() throws {
+        for toolbar in [nil, "icon-and-label", "icon-only"] {
+            try withPanes(remember: "below", inspector: true, toolbar: toolbar, size: "900,600") { host, owner, panes in
+                let window = owner.window
+                @MainActor func look(_ when: String) throws {
+                    try settle(panes)
+                    window.layoutIfNeeded()
+                    let edge = window.contentLayoutRect.maxY
+                    let pages: [(String, PageView, Int)] = [("sidebar", panes.pages[0], 0), ("content", owner.page, 1), ("inspector", panes.pages[1], 2)]
+                    for (name, page, place) in pages where !panes.splitViewItems[place].isCollapsed {
+                        let above = page.document.convert(page.document.bounds, to: nil).maxY - edge
+                        try check(abs(above) < 0.5, "\(when), with toolbar \(toolbar ?? "none"), the \(name) starts \(above) points above the bottom of the toolbar.")
+                    }
+                }
+                try look("When it opens")
+                panes.toggleInspector(nil)
+                try look("With the inspector hidden")
+                panes.toggleInspector(nil)
+                try look("With the inspector back")
+                guard let toolbar else { return }
+                host.apply([0] + AlertTests.attr("display", toolbar == "icon-only" ? "icon-and-label" : "icon-only", at: 80))
+                try look("With the other display")
+                window.toggleToolbarShown(nil)
+                try look("With the toolbar hidden")
+                panes.toggleInspector(nil)
+                panes.toggleInspector(nil)
+                window.toggleToolbarShown(nil)
+                try look("With the toolbar back")
+            }
         }
     }
 

@@ -1215,6 +1215,8 @@ said `ok` for all of these, so the count of failed requests in `effects.sql` was
 
 The toolbar buttons that show and hide the sidebar and the inspector no longer draw "Hide Sidebar" over their icon.
 
+An inspector starts below the toolbar. In a window that opened with a size, its first row lay over the toolbar's labels.
+
 Contacts says that nobody matches a search in the middle of the list, which keeps its place.
 
 On a Mac with a Globe key, F alone no longer puts the window in full screen while a list or a picker has the focus, and

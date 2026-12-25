@@ -1007,7 +1007,7 @@ A window with `ui-panes` has a `WindowPanes` between its content view and its pa
 The page and the status bar move into the content pane, and each side has a page
 of its own, with its own scroll area. AppKit owns the widths, the animation and the
 menu item's title. `validateUserInterfaceItem` answers for a toolbar button itself, because AppKit's
-answer would give the button a title too, drawn over its icon. The host tells AppKit the least width of the content, and saves what the person chose: after `toggleSidebar(_:)` or `toggleInspector(_:)`, after a
+answer would give the button a title too, drawn over its icon. AppKit lets an inspector reach up beside the title of a window without a toolbar, and leaves it there when a toolbar comes, so each side pane gives its view the `additionalSafeAreaInsets` that keep it below `contentLayoutRect`. The host tells AppKit the least width of the content, and saves what the person chose: after `toggleSidebar(_:)` or `toggleInspector(_:)`, after a
 drag of the divider and after VoiceOver moves it, but never when a pane hides for lack of room.
 `WindowPanes.makeRoom` alone decides which sides have room: from the width that the person
 asks for while they drag the window, and from the window's own after any other change. AppKit's own hiding is off, because it can hide and show a side over

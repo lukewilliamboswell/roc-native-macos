@@ -138,6 +138,7 @@ final class WindowPanes: NSSplitViewController {
         area.addSubview(page)
         area.onLayout = { [weak area, weak page] in
             guard let area, let page else { return }
+            area.keepBelowToolbar()
             page.frame = area.bounds
             page.place()
         }
@@ -504,6 +505,15 @@ final class WindowPanes: NSSplitViewController {
 @MainActor
 final class PaneView: NSView {
     var onLayout: (() -> Void)?
+
+    /// AppKit lets an inspector reach up beside the title of a window without a toolbar,
+    /// and leaves it there when a toolbar comes. Make up for what that is short of.
+    func keepBelowToolbar() {
+        guard let window, let superview else { return }
+        let covered = max(0, convert(bounds, to: nil).maxY - window.contentLayoutRect.maxY)
+        let missing = covered - superview.safeAreaInsets.top
+        if additionalSafeAreaInsets.top != missing { additionalSafeAreaInsets.top = missing }
+    }
 
     override func layout() {
         super.layout()
