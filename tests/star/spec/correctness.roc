@@ -195,7 +195,7 @@ host_output = "|no record yet\n@4 obs\n|first\napp output 🎵\n||second\n@oops 
 ## Malformed markers end the current record, and payload is kept on its own record.
 expect Spec.read_run(host_output) == {
 	observed: [{ step: 4, lines: ["first", "|second"] }, { step: 2, lines: [""] }],
-	failed: Ok({ step: 3, cause: Refused, message: "could not open", lines: ["a reason"] }),
+	failed: Ok({ step: 3, message: "could not open", lines: ["a reason"] }),
 	skipped: Ok({ step: 5, why: "unavailable" }),
 	late: ["step file-read 1"],
 	done: Bool.True,

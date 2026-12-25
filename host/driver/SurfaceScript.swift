@@ -43,7 +43,7 @@ extension Host {
             if specWindow.panes == nil {
                 specWindow.resizeForSpec(size)
             } else if let stopped = specWindow.dragCorner(to: size) {
-                return stopped.isLost ? .lostDrag(stopped.reason) : .failed(stopped.reason, nil)
+                return .failed(stopped, nil)
             }
         case "screen-size":
             // The window from here on has room for this much content, as on

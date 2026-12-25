@@ -109,14 +109,6 @@ more on its own, and fails if that recording cannot tell either. The run
 names each spec that ran once more, and what was not sure. The first recording
 stays in `build/observatory-first/`.
 
-Apart from such a wait, a spec is repeated in one case only: macOS lost the drag of a window's edge in a
-`window-size` step, and nothing else failed. That is a state of the whole login session, and it
-has never met a spec that ran alone. So the spec runs once more after all others of its stage,
-with no other spec of the run beside it, and that result counts. The run prints `LOST` and says why, and the
-first recording stays in the same directory, with `lost-drag` in its name. The host reports the lost drag as an outcome of its own (`lost-drag`), so no message is
-searched. Don't add other failures, a list of specs or an option: a spec that fails now and then has a
-cause to fix (xref:specs.adoc#dumps[Dumps]).
-
 A freeze without a limit fails on CI too. A freeze over its limit fails there
 only over twice the limit, because CI Macs are slower. CI has no earlier
 recordings, so it judges no rises.

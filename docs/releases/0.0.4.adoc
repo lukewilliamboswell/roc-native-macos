@@ -1036,12 +1036,7 @@ and an `Automatic` list or outline in a sidebar, no longer paints a white surfac
 the pane. The spec step `(expect-aligned LOC LOC …)` checks that views begin at one edge. See
 xref:../specs.adoc#expectations[Expectations].
 
-`(window-size W H)` in a window with panes holds the mouse until AppKit has asked for the last size, up to two seconds. It let go
-after half a second without movement, and the step could fail with the window at a size from the middle of the drag.
-
-When macOS loses the drag of a window's edge in a spec's `(window-size W H)`, and nothing else failed,
-`roc run macos test` runs that spec once more at the end, with no other beside it, and says so. The second result counts. See
-xref:../specs.adoc#dumps[Dumps].
+`(window-size W H)` in a window with panes no longer stops early when the edge of another window, also of another app, is near.
 
 `Notifications` posts notifications, now or at a set time, once the person allows them. It needs
 `Grants.notifications` and an app bundle. A click comes as the new `NotificationClicked` of

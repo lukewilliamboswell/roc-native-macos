@@ -11,7 +11,7 @@ import RocABI
 enum WindowPanesTests {
     static let cases: [Case] = [
         Case("WindowPanesTests.inspectorIgnoresTheInsetOfAppKit") { try inspectorIgnoresTheInsetOfAppKit() },
-        Case("WindowPanesTests.handWaitsForAppKit") { try handWaitsForAppKit() },
+        Case("WindowPanesTests.handPassesTheEdgeOfAnotherWindow") { try handPassesTheEdgeOfAnotherWindow() },
         Case("WindowPanesTests.narrowWindowKeepsWhatASidebarHolds") { try narrowWindowKeepsWhatASidebarHolds() },
         Case("WindowPanesTests.typingGoesOnWhileASidebarMoves") { try typingGoesOnWhileASidebarMoves() },
         Case("WindowPanesTests.dividerIsTheirs") { try dividerIsTheirs() },
@@ -32,7 +32,6 @@ enum WindowPanesTests {
         Case("WindowPanesTests.dragPastTheScreenFails") { try dragPastTheScreenFails() },
         Case("WindowPanesTests.dragThatTheHostRefusesFails") { try dragThatTheHostRefusesFails(natively: false) },
         Case("WindowPanesTests.dragPastTheNativeLimitFails") { try dragThatTheHostRefusesFails(natively: true) },
-        Case("WindowPanesTests.lostDragHasAnOutcomeOfItsOwn") { try lostDragHasAnOutcomeOfItsOwn() },
         Case("WindowPanesTests.oneDragHidesTheSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: false) },
         Case("WindowPanesTests.oneDragHidesAStandardSidebarOnce") { try oneDragHidesTheSidebarOnce(standard: true) },
         Case("WindowPanesTests.sideShownByHandKeepsItsRoom") { try sideShownByHandKeepsItsRoom() },
@@ -819,8 +818,8 @@ enum WindowPanesTests {
             // Something in the window that needs more room than the page says.
             let content = try require(owner.window.contentView, "The window is empty.")
             content.widthAnchor.constraint(greaterThanOrEqualToConstant: 650).isActive = true
-            let stopped = owner.dragCorner(to: NSSize(width: 500, height: height), patience: 0)
-            try check(stopped?.reason == "the window stopped at a width of 650 points, not 500" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
+            let stopped = owner.dragCorner(to: NSSize(width: 500, height: height))
+            try check(stopped == "the window stopped at a width of 650 points, not 500", "The drag said \(stopped ?? "nothing").")
         } }
         let drags = ["500", "900", "650"].map { "AppKit asked for \($0) by" }
         let expected = ["the sidebar went at", drags[0], "the sidebar came at", drags[1], "the sidebar went at 900 points: a menu command.", drags[2],
@@ -835,11 +834,11 @@ enum WindowPanesTests {
             let window = owner.window, area = try require(window.screen, "The window is on no screen.").visibleFrame
             window.setFrameOrigin(NSPoint(x: area.maxX - window.frame.width, y: area.minY))
             let size = owner.usableContentSize, width = Int(size.width)
-            let stopped = owner.dragCorner(to: NSSize(width: size.width + 100, height: size.height), patience: 0)
-            try check(stopped?.reason == "the window stopped at a width of \(width) points, not \(width + 100)" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
+            let stopped = owner.dragCorner(to: NSSize(width: size.width + 100, height: size.height))
+            try check(stopped == "the window stopped at a width of \(width) points, not \(width + 100)", "The drag said \(stopped ?? "nothing").")
         } }
         let drags = notes.filter { $0.contains("the window kept its size") }
-        try check(drags.count == 1 && drags[0].hasPrefix("Drag without effect"), "The capture has \(notes).")
+        try check(drags.count == 1 && drags[0].hasPrefix("Stopped drag"), "The capture has \(notes).")
     }
 
     /// Lets the host answer, and gives the window its old size in the first drag.
@@ -871,70 +870,31 @@ enum WindowPanesTests {
             let window = owner.window, app = try require(window.delegate as? AppDelegate, "The window has no delegate.")
             let refusal = Refusal(app), size = owner.usableContentSize, width = Int(size.width)
             if natively { window.contentMaxSize.width = size.width } else { window.delegate = refusal }
-            let stopped = owner.dragCorner(to: NSSize(width: size.width + 60, height: size.height), patience: 0)
-            try check(stopped?.reason == "the window stopped at a width of \(width) points, not \(width + 60)" && stopped?.isLost == false, "The drag said \(stopped?.reason ?? "nothing").")
+            let stopped = owner.dragCorner(to: NSSize(width: size.width + 60, height: size.height))
+            try check(stopped == "the window stopped at a width of \(width) points, not \(width + 60)", "The drag said \(stopped ?? "nothing").")
             try check(natively || refusal.drags == 1, "The hand dragged \(refusal.drags) times.")
         } }
         let drags = notes.filter { $0.contains("the window kept its size") }
-        try check(drags.count == 1 && drags[0].hasPrefix("Drag without effect") && drags[0].contains(natively ? "asked for no size" : "asked for a width of"),
+        try check(drags.count == 1 && drags[0].hasPrefix("Stopped drag") && drags[0].contains(natively ? "asked for no size" : "asked for a width of"),
                   "The capture has \(notes).")
     }
 
-    /// Answers AppKit itself for a while from the middle of a drag, as if AppKit asked for nothing.
-    @MainActor
-    private final class Pause: NSObject, NSWindowDelegate {
-        let app: AppDelegate, middle: CGFloat
-        var end: Double?
-
-        init(_ app: AppDelegate, at middle: CGFloat) { (self.app, self.middle) = (app, middle) }
-
-        func windowWillStartLiveResize(_ note: Notification) { app.windowWillStartLiveResize(note) }
-
-        func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize {
-            let now = HostClock.seconds(HostClock.now())
-            if size.width < middle, end == nil { end = now + 0.8 }
-            return end.map { now < $0 } == true ? sender.frame.size : app.windowWillResize(sender, to: size)
+    /// macOS aligns the edge of a window that a person resizes with one near it.
+    private static func handPassesTheEdgeOfAnotherWindow() throws {
+        try withPanes(remember: "near") { _, owner, panes in
+            let window = owner.window, frame = window.frame
+            let near = NSWindow(contentRect: NSRect(x: frame.maxX + 5, y: frame.minY, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+            near.isReleasedWhenClosed = false
+            near.orderFrontRegardless()
+            defer { near.orderOut(nil) }
+            try settle(panes)
+            for width in [frame.width + 80, frame.width, frame.width + 80, frame.width, frame.width + 80] {
+                let stopped = owner.dragCorner(to: NSSize(width: width, height: owner.usableContentSize.height))
+                try check(stopped == nil && owner.usableContentSize.width == width, "Beside another window, \(stopped ?? "the drag went wrong").")
+                let shown = NSApp.orderedWindows.filter { $0 === near || $0 === window }
+                try check(window.level == .normal && shown.first === near, "The drag left the window at another place in the order.")
+            }
         }
-
-        func windowDidResize(_ note: Notification) { app.windowDidResize(note) }
-        func windowDidEndLiveResize(_ note: Notification) { app.windowDidEndLiveResize(note) }
-    }
-
-    /// AppKit can hold back its question longer than a window takes to come to rest.
-    private static func handWaitsForAppKit() throws {
-        try withPanes(remember: "pause") { _, owner, _ in
-            let window = owner.window, app = try require(window.delegate as? AppDelegate, "The window has no delegate.")
-            let size = owner.usableContentSize, pause = Pause(app, at: size.width - 50)
-            window.delegate = pause
-            defer { window.delegate = app }
-            let stopped = owner.dragCorner(to: NSSize(width: size.width - 100, height: size.height))
-            try check(pause.end != nil && stopped == nil && owner.usableContentSize.width == size.width - 100,
-                      "The hand let go before AppKit had asked: \(stopped?.reason ?? "nothing").")
-        }
-    }
-
-    /// Answers AppKit itself in every drag, so that for the host AppKit asked for no size.
-    @MainActor
-    private final class Unheard: NSObject, NSWindowDelegate {
-        var drags = 0
-
-        func windowWillStartLiveResize(_ note: Notification) { drags += 1 }
-        func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize { sender.frame.size }
-    }
-
-    /// The hand drags once more, and then the step says that the drag was lost, not only that it failed.
-    private static func lostDragHasAnOutcomeOfItsOwn() throws {
-        let notes = try captured { try withPanes(remember: "lost") { host, owner, _ in
-            let unheard = Unheard(), app = owner.window.delegate, size = owner.usableContentSize
-            owner.window.delegate = unheard
-            defer { owner.window.delegate = app }
-            let fields = [size.width + 60, size.height].map { "\(Int($0))" }
-            let result = host.perform(SpecSteps.Line(k: 1, verb: "window-size", fields: fields))
-            guard case .lostDrag(let reason) = result else { return try check(false, "The step ended with \(result).") }
-            try check(reason.contains("never asked for that size") && unheard.drags == 2, "The hand dragged \(unheard.drags) times: \(reason)")
-        } }
-        let drags = notes.filter { $0.hasPrefix("Lost drag") }
-        try check(drags.count == 2, "The capture has \(notes).")
     }
 
     /// In a window this many points narrower than the sidebar needs.

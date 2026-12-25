@@ -36,7 +36,6 @@ import src/SpecCase
 import src/SpecFile
 import src/SmokeBuild
 import src/SpecRun
-import src/SpecTurns
 import src/Release
 import src/Files
 import src/Repo
@@ -309,7 +308,7 @@ judge_times! = |tier, set, runs| {
 	for (run, said) in runs.map2(CaptureTimes.judgements!(runs)?, |run, said| (run, said)) {
 		first = CaptureTimes.judge!(set, run, said)?
 		judged = if first.unsure {
-			path = SpecCase.keep_first!(run, Unsure)?
+			path = CaptureRun.keep_first!(run)?
 			match record_again!(tier, run)? {
 				Ok({}) => match CaptureTimes.judgements!([run])? {
 					[again] => {
@@ -331,7 +330,7 @@ judge_times! = |tier, set, runs| {
 record_again! : Repo.Tier, SpecCase.Recording => Try(Try({}, Str), _)
 record_again! = |tier, run| {
 	note!("Recording ${CaptureTimes.shown(run)} again")
-	SpecCase.clear!(run.example, run.spec)?
+	CaptureRun.clear!(run.example, run.spec)?
 	problems = if run.spec.contains("/config-") {
 		builder_variants!(Bool.False)?.problems
 	} else {
@@ -843,7 +842,7 @@ scripts! = || {
 	for script in tracked!(["scripts/*.roc"])?.drop_if(|path| path.starts_with("scripts/src/")) {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
-	$problems = $problems.concat(CaptureFixtures.run!(capture_schema!()?)?).concat(SpecTurns.run!()?)
+	$problems = $problems.concat(CaptureFixtures.run!(capture_schema!()?)?)
 	$problems = $problems.concat(HostRecord.check!("build/host-record-check") ? |problem| BuildFailed(problem))
 	$problems = $problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?)
 	$problems = $problems.concat(grant_entry_points!()?)
@@ -1877,7 +1876,7 @@ builder_variants! = |update| {
 				if problems.is_empty() {
 					metadata = SpecCase.metadata(root, dir.display(), "${specs}/${name}.scm")
 					$ran = $ran.append(metadata)
-					SpecCase.copy_closed!(dir.join(".macos/specs/${name}/observatory.db"), metadata.capture_path)?
+					CaptureRun.copy_closed!(dir.join(".macos/specs/${name}/observatory.db"), metadata.capture_path)?
 				}
 			}
 			Err(error) => {

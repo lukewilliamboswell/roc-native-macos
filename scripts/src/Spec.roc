@@ -916,13 +916,10 @@ Spec := [].{
 
 	## What the host printed, read back: the observation of each step that
 	## made one, the step that failed and why, and whether it finished.
-	## `LostDrag` is a `window-size` whose drag macOS lost, which says nothing
-	## of the app.
-	Run : { observed : List({ step : U64, lines : List(Str) }), failed : Try({ step : U64, cause : [Refused, LostDrag], message : Str, lines : List(Str) }, [None]), skipped : Try({ step : U64, why : Str }, [None]), late : List(Str), done : Bool }
+	Run : { observed : List({ step : U64, lines : List(Str) }), failed : Try({ step : U64, message : Str, lines : List(Str) }, [None]), skipped : Try({ step : U64, why : Str }, [None]), late : List(Str), done : Bool }
 
 	## Read the host's standard output: `@k obs` or `@k fail MESSAGE`
-	## starts a record, `@k lost-drag MESSAGE` is a failure that macOS caused,
-	## each `|LINE` adds a line to a record, `@k skip WHY` says the
+	## starts a record, each `|LINE` adds a line to it, `@k skip WHY` says the
 	## run ended at step `k` without judging the rest (`require-metal` on a
 	## Mac without a Metal device), `@late` starts what requests did after the
 	## last measurement, and `@done` says every step ran. Anything
@@ -960,10 +957,10 @@ Spec := [].{
 							}
 							Err(_) => {}
 						}
-					[k, verb, .. as rest] if verb == "fail" or verb == "lost-drag" =>
+					[k, "fail", .. as rest] =>
 						match U64.from_str(k) {
 							Ok(step) => {
-								$failed = Ok({ step, cause: if (verb == "fail") Refused else LostDrag, message: Str.join_with(rest, " "), lines: [] })
+								$failed = Ok({ step, message: Str.join_with(rest, " "), lines: [] })
 								$current = Err(Failure)
 							}
 							Err(_) => {}
@@ -992,20 +989,6 @@ Spec := [].{
 		}
 		{ observed: close($observed, $current), failed: $failed, skipped: $skipped, late: $late, done: $done }
 	}
-
-	## Whether all that failed a run is a `window-size` whose drag macOS lost.
-	## `problems` are what `judge` found in the run.
-	lost_drag : Parsed, Run, List(Problem) -> Bool
-	lost_drag = |{ steps, .. }, run, problems|
-		match run.failed {
-			Ok({ step, cause: LostDrag, .. }) => problems.len() == 1 and steps.any(
-				|own| match own.op {
-					WindowSize(_, _) => own.number == step
-					_ => Bool.False
-				},
-			)
-			_ => Bool.False
-		}
 
 	## An allocation bound and where it is written.
 	Cap : [NoCap, AtMost(I64, Pos)]
@@ -5457,23 +5440,6 @@ expect {
 expect {
 	run = Spec.read_run("@1 fail no button \"+\"\n|want +\n|candidate −\n")
 	Spec.parse(counter_spec).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 3, column: 5 }, message: "no button \"+\"; the nearest are \"−\"" }])
-}
-
-## A lost drag is told from every other failure, also from one that came before it.
-expect {
-	source = "(test \"panes\" (steps (expect-text (text \"A\") \"A\") (window-size 600 300) (window-size 700 300)))"
-	lost = |text| |printed| Spec.parse(text).map_ok(
-		|parsed| {
-			run = Spec.read_run(printed)
-			Spec.lost_drag(parsed, run, Spec.judge(parsed, run, Judged).problems)
-		},
-	) ?? crash "the panes spec did not parse"
-	seen = |text| "@1 obs\n|count 1\n|text ${text}\n"
-	lost(source)("${seen("A")}@3 lost-drag the window stopped\n")
-		and !lost(source)("${seen("A")}@3 fail the window stopped\n")
-		and !lost(source)("${seen("B")}@3 lost-drag the window stopped\n")
-		and !lost(source)("${seen("A")}@1 lost-drag the window stopped\n")
-		and !lost(source)("${seen("A")}@done\n")
 }
 
 ## Updating rewrites the dump's tree, a node a line from its column, and

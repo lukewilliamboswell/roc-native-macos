@@ -105,97 +105,82 @@ Cases := [].{
 		var $sized = []
 		var $kept = []
 		var $steep = []
-		# A spec whose drag macOS lost comes once more, after all others.
-		var $queue = $cases.map(|path| { path, turn: First, aside: "" })
-		while !$queue.is_empty() {
-			{ path, turn, aside } = $queue.first() ?? crash "Cases: the queue is empty"
-			$queue = $queue.drop_first(1)
+		for path in $cases {
 			spec = path.display()
 			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env }
 			first = judged_run!(run, path, observing)?
 			# Only a wait that the recording could not explain runs again, and
 			# only when nothing else failed.
-			last = if (first.judged.unsure) judged_run!(run, path, observing)? else first
-			if SpecRun.runs_again(last.result, turn) {
-				Stdout.line!("LOST ${spec}: ${SpecRun.put_off}")?
-				kept = if (last.capture.is_empty()) "" else set_aside!(last.capture)?
-				$queue = $queue.append({ path, turn: Repeated, aside: kept })
-			} else {
-				{ capture, judged, result: { outcome, reported, held, shots, stderr, .. } } = last
-				$kept = $kept.append({ file: SpecFile.source_file(spec), held: first.result.held }).append({ file: SpecFile.source_file(spec), held })
-				measurements = match outcome {
-					Measured(lines) => lines
-					_ => []
-				}
-				for line in budget_lines(observing, stderr) {
-					Stderr.line!(line)?
-				}
-				match outcome {
-					Passed | Measured(_) if !judged.problems.is_empty() => {
-						Stdout.line!("FAIL ${spec}")?
-						for problem in judged.problems {
-							Stdout.line!("  ${problem}")?
-						}
-						if judged.findings.any(|item| item.kind == "freeze" and judged.problems.contains(item.text)) {
-							Stdout.line!("  Fix the cause, or give the turn a limit that names its fix.")?
-						}
-						for line in measurements {
-							Stdout.line!("  ${line}")?
-						}
-						$failed = $failed.append(spec)
-					}
-					Measured(_) => {
-						Stdout.line!("MEASURE ${spec}")?
-						for line in measurements {
-							Stdout.line!("  ${line}")?
-						}
-					}
-					Passed => Stdout.line!("PASS ${spec}")?
-					Updated => Stdout.line!("SAVE ${spec}")?
-					NotRun(why) => {
-						Stdout.line!("NOT RUN ${spec}: ${why}")?
-						$not_run = $not_run.append(spec)
-					}
-					Failed(problems) => {
-						Stdout.line!("FAIL ${spec}")?
-						for problem in problems.concat(judged.problems) {
-							Stdout.line!("  ${problem}")?
-						}
-						$failed = $failed.append(spec)
-					}
-				}
-				if first.judged.unsure {
-					for problem in first.judged.problems {
-						Stdout.line!("  Ran once more, because the first recording could not tell: ${problem}")?
-					}
-				}
-				if turn == Repeated {
-					Stdout.line!("  ${SpecRun.repeated}${if (aside.is_empty()) "" else " The first recording is in ${aside}."}")?
-				}
-				if !capture.is_empty() {
-					Stdout.line!("  Observatory: ${capture}")?
-					for item in judged.findings {
-						if item.verdict != "look" and !judged.problems.contains(item.text) {
-							Stdout.line!("  ${item.verdict}: ${item.text}")?
-						}
-					}
-				}
-				if SpecFile.source_file(spec) != spec and !$not_run.contains(spec) {
-					$sized = $sized.append({ spec, capture })
-				}
-				for shot in shots {
-					Stdout.line!("  Screenshot: ${shot.path}")?
-				}
-				for line in reported {
-					Stdout.line!("  ${line}")?
-				}
-				$reported = $reported + reported.len()
+			{ capture, judged, result: { outcome, reported, held, shots, stderr } } = if (first.judged.unsure) judged_run!(run, path, observing)? else first
+			$kept = $kept.append({ file: SpecFile.source_file(spec), held: first.result.held }).append({ file: SpecFile.source_file(spec), held })
+			measurements = match outcome {
+				Measured(lines) => lines
+				_ => []
 			}
+			for line in budget_lines(observing, stderr) {
+				Stderr.line!(line)?
+			}
+			match outcome {
+				Passed | Measured(_) if !judged.problems.is_empty() => {
+					Stdout.line!("FAIL ${spec}")?
+					for problem in judged.problems {
+						Stdout.line!("  ${problem}")?
+					}
+					if judged.findings.any(|item| item.kind == "freeze" and judged.problems.contains(item.text)) {
+						Stdout.line!("  Fix the cause, or give the turn a limit that names its fix.")?
+					}
+					for line in measurements {
+						Stdout.line!("  ${line}")?
+					}
+					$failed = $failed.append(spec)
+				}
+				Measured(_) => {
+					Stdout.line!("MEASURE ${spec}")?
+					for line in measurements {
+						Stdout.line!("  ${line}")?
+					}
+				}
+				Passed => Stdout.line!("PASS ${spec}")?
+				Updated => Stdout.line!("SAVE ${spec}")?
+				NotRun(why) => {
+					Stdout.line!("NOT RUN ${spec}: ${why}")?
+					$not_run = $not_run.append(spec)
+				}
+				Failed(problems) => {
+					Stdout.line!("FAIL ${spec}")?
+					for problem in problems.concat(judged.problems) {
+						Stdout.line!("  ${problem}")?
+					}
+					$failed = $failed.append(spec)
+				}
+			}
+			if first.judged.unsure {
+				for problem in first.judged.problems {
+					Stdout.line!("  Ran once more, because the first recording could not tell: ${problem}")?
+				}
+			}
+			if !capture.is_empty() {
+				Stdout.line!("  Observatory: ${capture}")?
+				for item in judged.findings {
+					if item.verdict != "look" and !judged.problems.contains(item.text) {
+						Stdout.line!("  ${item.verdict}: ${item.text}")?
+					}
+				}
+			}
+			if SpecFile.source_file(spec) != spec and !$not_run.contains(spec) {
+				$sized = $sized.append({ spec, capture })
+			}
+			for shot in shots {
+				Stdout.line!("  Screenshot: ${shot.path}")?
+			}
+			for line in reported {
+				Stdout.line!("  ${line}")?
+			}
+			$reported = $reported + reported.len()
 		}
 		# The runs of one spec are together, small to large.
 		if !metrics {
-			ordered = $cases.keep_oks(|path| $sized.find_first(|run| run.spec == path.display()))
-			for runs in ordered.chunks_of(3) {
+			for runs in $sized.chunks_of(3) {
 				match runs {
 					[small, medium, large] if ![small, medium, large].any(|run| run.capture.is_empty()) => {
 						file = SpecFile.source_file(small.spec)
@@ -296,11 +281,11 @@ run_one! = |run, path, observing| {
 	{ source, parsed: loaded } = SpecRun.load!(path.display())?
 	parsed = match loaded {
 		Ok(good) => good
-		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecFile.located(run.spec, problem)]), reported: [], held: [], shots: [], stderr: "", lost_drag: Bool.False } })
+		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecFile.located(run.spec, problem)]), reported: [], held: [], shots: [], stderr: "" } })
 	}
 	missing = undeclared!(parsed)?
 	if !missing.is_empty() {
-		return Ok({ capture: "", result: { outcome: Failed(missing.map(|problem| SpecFile.located(run.spec, problem))), reported: [], held: [], shots: [], stderr: "", lost_drag: Bool.False } })
+		return Ok({ capture: "", result: { outcome: Failed(missing.map(|problem| SpecFile.located(run.spec, problem))), reported: [], held: [], shots: [], stderr: "" } })
 	}
 	relative = SpecRun.spec_output(path)?
 	spec_path = Path.absolute!(path)?
@@ -360,25 +345,7 @@ record! = |run, path, source, parsed, observing, directory, relative| {
 		Failed(lines) => lines.append(report)
 		_ => [report].concat(SpecFile.tail(result.stderr))
 	}
-	Ok({ capture: if (present) capture else "", result: { ..result, outcome: Failed(problems), lost_drag: Bool.False } })
-}
-
-## Move the recording of a lost drag out of the way of the second run's, with
-## its log, and give its new path.
-set_aside! : Str => Try(Str, _)
-set_aside! = |capture| {
-	aside = "${capture.drop_suffix(".db")}-first.db"
-	for suffix in ["-shm", "-wal", ""] {
-		old = Path.utf8("${aside}${suffix}")
-		if Path.exists!(old)? {
-			Path.delete!(old)?
-		}
-		current = Path.utf8("${capture}${suffix}")
-		if Path.exists!(current)? {
-			Path.rename!(current, old)?
-		}
-	}
-	Ok(aside)
+	Ok({ capture: if (present) capture else "", result: { ..result, outcome: Failed(problems) } })
 }
 
 ## Set the recorder configuration and retain the run's other overrides,
