@@ -12,7 +12,7 @@ final class OverlayKind: ElementHandler, ElementKind {
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
-        case "horizontal", "vertical", "padding":
+        case "horizontal", "vertical", "padding", "sized-by":
             n.item?.content = .container(LayoutOverlay(n.attrs))
             host?.sizeChanged(n)
         default: return false
@@ -77,6 +77,11 @@ extension LayoutOverlay {
     @MainActor
     init(_ attrs: [String: String]) {
         self.init(insets: LayoutInsets(attrs["padding"], usual: "16 16 16 16"))
+        switch attrs["sized-by"] ?? "background" {
+        case "background": break
+        case "foreground": sizedByFront = true
+        case let word: fatal("overlay sized-by \(word) is not background or foreground")
+        }
         switch attrs["horizontal"] ?? "fill" {
         case "leading": across = .start
         case "center": across = .center

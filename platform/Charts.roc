@@ -130,11 +130,13 @@ Charts := [].{
 	Numbers : [In(Format.Region), Written(F64 -> Str)]
 
 	## `numbers` writes the values, and `x_numbers` the places of a line's samples.
+	## `text_color` is for the names and numbers at the plot, on a ground of the app's own.
 	Props(ctx) := {
 		numbers : Numbers ?? In(Format.en_us),
 		x_numbers : Numbers ?? In(Format.en_us),
 		width : Ui.Length ?? Fill,
 		height : Ui.Length ?? Fixed(200),
+		text_color : Ui.Color ?? SecondaryLabel,
 	}
 
 	## Show a chart. A new one is drawn on the same view. The bar or the sample nearest to the
@@ -161,7 +163,7 @@ Charts := [].{
 						Ui.overlay(
 							{ horizontal: Fill, vertical: Fill, padding: All(0), width: props.width, height: props.height },
 							Ui.surface(
-								drawing.map(|d| d.marks),
+								drawing.map(|d| if (props.text_color == SecondaryLabel) d.marks else d.marks.map(|mark| colored(mark, props.text_color))),
 								{
 									description: Described({ label: made.lift().map(|{ shown, .. }| label_of(shown)), details: drawing.map(|d| d.details) }),
 									regions: drawing.map(|d| d.regions),
@@ -439,6 +441,12 @@ text_size = 11
 ## About how wide a text is. The chart leaves this room, and the host cuts what is wider.
 room_for : Str -> F64
 room_for = |text| text.to_utf8().fold(0, |room, byte| room + (if (byte >= 224) 12 else if (byte < 128 or byte >= 192) 7 else 0))
+
+colored : Ui.Mark, Ui.Color -> Ui.Mark
+colored = |mark, color| match mark {
+	Text(text) => Text({ ..text, color })
+	other => other
+}
 
 ## A text in the look of all names and numbers of a chart. The host cuts it to its room, and
 ## this first to what could have some, because each byte counts for a drawing.

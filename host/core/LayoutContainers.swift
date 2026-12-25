@@ -88,6 +88,8 @@ package struct LayoutOverlay: LayoutContainer {
     var insets = LayoutInsets()
     package var across = Place.center
     package var down = Place.center
+    /// The size is that of the front, and the back fills it.
+    package var sizedByFront = false
 
     package init(insets: LayoutInsets = LayoutInsets(), across: Place = .center, down: Place = .center) {
         self.insets = insets; self.across = across; self.down = down
@@ -96,6 +98,7 @@ package struct LayoutOverlay: LayoutContainer {
     package func measure(_ children: [LayoutItem], width: Double?) -> LayoutAnswer {
         let views = children.filter { !$0.hidden }
         guard let back = views.first else { return LayoutAnswer() }
+        if sizedByFront { return LayoutFrameContainer(insets: insets).measure(Array(views.dropFirst()), width: width) }
         var answer = width.map { back.measure(back.width.clamp($0)) } ?? back.measure()
         guard views.count > 1 else { return answer }
         let firm = (wide: answer.firmWide, tall: answer.firmTall)
@@ -114,6 +117,7 @@ package struct LayoutOverlay: LayoutContainer {
         return children.map { child in
             guard !child.hidden else { return nil }
             defer { index += 1 }
+            if index == 0, sizedByFront { return LayoutFrame(width: width, height: height) }
             if index == 0 { return LayoutFrame(width: child.width.clamp(width), height: child.height.clamp(height)) }
             let room = (across: max(0, width - insets.across), down: max(0, height - insets.down))
             let answer = child.measure(offered: room.across, stretched: across == .fill)

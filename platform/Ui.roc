@@ -3688,7 +3688,10 @@ Ui := [].{
 
 	## By default the foreground fills horizontally, sits at the bottom, and
 	## is inset 16 points from the background's edges.
+	## `sized_by` names the child that gives the overlay its size. `Foreground` makes a
+	## background as large as the text on it.
 	OverlayProps := {
+		sized_by : [Background, Foreground] ?? Background,
 		horizontal : HorizontalAlign ?? Fill,
 		vertical : [Top, Center, Bottom, Fill] ?? Bottom,
 		padding : Insets ?? All(16),
@@ -3707,6 +3710,7 @@ Ui := [].{
 		Engine.element(
 			"ui-overlay",
 			add_set([], "horizontal", horizontal_align_word(props.horizontal), usual.overlay_across)
+				|> add_set("sized-by", if (props.sized_by == Foreground) "foreground" else "background", usual.overlay_size)
 				|> add_set(
 					"vertical",
 					match props.vertical {
@@ -4032,6 +4036,7 @@ usual = {
 	drop_padding: "16 16 16 16",
 	drop_outline: "always",
 	overlay_across: "fill",
+	overlay_size: "background",
 	overlay_down: "bottom",
 	overlay_padding: "16 16 16 16",
 	split_axis: "side-by-side",

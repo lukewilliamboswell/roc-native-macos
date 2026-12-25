@@ -212,7 +212,7 @@ BuilderCost := [].{
 		case("surface size", (12, 2758, 176), || Ui.surface(Engine.const([]), { description: Decorative, on_size: Handled(Engine.handle(|_| [])) })),
 		case("surface hover", (12, 2758, 176), || Ui.surface(Engine.const([]), { description: Decorative, on_hover: Handled(Engine.handle(|_| [])) })),
 		case("surface squeeze", (16, 3114, 175), || Ui.surface(Engine.const([]), { description: Decorative, squeeze: Resist })),
-		case("charts view", (125, 21742, 446), || Charts.view(Engine.const(Charts.bars({ label: "Chart", categories: [], series: [] }) ?? crash "A chart can be empty."), {})),
+		case("charts view", (125, 21862, 446), || Charts.view(Engine.const(Charts.bars({ label: "Chart", categories: [], series: [] }) ?? crash "A chart can be empty."), {})),
 		case("overlay", (9, 1639, 95), || Ui.overlay({}, Ui.empty(), Ui.empty())),
 		case("overlay vertical", (11, 2170, 125), || Ui.overlay({ vertical: Top }, Ui.empty(), Ui.empty())),
 		case("divider", (2, 489, 33), || Ui.divider()),

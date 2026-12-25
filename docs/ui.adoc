@@ -502,7 +502,7 @@ the table gives a different default. Sizes are in points.
 | `PopoverEdge` | `[Above, Below, Leading, Trailing]`
 | `HoverProps(ctx)` | `on_hover : HandlerOf(ctx, Bool)` (required); `hover` has no frame of its own, its child's is used
 | `SurfaceProps(ctx)` | `description : GraphicDescription(ctx)` (required), `regions : Signal(ctx, List(Region)) ?? Engine.const([])`, `space : Signal(ctx, Space) ?? Engine.const(Points), background : Signal(ctx, Color) ?? Engine.const(Clear), pacing : Signal(ctx, Pacing) ?? Engine.const(OnDemand), trail : Signal(ctx, Trail) ?? Engine.const(NoTrail), reset : Signal(ctx, U64) ?? Engine.const(0)` (a new value clears the trail), `shader : Signal(ctx, Shader) ?? Engine.const(NoShader)` and `on_shader : [Ignored, Handled(HandlerOf(ctx, ShaderStatus))] ?? Ignored` (xref:ui.adoc#shaders[Shaders]), `on_pointer, on_scroll, on_zoom` and `on_hover` (xref:ui.adoc#drawing[Drawing]), `on_size : [Ignored, Handled(HandlerOf(ctx, Layout.Size))] ?? Ignored` (Size, in the same section), `width : Length ?? Fill, height : Length ?? Fixed(160), squeeze`
-| `OverlayProps` | `horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
+| `OverlayProps` | `sized_by : [Background, Foreground] ?? Background, horizontal : HorizontalAlign ?? Fill, vertical : [Top, Center, Bottom, Fill] ?? Bottom, padding : Insets ?? All(16)` (between the background's edges and the foreground), `width : Length ?? Fill, height, squeeze`
 |===
 
 [#flow-layouts]
@@ -944,6 +944,7 @@ Charts.view(week.map(chart), { height: Fixed(220) })
 * `numbers` says how to write the values. `In(boot.region)` writes them as the user's region does, and `Written(f)`
   calls a function of your own, for money or a time. The default is `In(Format.en_us)`. `In` writes at most 9 places, and
   numbers closer to zero with an exponent, such as `2.5e-10`.
+* `text_color` is for the names and numbers at the plot. Give one when the chart stands on a ground of the app's own.
 * The `Usual` colours are the system's own, which follow a dark window and Increase Contrast. `colors: Same(color)` chooses another
   for a series, and `Each(list)` one for every bar. The legend then has the name without a colour, and a bar that the list doesn't reach
   has the usual colour. Nobody may depend on a colour alone, so say in words what it means.
@@ -1013,6 +1014,9 @@ Ui.overlay(
 ----
 
 The background must always be an element. The foreground may come and go.
+
+With `sized_by: Foreground` the overlay is as large as the foreground with its `padding`, and the background fills that, whatever
+length it has itself. Use it for a picture behind a title, so that longer text gets a taller picture.
 
 [#ui-looks]
 == Looks

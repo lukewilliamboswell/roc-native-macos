@@ -143,6 +143,7 @@ enum ElementKindTests {
         case ("ui-drop-zone", "padding"): "drop_padding"
         case ("ui-overlay", "padding"): "overlay_padding"
         case ("ui-overlay", "horizontal"): "overlay_across"
+        case ("ui-overlay", "sized-by"): "overlay_size"
         case ("ui-overlay", "vertical"): "overlay_down"
         case ("ui-box", "fill"): "box_fill"
         case ("ui-list", "border"), ("ui-outline", "border"), ("ui-tiles", "border"), ("ui-text-area", "border"): "area_border"
@@ -520,6 +521,7 @@ enum ElementKindTests {
         case ("ui-toolbar", "display"): "icon-only"
         case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "top"
         case ("ui-overlay", "vertical"): "top"
+        case ("ui-overlay", "sized-by"): "foreground"
         case ("ui-surface", "pacing"): "display"
         case ("ui-surface", "regions"): "a\tFirst\t=10\t10 20 30 15"
         case ("ui-surface", "shader-params"): "zoom 1.5"
@@ -988,7 +990,7 @@ enum ElementKindTests {
         Fixture("group-box", GroupBox.self, layout: [("title", "Group"), ("padding", "1 2 3 4")]) { _, node, view in
             view.title == "Group" && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4)
         },
-        Fixture("overlay", Overlay.self, layout: [("horizontal", "trailing"), ("vertical", "bottom"), ("padding", "1 2 3 4")]) { host, node, view in
+        Fixture("overlay", Overlay.self, layout: [("horizontal", "trailing"), ("vertical", "bottom"), ("sized-by", "background"), ("padding", "1 2 3 4")]) { host, node, view in
             let back = text(host, "Back", in: node)
             let front = text(host, "Front", in: node)
             host.refresh(node)

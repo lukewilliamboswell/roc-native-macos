@@ -109,7 +109,10 @@ enum LayoutRulesTests {
             case 1: item.content = .container(LayoutViewport(scrollsAcross: random.below(2) == 0, scrollsDown: random.below(2) == 0, openingWidth: 200, openingHeight: 90))
             case 2:
                 children.dropFirst(2).forEach { $0.hidden = true }
-                item.content = .container(LayoutOverlay(insets: insets, across: [.start, .center, .end, .fill][random.below(4)], down: [.start, .center, .end, .fill][random.below(4)]))
+                let across = random.below(4), down = random.below(8)
+                var overlay = LayoutOverlay(insets: insets, across: [.start, .center, .end, .fill][across], down: [.start, .center, .end, .fill][down % 4])
+                overlay.sizedByFront = down > 3
+                item.content = .container(overlay)
             case 3 where !children.isEmpty:
                 let columns = 1 + random.below(3)
                 var grid = LayoutGrid()
