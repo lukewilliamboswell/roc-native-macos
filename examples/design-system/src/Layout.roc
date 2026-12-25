@@ -61,7 +61,7 @@ Layout := [].{
 				panel(
 					Ui.text_area(
 						sample.signal().map(|{ remark, .. }| remark),
-						{ label: "Remarks", color: theme.type.body.color, on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
+						{ label: "Remarks", size: theme.control.size, color: theme.type.body.color, on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
 					),
 				),
 			],

@@ -70,13 +70,13 @@ Buttons := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	menus = |theme, sample| {
 		items = |titles| titles.map(|title| Ui.menu_action({ title: Engine.const(title), on_run: did(sample, title), enabled: Samples.enabled() }))
-		Ui.hstack(
-			{ spacing: theme.space.apart },
+		Ui.wrap(
+			{ spacing_x: theme.space.apart, spacing_y: theme.space.controls, line_align: Center },
 			[
 				Ui.menu_button("Export As", { items: items(["PNG Picture", "PDF Document"]).concat([Ui.menu_separator()]).concat(items(["SVG Drawing"])), bezel: theme.control.menu, size: theme.control.size, enabled: Samples.enabled() }),
 				Ui.context_menu(
 					items(["Open", "Rename", "Move to Bin"]),
-					Ui.box(theme.card, Ui.hstack({}, [Ui.image("doc.richtext", { color: theme.palette.symbol }), Samples.label(theme, "Harbour poster"), Ui.text("Control-click for its commands", theme.type.quiet)])),
+					Ui.box(theme.card, Ui.hstack({}, [Ui.image("doc.richtext", { color: theme.palette.symbol }), Samples.label(theme, "Harbour poster"), Ui.text("Control-click for its commands", { ..theme.type.quiet, squeeze: Yield })])),
 				),
 			],
 		)

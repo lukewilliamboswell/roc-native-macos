@@ -49,7 +49,7 @@ Collections := [].{
 					),
 				),
 				Ui.split(
-					{ divider_tint: Samples.divider(), opening_primary: 420, min_primary: 240, min_secondary: 220, remember: Remember("palette") },
+					{ divider_tint: Samples.divider(), opening_primary: 420, min_primary: 200, min_secondary: 180, remember: Remember("palette") },
 					{
 						primary: Engine.when(colors.map(|table| table.len() == 0), nothing_yet, || Samples.themed(|theme| Samples.beside_divider(Samples.framed(theme, Engine.when(State.cells.layout.signal().map(|layout| layout == AsList), || rows(theme), || tiles(theme, only)))))),
 						secondary: Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ top: 8, leading: 16 }) }, [Engine.when(only.map(|found| found != NotOne), || details(only), || Samples.text("Select a colour to change it.", |theme| { ..theme.type.quiet, overflow: Wrap, width: Fill }))]),
@@ -235,7 +235,7 @@ Collections := [].{
 							grid: theme.rows.grid,
 							tint: theme.rows.tint,
 							min_row_height: theme.rows.least_height,
-							columns: Columns([{ key: "control", heading: "Control", width: Points(190) }, { key: "builder", heading: "Builder", width: Points(130) }, { key: "use", heading: "When to use it", width: Points(270) }]),
+							columns: Columns([{ key: "control", heading: "Control", width: Points(172) }, { key: "builder", heading: "Builder", width: Points(124) }, { key: "use", heading: "When to use it", width: Fill, min_width: 72 }]),
 							on_deselect: Handled(tree.update(|held| { ..held, chosen: "" })),
 							width: Fill,
 							height: Fill,

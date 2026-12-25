@@ -103,9 +103,9 @@ Tokens := [].{
 								tint: theme.rows.tint,
 								min_row_height: theme.rows.least_height,
 								columns: Columns([
-									{ key: "name", heading: "Name", width: Points(200), sort: Sortable },
-									{ key: "sample", heading: "Sample", width: Points(110) },
-									{ key: "use", heading: "Use", width: Points(300), sort: Sortable },
+									{ key: "name", heading: "Name", width: Points(190), sort: Sortable },
+									{ key: "sample", heading: "Sample", width: Points(70) },
+									{ key: "use", heading: "Use", width: Fill, min_width: 60, sort: Sortable },
 								]),
 								sort: State.cells.token_sort.signal(),
 								on_sort: Handled(Engine.handle(|asked| [State.cells.token_sort.set(asked)])),
@@ -213,10 +213,10 @@ Tokens := [].{
 	looks : Theme -> Elem(ctx)
 	looks = |theme| {
 		designs = [("Proportional", Proportional), ("Rounded", Rounded), ("Serif", Serif), ("Monospaced", Monospaced)]
-		row = |title, samples| Ui.form_row([Ui.text(Engine.const(title), theme.type.quiet)].concat(samples))
+		row = |title, samples| Ui.form_row([Ui.vstack({ padding: Each({ top: 3 }) }, [Ui.text(Engine.const(title), theme.type.quiet)]), Ui.grid({ columns: AutoFill({ min_width: 112 }) }, samples)])
 		symbol = |name, title, props| Ui.hstack({}, [Ui.image(name, { ..props, style: Title2 }), Samples.label(theme, title)])
 		Ui.form_grid(
-			{ columns: [Trailing, Leading, Leading, Leading, Leading], row_spacing: 8, column_spacing: 20, width: Fill },
+			{ columns: [Trailing, Fill], row_spacing: 8, column_spacing: 20, baseline: Unaligned, width: Fill },
 			[
 				row("Designs", designs.map(|(name, design)| Ui.text(Engine.const(name), { ..theme.type.sample, design }))),
 				row("Still digits", designs.map(|(_, design)| Ui.text("01:11.47", { ..theme.type.sample, design, digits: Monospaced }))),
@@ -239,35 +239,39 @@ Tokens := [].{
 
 	Sample : { name : Str, unit : Str, is_shared : Bool, done : U64 }
 
-	## The same five controls in each size. They share one state, so a change in
-	## one row shows how the other sizes draw it. AppKit has no tint for a switch or
-	## a progress bar, so a theme with a colour of its own has a checkbox and a slider there.
+	## The same five controls in each size, one size a column, which a narrow window has room for too.
+	## They share one state, so a change in one column shows how the other sizes draw it. AppKit has no
+	## tint for a switch or a progress bar, so a theme with a colour of its own has a checkbox and a slider there.
 	sizes : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	sizes = |theme, sample| Ui.form_grid(
-		{ columns: [Trailing, Leading, Leading, Leading, Leading, Fill], row_spacing: theme.space.rows, column_spacing: theme.space.controls, width: Fill },
-		[("Mini", Mini), ("Small", Small), ("Regular", Regular), ("Large", Large)].map(
-			|(title, size)| {
-				now = sample.signal()
-				enabled = State.cells.are_samples_on.signal()
-				share = sample.set_value(|held, is_shared| { ..held, is_shared })
-				Ui.form_row([
-					Samples.beside(title, theme.type.quiet),
-					Ui.button("Advance", { bezel: theme.control.button, on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
-					Samples.field(theme, |border| Ui.text_field(now.map(|held| held.name), { label: "${title} name", on_input: sample.set_value(|held, name| { ..held, name }), size, border, enabled, width: Fixed(110) })),
-					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, bezel: theme.control.menu, enabled }),
-					match theme.control.setting {
-						Switch => Ui.toggle_switch("${title} shared", { checked: now.map(|held| held.is_shared), on_change: share, size, enabled })
-						Checkbox => Ui.checkbox("${title} shared", { checked: now.map(|held| held.is_shared), on_change: share, size, enabled, tint: theme.control.bezel, title_display: Hidden })
+	sizes = |theme, sample| {
+		now = sample.signal()
+		enabled = Samples.enabled()
+		share = sample.set_value(|held, is_shared| { ..held, is_shared })
+		wide_row = |control| Ui.form_row([("Mini", Mini), ("Small", Small), ("Regular", Regular), ("Large", Large)].map(|(title, size)| control(title, size)))
+		row = |control| wide_row(|title, size| Ui.hstack({}, [control(title, size)]))
+		Ui.form_grid(
+			{ columns: [Fill, Fill, Fill, Fill], row_spacing: theme.space.rows, column_spacing: theme.space.controls, width: Fill },
+			[
+				row(|title, _| Samples.beside(Engine.const(title), theme.type.quiet)),
+				row(|_, size| Ui.button("Advance", { bezel: theme.control.button, on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled })),
+				wide_row(|title, size| Samples.field(theme, |border| Ui.text_field(now.map(|held| held.name), { label: Engine.const("${title} name"), on_input: sample.set_value(|held, name| { ..held, name }), size, border, enabled, width: Fill }))),
+				row(|title, size| Ui.dropdown(now.map(|held| held.unit), { label: Engine.const("${title} unit"), choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, bezel: theme.control.menu, enabled })),
+				row(
+					|title, size| match theme.control.setting {
+						Switch => Ui.toggle_switch(Engine.const("${title} shared"), { checked: now.map(|held| held.is_shared), on_change: share, size, enabled })
+						Checkbox => Ui.checkbox(Engine.const("${title} shared"), { checked: now.map(|held| held.is_shared), on_change: share, size, enabled, tint: theme.control.bezel, title_display: Hidden })
 					},
-					match theme.control.tint {
-						Standard => Ui.progress_bar(now.map(|held| Determinate({ completed: held.done, total: 10 })), { label: "${title} progress", size, width: FillAtLeast(80) })
-						tint => Ui.slider(now.map(|held| held.done.to_i64_try() ?? 0), { label: "${title} progress", range: Engine.const({ min: 0, max: 10 }), on_input: sample.set_value(|held, done| { ..held, done: done.to_u64_try() ?? 0 }), size, tint, enabled, width: FillAtLeast(80) })
+				),
+				wide_row(
+					|title, size| match theme.control.tint {
+						Standard => Ui.progress_bar(now.map(|held| Determinate({ completed: held.done, total: 10 })), { label: Engine.const("${title} progress"), size, width: Fill })
+						tint => Ui.slider(now.map(|held| held.done.to_i64_try() ?? 0), { label: Engine.const("${title} progress"), range: Engine.const({ min: 0, max: 10 }), on_input: sample.set_value(|held, done| { ..held, done: done.to_u64_try() ?? 0 }), size, tint, enabled, width: Fill })
 					},
-				])
-			},
-		),
-	)
+				),
+			],
+		)
+	}
 }
 
 color : Str, Str, Ui.Color -> TokenRows.Token(State.Look)

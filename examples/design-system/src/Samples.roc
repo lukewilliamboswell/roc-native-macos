@@ -96,7 +96,7 @@ Samples := [].{
 	writing : Theme, Signal(ctx, Str), { label : Str, on_input : Engine.Handler(ctx) } -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	writing = |theme, words, { label: name, on_input }| {
-		area = |border, background| Ui.text_area(words, { label: Engine.const(name), color: theme.type.body.color, border, background, on_input, enabled: Samples.enabled() })
+		area = |border, background| Ui.text_area(words, { label: Engine.const(name), size: theme.control.size, color: theme.type.body.color, border, background, on_input, enabled: Samples.enabled() })
 		if (theme.field.every) Ui.box(theme.field.box, area(NoBorder, Clear)) else area(Bezel, TextBackground)
 	}
 
@@ -148,9 +148,13 @@ inset = |theme| {
 	{ spacing: groups, align: Fill, width: Fill, padding: Each({ top, leading: sides, trailing: sides, bottom }) }
 }
 
+## A wide window has the page in its middle, no wider than two columns of groups need.
 flowing : List(Elem(ctx)) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-flowing = |content| Ui.scroll({ width: Fill, height: Fill }, Ui.vstack_s(State.cells.theme.signal().map(|name| inset(Theme.named(name))), content))
+flowing = |content| Ui.scroll(
+	{ width: Fill, height: Fill },
+	Ui.vstack({ align: Center, width: Fill }, [Ui.vstack_s(State.cells.theme.signal().map(|name| { ..inset(Theme.named(name)), width: FillAtMost(960) }), content)]),
+)
 
 ## The name of the category, and what it is for.
 page_title : () -> Elem(ctx)
