@@ -683,7 +683,10 @@ Empty text clears both. A text change alone skips layout.
 `true, false`. AppKit: `NSControl.isEnabled`.
 
 `scale` (symbol)::
-`small, medium, large`. AppKit: `NSImage.SymbolScale`.
+`small, medium, large`, or one of them with a weight, as in `large:bold`. AppKit: `NSImage.SymbolConfiguration(textStyle:scale:)`, and with a weight `SymbolConfiguration(pointSize:weight:scale:)` at the point size of the text style.
+
+`color` (symbol)::
+A colour, or `hierarchical:COLOUR`, `palette:COLOUR COLOUR`, `palette:COLOUR COLOUR COLOUR` or `multicolor`. AppKit: `contentTintColor` for one colour. The others have no tint, and `SymbolConfiguration(hierarchicalColor:)`, `SymbolConfiguration(paletteColors:)` or `preferringMulticolor()` is applied to the shape.
 
 `asset` (asset image)::
 a path inside `assets/`. AppKit: `NSImage(contentsOfFile:)` of the file `Assets.path` resolves, cached by name; see xref:architecture-services.adoc#assets[Assets].

@@ -6,17 +6,20 @@ import HostCore
 
 /// The system faces that a look or a scene can name.
 package enum FontWords {
-    package static func font(size: Double, weight: String, design: String) -> NSFont {
-        let heft: NSFont.Weight
-        switch weight {
-        case "light": heft = .light
-        case "standard", "regular": heft = .regular
-        case "medium": heft = .medium
-        case "semibold": heft = .semibold
-        case "bold": heft = .bold
-        case "heavy": heft = .heavy
-        default: fatal("weight \(weight) is not in the grammar")
+    package static func weight(_ word: String) -> NSFont.Weight {
+        switch word {
+        case "light": return .light
+        case "standard", "regular": return .regular
+        case "medium": return .medium
+        case "semibold": return .semibold
+        case "bold": return .bold
+        case "heavy": return .heavy
+        default: fatal("weight \(word) is not in the grammar")
         }
+    }
+
+    package static func font(size: Double, weight: String, design: String) -> NSFont {
+        let heft = Self.weight(weight)
         switch design {
         case "proportional": return .systemFont(ofSize: size, weight: heft)
         case "monospaced-digits": return .monospacedDigitSystemFont(ofSize: size, weight: heft)

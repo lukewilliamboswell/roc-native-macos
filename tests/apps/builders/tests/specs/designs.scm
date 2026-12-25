@@ -1,11 +1,12 @@
-; The designs of the system font, and a drop zone without an outline. LookTests checks what AppKit draws for them.
+; The designs of the system font, the colours and weights of a symbol, and a drop
+; zone without an outline. LookTests checks what AppKit draws for them.
 (test "designs"
   (setup
     (local-storage "gallery-page" "designs"))
   (steps
     (expect-dump (window :width 436 :height 365
                    (vstack :views 1
-                     (vstack :views 9
+                     (vstack :views 10
                        (checkbox "Strong" :checked #f)
                        (hstack :views 4
                          (text "Proportional" :text-style title2 :weight semibold)
@@ -24,6 +25,14 @@
                        (surface "" :width 120 :height 40 :pacing on-demand
                          (space :points)
                          (text "11:11" label 24.0 60.0,20.0 :design rounded-monospaced-digits))
+                       (hstack :views 7
+                         (image person.crop.circle.badge.plus)
+                         (image person.crop.circle.badge.plus :color hierarchical:accent)
+                         (image person.crop.circle.badge.plus :color "palette:green secondary-label")
+                         (image cloud.sun.rain.fill :color "palette:gray yellow blue")
+                         (image exclamationmark.triangle.fill :label Warning :color multicolor)
+                         (image star :weight heavy)
+                         (image star.square.fill :label "Follows the switch"))
                        (drop-zone :outline while-dragging
                          (text "No files yet"))))))
     (expect-accessibility (window "builders" :enabled #f
@@ -43,10 +52,14 @@
                               (scroll-area :enabled #f
                                 (text-area "Rounded notes" :value "" :enabled #f :focused #t)
                                 (scroll-bar :value 0 :enabled #f))
+                              (image "Warning")
+                              (image "Follows the switch")
                               (static-text :value "No files yet"))))
     (toggle (checkbox "Strong"))
     (expect-tree (text "Follows the switch") (text "Follows the switch" :design rounded-monospaced-digits))
+    (expect-tree (image "Follows the switch") (image star.square.fill :label "Follows the switch" :color hierarchical:red :weight bold))
     (toggle (checkbox "Strong"))
     (expect-tree (text "Follows the switch") (text "Follows the switch"))
+    (expect-tree (image "Follows the switch") (image star.square.fill :label "Follows the switch"))
     (drop (drop-zone) "tests/fixtures/message.txt")
     (expect-visible (text "Quiet drop zone"))))

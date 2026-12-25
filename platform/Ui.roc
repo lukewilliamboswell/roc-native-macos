@@ -448,6 +448,15 @@ Ui := [].{
 	## to `Medium`.
 	SymbolScale : [Small, Medium, Large]
 
+	## How the layers of an SF Symbol take their colours. The `color` of the
+	## image draws all of them with `Monochrome`, and `Hierarchical` draws the
+	## layers behind the first one fainter. With `TwoColors(behind)` it draws
+	## the first layer and `behind` the others, and `ThreeColors(second, third)`
+	## has a colour for each. `Multicolor` ignores it and draws the symbol's own
+	## colours. Use that only for a symbol that has some: AppKit draws a layer
+	## without a colour of its own in black, in dark mode too.
+	SymbolRendering : [Monochrome, Hierarchical, TwoColors(Color), ThreeColors(Color, Color), Multicolor]
+
 	# --- Containers ---
 
 	## A vertical stack leaves 8 points between children by default, with no
@@ -2419,33 +2428,37 @@ Ui := [].{
 	## accessibility tree if nearby text already says the same thing.
 	Description : [Decorative, Described(Str)]
 
-	## How an SF Symbol is drawn: its colour, and its size as the text style
-	## it sits beside, at a scale.
+	## How an SF Symbol is drawn: its colour or colours, and its size and weight
+	## as the text style it sits beside, at a scale. `weight` replaces the
+	## style's own.
 	ImageProps := {
 		description : Description ?? Decorative,
 		color : Color ?? Label,
+		rendering : SymbolRendering ?? Monochrome,
 		style : TextStyle ?? Body,
+		weight : Weight ?? Standard,
 		scale : SymbolScale ?? Medium,
 		width : Length ?? Auto,
 		height : Length ?? Auto,
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## An SF Symbol by name: `Ui.image("star.fill", { color: Yellow })`.
+	## An SF Symbol by name: `Ui.image("star.fill", { color: Yellow })`, or
+	## `Ui.image("person.2.fill", { color: Accent, rendering: Hierarchical })`.
 	image : Str, ImageProps -> Elem(ctx)
 	image = |symbol, props|
 		Engine.element(
 			"ui-image",
 			[Engine.attr("symbol", symbol)]
 				|> add_set("label", image_description_word(props.description), usual.description)
-				|> add_set("color", color_word(props.color), usual.color)
+				|> add_set("color", symbol_color_word(props.color, props.rendering), usual.color)
 				|> add_set("text-style", text_style_word(props.style), usual.text_style)
-				|> add_set("scale", symbol_scale_word(props.scale), usual.symbol_scale)
+				|> add_set("scale", symbol_scale_word(props.scale, props.weight), usual.symbol_scale)
 				|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze }),
 			[],
 		)
 
-	## The description, colour, text style and scale can follow state.
+	## The description, colours, text style, weight and scale can follow state.
 	## The symbol name stays fixed.
 	image_s : Str, Signal(ctx, ImageProps) -> Elem(ctx)
 	image_s = |symbol, props|
@@ -3760,9 +3773,9 @@ image_names = ["label", "color", "text-style", "scale", "width", "height", "sque
 image_values : Ui.ImageProps -> List([Absent, Present(Str)])
 image_values = |p| [
 	Present(image_description_word(p.description)),
-	Present(color_word(p.color)),
+	Present(symbol_color_word(p.color, p.rendering)),
 	Present(text_style_word(p.style)),
-	Present(symbol_scale_word(p.scale)),
+	Present(symbol_scale_word(p.scale, p.weight)),
 	Present(length_word(p.width)),
 	Present(length_word(p.height)),
 	Present(squeeze_word(p.squeeze)),
@@ -4454,13 +4467,33 @@ border_word = |border|
 		Dashed({ color, width }) => "dashed:${width.to_str()}:${color_word(color)}"
 	}
 
-symbol_scale_word : Ui.SymbolScale -> Str
-symbol_scale_word = |scale|
-	match scale {
+## The scale of a symbol, and after a colon a weight in place of the style's.
+symbol_scale_word : Ui.SymbolScale, Ui.Weight -> Str
+symbol_scale_word = |scale, weight| {
+	word = match scale {
 		Small => "small"
 		Medium => "medium"
 		Large => "large"
 	}
+	if (weight == Standard) word else "${word}:${weight_word(weight)}"
+}
+
+expect symbol_scale_word(Medium, Standard) == "medium" and symbol_scale_word(Large, Bold) == "large:bold"
+
+## All the colours of a symbol in one word. The colours of its layers follow
+## `palette:` in their order, with a space between them.
+symbol_color_word : Ui.Color, Ui.SymbolRendering -> Str
+symbol_color_word = |color, rendering|
+	match rendering {
+		Monochrome => color_word(color)
+		Hierarchical => "hierarchical:${color_word(color)}"
+		TwoColors(behind) => "palette:${color_word(color)} ${color_word(behind)}"
+		ThreeColors(second, third) => "palette:${color_word(color)} ${color_word(second)} ${color_word(third)}"
+		Multicolor => "multicolor"
+	}
+
+expect [Monochrome, Hierarchical, TwoColors(Red), ThreeColors(Accent, Adaptive({ light: 0x112233, dark: 0xffffff })), Multicolor].map(|rendering| symbol_color_word(Label, rendering))
+	== ["label", "hierarchical:label", "palette:label red", "palette:label accent adaptive:112233:ffffff", "multicolor"]
 
 image_description_word : Ui.Description -> Str
 image_description_word = |description|
@@ -4979,7 +5012,7 @@ expect {
 	v = Ui.VStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
 	h = Ui.HStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
 	b = Ui.BoxProps.{ fill: Orange, border: Line({ color: Separator, width: 2 }), radius: 3, padding: All(4), width: Fill, height: Fixed(30), squeeze: Resist }
-	i = Ui.ImageProps.{ description: Described("Star"), color: Orange, style: Headline, scale: Large, width: Fill, height: Fixed(30), squeeze: Resist }
+	i = Ui.ImageProps.{ description: Described("Star"), color: Orange, rendering: ThreeColors(Red, Blue), style: Headline, weight: Heavy, scale: Large, width: Fill, height: Fixed(30), squeeze: Resist }
 	a = Ui.AssetImageProps.{ description: Described("Map"), scaling: Stretch, width: Fill, height: Fixed(30), squeeze: Resist }
 	sent(|| Ui.vstack(v, [])) == sent(|| Ui.vstack_s(Engine.const(v), []))
 		and sent(|| Ui.hstack(h, [])) == sent(|| Ui.hstack_s(Engine.const(h), []))

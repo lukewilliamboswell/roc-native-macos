@@ -1033,7 +1033,7 @@ enum ElementKindTests {
                 paint: [("color", "red")]) { _, _, view in
             view.locked && !view.isEnabled && view.stringValue == "Editable name" && view.textColor == .systemRed
         },
-        Fixture("image", NSImageView.self, layout: [("symbol", "star"), ("text-style", "headline"), ("scale", "large")],
+        Fixture("image", NSImageView.self, layout: [("symbol", "person.crop.circle.badge.plus"), ("text-style", "headline"), ("scale", "large:light")],
                 paint: [("color", "red"), ("label", "Favorite")]) { _, _, view in
             view.image != nil && view.symbolConfiguration != nil && view.contentTintColor == .systemRed
                 && view.cell?.accessibilityLabel() == "Favorite"

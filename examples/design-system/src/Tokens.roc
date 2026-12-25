@@ -4,7 +4,7 @@ import pf.Ui
 import State
 
 ## The colours and text styles that the system has, in a table that a person can
-## search and sort, the designs of its font, and the four
+## search and sort, the designs of its font and the looks of a symbol, and the four
 ## sizes of a control side by side.
 Tokens := [].{
 
@@ -57,7 +57,7 @@ Tokens := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	view = || Ui.vstack(
 		{ spacing: 16, align: Fill, width: Fill, height: Fill },
-		[finder(), Ui.group_box({ title: "The font of the system" }, looks()), Ui.group_box({ title: "The four sizes of a control" }, Engine.state({ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 }, sizes))],
+		[finder(), Ui.group_box({ title: "The font and the symbols of the system" }, looks()), Ui.group_box({ title: "The four sizes of a control" }, Engine.state({ name: "Harbour", unit: "Points", is_shared: Bool.True, done: 3 }, sizes))],
 	)
 
 	## The search field and the table under it. The headings leave with their last
@@ -187,16 +187,31 @@ Tokens := [].{
 		)
 	}
 
-	## The font in its four designs, with digits that keep still in a stopwatch.
+	## The font in its four designs, with digits that keep still in a stopwatch, and
+	## a symbol in each way to colour it and in some weights.
 	looks : () -> Elem(ctx)
 	looks = || {
 		designs = [("Proportional", Proportional), ("Rounded", Rounded), ("Serif", Serif), ("Monospaced", Monospaced)]
 		row = |title, samples| Ui.form_row([Ui.text(Engine.const(title), { color: SecondaryLabel })].concat(samples))
+		symbol = |name, title, props| Ui.hstack({}, [Ui.image(name, { ..props, style: Title2 }), Ui.text(Engine.const(title), {})])
 		Ui.form_grid(
 			{ columns: [Trailing, Leading, Leading, Leading, Leading], row_spacing: 8, column_spacing: 20, width: Fill },
 			[
 				row("Designs", designs.map(|(name, design)| Ui.text(Engine.const(name), { design, style: Title3 }))),
 				row("Still digits", designs.map(|(_, design)| Ui.text("01:11.47", { design, digits: Monospaced, style: Title3 }))),
+				row(
+					"Colours",
+					[
+						("One colour", Ui.ImageProps.{ color: Orange }),
+						("Shades", { color: Orange, rendering: Hierarchical }),
+						("Two colours", { color: Label, rendering: TwoColors(Orange) }),
+						("Its own", { rendering: Multicolor }),
+					].map(|(title, props)| symbol("exclamationmark.triangle.fill", title, props)),
+				),
+				row(
+					"Weights",
+					[("Light", Light), ("Regular", Regular), ("Semibold", Semibold), ("Heavy", Heavy)].map(|(title, weight)| symbol("star", title, Ui.ImageProps.{ weight })),
+				),
 			],
 		)
 	}

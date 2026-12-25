@@ -145,6 +145,8 @@ BuilderCost := [].{
 		case("tabs spacing", (30, 7012, 414), || Ui.tabs("A", { label: "Tabs", choices: Ui.choices(["A"]), on_change: Engine.handle(|_| []), page: |_| Ui.empty(), spacing: 12 })),
 		case("image", (5, 901, 65), || Ui.image("star.fill", {})),
 		case("image color", (7, 1399, 95), || Ui.image("star.fill", { color: Orange })),
+		case("image weight", (9, 1615, 101), || Ui.image("star.fill", { weight: Bold })),
+		case("image rendering", (9, 1615, 110), || Ui.image("star.fill", { rendering: Hierarchical })),
 		case("image_s", (5, 901, 65), || Ui.image_s("star.fill", Engine.const({}))),
 		case("asset_image", (5, 901, 66), || Ui.asset_image("a.png", { description: Decorative })),
 		case("asset_image scaling", (7, 1351, 99), || Ui.asset_image("a.png", { description: Decorative, scaling: Stretch })),

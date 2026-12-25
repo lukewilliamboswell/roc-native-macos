@@ -471,7 +471,7 @@ the table gives a different default. Sizes are in points.
 | `SegmentedProps(ctx)` | as `ChoiceProps`, with `tint : Tint ?? Standard`
 | `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : Signal(ctx, List(Choice)), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular`.
 | `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, tint : Tint ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
-| `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
+| `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, rendering : SymbolRendering ?? Monochrome, style : TextStyle ?? Body` (the symbol is sized as that text), `weight : Weight ?? Standard` (in place of the style's), `scale : SymbolScale ?? Medium`, frame
 | `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio). The picture is decoded in the background, and its place stays empty until then
 | `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
 | `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, width : Length ?? FillAtLeast(160)`
@@ -1025,7 +1025,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `Bezel` | `Push, FlexiblePush, Toolbar, AccessoryBar, Badge, Circular, SmallSquare, Borderless, Help`
 | `Tint` | `Standard` (AppKit's own colour) or `Tinted(Color)`: see xref:ui.adoc#tints[Tints]
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
-| `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title
+| `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title. The control gives it its colour, size and weight
 | `DateLimit` | `NoLimit` or `Limit(GregorianDate)` for an inclusive bound
 | `DatePickerStyle` | `FieldAndStepper`, `Field`, or `Calendar`
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
@@ -1033,6 +1033,7 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `DropOutline` | `Always` draws a dashed outline until files are over the zone. `WhileDragging` draws none, so that a zone can wrap a card or a whole page. With both, the zone has a light fill and an outline in the accent colour while files are over it, with corners of its `radius`.
 | `Description` | `Decorative` skips the graphic in VoiceOver. `Described(text)` names it. Empty text also skips it.
 | `SymbolScale` | `Small, Medium, Large`
+| `SymbolRendering` | How the layers of a symbol take their colours. `Monochrome`: all in `color`. `Hierarchical`: the first in `color` and the others in fainter shades of it. `TwoColors(behind)`: the first in `color` and the others in `behind`. `ThreeColors(second, third)`: a colour for each. `Multicolor`: the symbol's own colours, without `color`. AppKit draws a layer that has none in black, also in dark mode, so use it for symbols that have a colour for each layer, such as `exclamationmark.triangle.fill`
 | `ImageScaling` | how an asset image fits a frame of another shape: `Fit` (all of it, letterboxed), `Fill` (covers the frame, cropped), `Stretch` (distorted to the frame), `Original` (its own size, centred and clipped)
 |===
 
@@ -1041,12 +1042,17 @@ user's accent colour with no code in the app. `Adaptive` is the escape hatch
 for a colour of the app's own: it names one for light windows and one for
 dark ones, so it is never wrong in either.
 
-A stopwatch in the rounded design, whose digits keep their places:
+A stopwatch in the rounded design, whose digits keep their places, and a symbol
+whose badge is green:
 
 [source,roc]
 ----
 Ui.text(elapsed, { size: Fixed(48), design: Rounded, digits: Monospaced })
+Ui.image("person.crop.circle.badge.plus", { color: Green, rendering: TwoColors(SecondaryLabel) })
 ----
+
+Each symbol has its own layers. Apple's SF Symbols app shows which layer comes first.
+A symbol with only one layer looks the same in shades or in two colours.
 
 A wrapping text (`overflow: Wrap` or `WrapUpTo(n)`) has no width of its own:
 give it one (`width: Fill`, or a bound) and it wraps to it.

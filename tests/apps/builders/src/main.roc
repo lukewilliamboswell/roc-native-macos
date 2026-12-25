@@ -1249,7 +1249,8 @@ fixed_children = || {
 	)
 }
 
-## The designs of the system font in everything that takes one, and a zone that shows no outline.
+## The designs of the system font in everything that takes one, a symbol in several
+## colours and weights, and a zone that shows no outline.
 designs : () -> Elem(Engine.StoreRoot(_))
 designs = || {
 	is_strong = cells.grid_optional.signal()
@@ -1265,6 +1266,18 @@ designs = || {
 			Ui.editable_text("Serif name", { design: Serif, on_commit: Engine.handle(|_| []) }),
 			Ui.text_area(cells.notes.signal(), { label: "Rounded notes", design: Rounded, on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(48) }),
 			Ui.surface(Engine.const([Text({ text: "11:11", at: { x: 60, y: 20 }, size: 24, design: Rounded, digits: Monospaced })]), { description: Decorative, width: Fixed(120), height: Fixed(40) }),
+			Ui.hstack(
+				{},
+				[
+					Ui.image("person.crop.circle.badge.plus", { color: Accent, style: Title1 }),
+					Ui.image("person.crop.circle.badge.plus", { color: Accent, rendering: Hierarchical, style: Title1 }),
+					Ui.image("person.crop.circle.badge.plus", { color: Green, rendering: TwoColors(SecondaryLabel), style: Title1 }),
+					Ui.image("cloud.sun.rain.fill", { color: Gray, rendering: ThreeColors(Yellow, Blue), style: Title1 }),
+					Ui.image("exclamationmark.triangle.fill", { rendering: Multicolor, style: Title1, description: Described("Warning") }),
+					Ui.image("star", { weight: Heavy, style: Title1 }),
+					Ui.image_s("star.square.fill", is_strong.map(|on| if (on) { color: Red, rendering: Hierarchical, weight: Bold, description: Described("Follows the switch") } else { description: Described("Follows the switch") })),
+				],
+			),
 			Ui.drop_zone({ on_drop: Engine.handle(|_| [cells.file_target.set("Quiet drop zone")]), outline: WhileDragging, radius: 4 }, Ui.text(cells.file_target.signal(), {})),
 		],
 	)
