@@ -941,7 +941,8 @@ flow, an image and what holds one of them depend on the width.
   leave. A minimum that the author gives replaces this one.
 * Children align on their first baselines by the largest part above and the
   largest part below. The middle of a level, a progress bar or a spinner lies at the middle of
-  the capital letters beside it. Any other child without text uses its bottom edge.
+  the capital letters beside it. A text
+  area has the baseline of its first line. Any other child without text uses its bottom edge.
 * A length that the author gives can be less than the content needs: a
   `Fixed` or a maximum height, or the size of a tile. The view then crops
   what does not fit, so that it never covers a neighbour. `dev` says so once

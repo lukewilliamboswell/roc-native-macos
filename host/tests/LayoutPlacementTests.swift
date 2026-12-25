@@ -28,6 +28,7 @@ enum LayoutPlacementTests {
         Case("LayoutPlacementTests.fixedHeightCutsItsContent", process: .own) { try fixedHeightCutsItsContent() },
         Case("LayoutPlacementTests.onlyAnotherEnvironmentMeasuresAgain") { try onlyAnotherEnvironmentMeasuresAgain() },
         Case("LayoutPlacementTests.barsStandBesideTheirLabels") { try barsStandBesideTheirLabels() },
+        Case("LayoutPlacementTests.textAreaStartsBesideItsLabel") { try textAreaStartsBesideItsLabel() },
         Case("LayoutPlacementTests.newControlSizeMovesOnlyTheControl") { try newControlSizeMovesOnlyTheControl() },
         Case("LayoutPlacementTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles() },
         Case("LayoutPlacementTests.firstWindowAsksOnlyWhatDiffers") { try firstWindowAsksOnlyWhatDiffers() },
@@ -254,6 +255,20 @@ enum LayoutPlacementTests {
                 let letters = words.minY + label.firstBaselineOffsetFromTop - (label.font?.capHeight ?? 0) / 2
                 try check(own.height > 0 && abs(own.midY - letters) <= 1, "The \(size) \(kind) at \(own) has its middle \(own.midY - letters) points from its label's.")
             }
+        }
+    }
+
+    private static func textAreaStartsBesideItsLabel() throws {
+        try AlertTests.withHost { host in
+            host.apply(commandBatch(elem("ui-labeled", 1, in: 0), elem("ui-text", 2, in: 1), text("Notes", 3, in: 2),
+                elem("ui-text-area", 4, in: 1), attr("value", "First line\nSecond line", at: 4), attr("height", "fixed:80", at: 4), attr("width", "fixed:200", at: 4)))
+            let window = host.primaryWindow.window
+            window.contentView?.layoutSubtreeIfNeeded()
+            let label = try require(host.node(2).view, "Missing the label.")
+            let area = try require((host.node(4).view as? NSScrollView)?.documentView as? NSTextView, "Missing the text area.")
+            let line = window.convertFromScreen(area.firstRect(forCharacterRange: NSRange(location: 0, length: 1), actualRange: nil))
+            let words = label.convert(label.bounds, to: nil)
+            try check(line.height > 0 && abs(line.maxY - words.maxY) <= 1, "The label starts at \(words.maxY) and the first line at \(line.maxY).")
         }
     }
 

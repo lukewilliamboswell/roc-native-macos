@@ -211,6 +211,9 @@ extension Host {
         answer.leastHeight = answer.height
         if let line = Self.barLine(view, height: answer.height) {
             answer.baseline = line
+        } else if let scroll = view as? NSScrollView, let text = scroll.documentView as? NSTextView, let font = text.font {
+            // A scroll view has no baseline, and the label of a text area would stand at its lower edge.
+            answer.baseline = Double(scroll.contentView.frame.minY + text.textContainerInset.height + font.ascender.rounded(.up))
         } else if view is NSControl {
             let first = Double(view.firstBaselineOffsetFromTop)
             if first > 0, first <= answer.height { answer.baseline = first }
