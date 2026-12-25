@@ -804,7 +804,7 @@ the colour of the ring around the selected tile while the grid has the focus: a 
 `bezel` or `none`. AppKit: `NSScrollView.borderType`. A list with the look of a sidebar has none.
 
 `background` (list, `ui-outline`, `ui-tiles`, `ui-text-area`)::
-a colour. AppKit: the `backgroundColor` of the scroll view and of the table, collection or text view. `clear` turns `drawsBackground` off. The header of named columns is an `NSTableHeaderView` that AppKit draws, blended with an opaque colour.
+a colour. AppKit: the `backgroundColor` of the scroll view and of the table, collection or text view. `clear` turns `drawsBackground` off. The header of named columns is an `NSTableHeaderView` that AppKit draws, blended with an opaque colour so that only its titles, lines and arrow stay.
 
 `window-start` (list)::
 `N`, set by `Ui.table_list` and `Ui.ordered_list` from their window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].

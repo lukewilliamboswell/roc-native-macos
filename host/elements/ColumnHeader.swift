@@ -16,9 +16,22 @@ final class ColumnHeader: NSTableHeaderView {
         defer { context.restoreGraphicsState() }
         context.cgContext.setFillColor(color.cgColor)
         context.cgContext.fill(dirtyRect)
-        context.cgContext.setBlendMode(isDark ? .screen : .multiply)
+        // In a light window the strip is white and vanishes when multiplied. In a dark one it is grey,
+        // so it is taken away to black, the titles made as much brighter, and both added to the list.
+        context.cgContext.setBlendMode(isDark ? .plusLighter : .multiply)
         context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
         super.draw(dirtyRect)
+        if isDark {
+            context.cgContext.setBlendMode(.plusDarker)
+            context.cgContext.setFillColor(NSColor(white: 1 - Self.strip, alpha: 1).cgColor)
+            context.cgContext.fill(dirtyRect)
+            context.cgContext.setBlendMode(.colorDodge)
+            context.cgContext.setFillColor(NSColor(white: Self.strip, alpha: 1).cgColor)
+            context.cgContext.fill(dirtyRect)
+        }
         context.cgContext.endTransparencyLayer()
     }
+
+    /// No grey of AppKit's strip in a dark window is lighter than this.
+    private static let strip: CGFloat = 0.28
 }
