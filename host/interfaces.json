@@ -3627,6 +3627,14 @@
           "evidence": "AppKit NSWindowDidResignKeyNotification, which Swift imports as NSWindow.didResignKeyNotification (https://developer.apple.com/documentation/appkit/nswindow/didresignkeynotification?language=objc). A grid of tiles shows whether it has the keyboard focus."
         },
         {
+          "name": "_NSWindowDidBecomeMainNotification",
+          "evidence": "the AppKit constant that Swift calls NSWindow.didBecomeMainNotification (https://developer.apple.com/documentation/appkit/nswindow/didbecomemainnotification). host/elements/ButtonFace.swift draws a button again when its window goes behind another one or comes back."
+        },
+        {
+          "name": "_NSWindowDidResignMainNotification",
+          "evidence": "the AppKit constant that Swift calls NSWindow.didResignMainNotification (https://developer.apple.com/documentation/appkit/nswindow/didresignmainnotification). host/elements/ButtonFace.swift draws a button again when its window goes behind another one or comes back."
+        },
+        {
           "name": "_NSWindowDidChangeOcclusionStateNotification",
           "evidence": "AppKit NSWindowDidChangeOcclusionStateNotification (developer.apple.com/documentation/appkit/nswindow/didchangeocclusionstatenotification). Host.start observes child window visibility to pause hidden drawing surfaces. The compiled Host.o references this notification."
         },
