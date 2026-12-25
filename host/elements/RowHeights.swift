@@ -272,6 +272,8 @@ extension RowTable {
         }
     }
 
+    var hasRowLines: Bool { !gridStyleMask.isDisjoint(with: [.solidHorizontalGridLineMask, .dashedHorizontalGridLineMask]) }
+
     func layoutRows(_ layout: () -> Void) {
         heights.open(self, layout: layout)
         heights.settle(self, layout: layout)

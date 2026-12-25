@@ -1607,6 +1607,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             cell.list = self
             cell.row = node
             if hasColumns, !section { cell.leastRow = listTable.heights.leastOfCell }
+            cell.hasLine = !hasColumns && listTable.hasRowLines
             cell.onHeight = { [weak self, weak cell] in
                 if let self, let cell { listTable.heights.check(cell, in: table) }
             }

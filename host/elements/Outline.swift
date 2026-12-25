@@ -437,6 +437,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
             let cell = OutlineCell()
             cell.outline = self
             if hasColumns { cell.leastRow = table.heights.leastOfCell }
+            cell.hasLine = !hasColumns && table.hasRowLines
             cell.onHeight = { [weak self, weak cell] in
                 if let self, let cell { table.heights.check(cell, in: table) }
             }

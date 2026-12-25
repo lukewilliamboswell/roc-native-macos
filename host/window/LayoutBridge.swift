@@ -583,6 +583,9 @@ class RegionCell: NSTableCellView, LayoutRegion {
     /// The least height that the app gave the rows, for a cell of a named column.
     /// The content is in the middle of a row that is no higher than that.
     var leastRow: CGFloat = 0
+    /// Whether AppKit draws a line under the row, which begins at the text of its cell.
+    /// Without one it takes any text in the row.
+    var hasLine = false
     /// Whether the table looks at this cell's height in its next layout.
     var checksHeight = false
     private static let inset = 4.0
@@ -648,9 +651,17 @@ class RegionCell: NSTableCellView, LayoutRegion {
     func layoutForgotten(_ root: LayoutItem) { needsLayout = true }
 
     override func layout() {
+        if hasLine, textField?.isDescendant(of: self) != true { textField = Self.firstText(in: self) }
         super.layout()
         measure()
         place()
+    }
+
+    private static func firstText(in view: NSView) -> NSTextField? {
+        for child in view.subviews {
+            if let found = child as? NSTextField ?? firstText(in: child) { return found }
+        }
+        return nil
     }
 
     private func place() {

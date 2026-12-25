@@ -16,6 +16,17 @@ final class TintedRowView: NSTableRowView {
 
     required init?(coder: NSCoder) { fatal("TintedRowView is not archived") }
 
+    /// The line under a row begins at its text, and stops short of a selected neighbour. AppKit
+    /// places it with the row, and does not do so again for a row view that draws its own selection.
+    override var isNextRowSelected: Bool {
+        didSet { if isNextRowSelected != oldValue { needsLayout = true } }
+    }
+
+    override func layout() {
+        for cell in subviews { cell.layoutSubtreeIfNeeded() }
+        super.layout()
+    }
+
     override func drawSelection(in dirtyRect: NSRect) {
         guard isEmphasized, let context = NSGraphicsContext.current else { return super.drawSelection(in: dirtyRect) }
         context.saveGraphicsState()

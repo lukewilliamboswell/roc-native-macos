@@ -12,6 +12,7 @@ enum ListLookTests {
         Case("ListLookTests.rowsHaveALeastHeight") { try rowsHaveALeastHeight() },
         Case("ListLookTests.aSelectedTileHasRoomAndARing") { try aSelectedTileHasRoomAndARing() },
         Case("ListLookTests.theHeaderTakesTheBackground") { try theHeaderTakesTheBackground() },
+        Case("ListLookTests.linesBeginAtTheFirstText") { try linesBeginAtTheFirstText() },
         Case("ListLookTests.linesDivideNamedColumns") { try linesDivideNamedColumns() },
     ]
 
@@ -149,6 +150,55 @@ enum ListLookTests {
             let usual = heights[0], raised = heights[1]
             try check(usual[0] == 28 && raised == [40, usual[1], kind == "ui-list" ? usual[2] : 40],
                       "The rows of a \(kind)\(named ? " with columns" : "") are \(usual) high, and \(raised) with a least height of 40.")
+        }
+    }
+
+    /// The first column of pixels of the line under each of four rows, or nil without one. Each row
+    /// has a box of 40 points before two texts, and the selection moved from the second to the last.
+    private static func lineStarts(_ kind: String, _ attrs: [(String, String)]) throws -> [Int?] {
+        var starts: [Int?] = []
+        try AlertTests.withHost { host in
+            host.primaryWindow.window.appearance = NSAppearance(named: .aqua)
+            var batch: [UInt8] = [0] + AlertTests.elem(kind, 1, in: 0)
+            for (name, value) in [("width", "fixed:300"), ("height", "fixed:200"), ("style", "inset"), ("border", "none"), ("grid", "solid none")] + attrs { batch += AlertTests.attr(name, value, at: 1) }
+            for index in 0..<5 {
+                let row = UInt32(10 * (index + 1))
+                batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 1)
+                if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
+                if index == 1 { batch += AlertTests.attr("selected", "true", at: row) }
+                batch += AlertTests.elem("ui-box", row + 1, in: row) + AlertTests.attr("height", "fixed:16", at: row + 1) + AlertTests.attr("width", "fixed:40", at: row + 1)
+                for text in [row + 2, row + 4] { batch += AlertTests.elem("ui-text", text, in: row) + AlertTests.text("MM", text + 1, in: text) }
+            }
+            host.apply(batch)
+            let scroll = try require(host.node(1).view as? NSScrollView, "Missing \(kind)."), table = try require(scroll.documentView as? NSTableView, "Missing table.")
+            @MainActor func show() {
+                host.sync()
+                scroll.window?.contentView?.layoutSubtreeIfNeeded()
+                host.primaryWindow.window.display()
+            }
+            show()
+            host.apply([0] + AlertTests.attr("selected", "false", at: 20) + AlertTests.attr("selected", "true", at: 50))
+            show()
+            let picture = try require(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds), "No picture.")
+            scroll.cacheDisplay(in: scroll.bounds, to: picture)
+            let scale = CGFloat(picture.pixelsWide) / scroll.bounds.width
+            for row in 0..<3 {
+                let end = Int(scroll.convert(table.rect(ofRow: row), from: table).maxY * scale)
+                let long = (end - 4...end + 2).lazy.map { y in (0..<picture.pixelsWide).filter { (picture.colorAt(x: $0, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 1) < 0.95 } }.first { $0.count > picture.pixelsWide / 3 }
+                starts.append(long?.first.map { Int(CGFloat($0) / scale) })
+            }
+            let text = try require(host.node(12).view, "No text.")
+            starts.append(Int(scroll.convert(text.bounds, from: text).minX))
+        }
+        return starts
+    }
+
+    /// The box before the text has no line, also after the selection was in a neighbour.
+    private static func linesBeginAtTheFirstText() throws {
+        for (kind, tint) in [("ui-list", "standard"), ("ui-list", "purple"), ("ui-outline", "purple")] {
+            let starts = try lineStarts(kind, tint == "standard" ? [] : [("tint", tint)])
+            let text = try require(starts[3], "No text.")
+            try check(starts.prefix(3).allSatisfy { $0.map { abs($0 - text) <= 3 } ?? false }, "The lines of a \(kind) with the tint \(tint) begin at \(starts.prefix(3)), and the text at \(text).")
         }
     }
 

@@ -2206,7 +2206,8 @@ each row, and `rows: Dashed` a dotted one. `columns: Solid` divides the columns 
 `columns: Columns(…)`, and does nothing in a list without them. AppKit has no dashed line between
 columns. The lines have the system's separator colour. With the styles `FullWidth` and `Plain`
 they go from edge to edge and on through the empty space below the last row. With `Inset` they
-stop short of the edges, and there is none between a selected row and one that is not.
+stop short of the edges, and there is none between a selected row and one that is not. In a list
+without columns they then begin at the first text of the row.
 
 A row is as high as its highest cell needs. `min_row_height: 40` makes each row at least 40 points
 high. Rows with more in them still grow, and the cells of a row that needs less are in its middle.
