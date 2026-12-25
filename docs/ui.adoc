@@ -406,7 +406,8 @@ the table gives a different default. Sizes are in points.
 | `VStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading, distribution : Distribution ?? Gravity`, frame
 | `HStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center, distribution : Distribution ?? Gravity`, frame
 | `WrapAlign` | `[Leading, Center, Trailing]`
-| `WrapProps` | `spacing_x : U32 ?? 8, spacing_y : U32 ?? 8, padding : Insets ?? Zero, align : WrapAlign ?? Leading, width : Length ?? Fill`
+| `LineAlign` | `[Top, Center, Bottom, FirstBaseline]`
+| `WrapProps` | `spacing_x : U32 ?? 8, spacing_y : U32 ?? 8, padding : Insets ?? Zero, align : WrapAlign ?? Leading, line_align : LineAlign ?? Top, width : Length ?? Fill`
 | `GridColumns` | `[FixedColumns(U32), AutoFill({ min_width : U32 })]`. The count and minimum width must be positive.
 | `GridProps` | `columns : GridColumns ?? AutoFill({ min_width: 220 }), spacing_x : U32 ?? 8, spacing_y : U32 ?? 8, padding : Insets ?? Zero, width : Length ?? Fill`
 | `FormProps(ctx)` | `on_submit : Handler(ctx)` (required), `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading`, frame
@@ -508,7 +509,9 @@ the table gives a different default. Sizes are in points.
 `wrap` fits each child at its natural width and starts a new line when the
 next child would run past the available width. A wider child occupies its own
 line and its frame is clamped to the available width. Alignment applies to
-each line, including the last. `grid` gives every column the same width
+each line, including the last. `line_align` places the children that are lower
+than their line, so write `line_align: Center` for a row of controls of
+different heights. `grid` gives every column the same width
 and uses its tallest child to set each row's height. `AutoFill` changes the
 column count as space changes and uses one column when the available width
 is below the requested minimum. When a child's required layout exceeds the

@@ -19,6 +19,7 @@ final class FlowKind: ElementHandler, ElementKind {
         switch name {
         case "spacing-x", "spacing-y", "padding",
              "align" where n.name == "ui-wrap",
+             "line-align" where n.name == "ui-wrap",
              "columns" where n.name == "ui-grid":
             host.configure(flow, n)
         default: return false

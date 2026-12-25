@@ -133,6 +133,7 @@ enum ElementKindTests {
         case (_, "width"), (_, "height"): "length"
         case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "align_across"
         case ("ui-vstack", "align"), ("ui-form", "align"), ("ui-wrap", "align"): "align_down"
+        case ("ui-wrap", "line-align"): "line_align"
         case ("ui-tile", _), ("ui-sheet", _), ("ui-status-item", _): nil
         case ("ui-labeled", "placement"): "placement"
         case ("ui-labeled", _): nil
@@ -949,9 +950,9 @@ enum ElementKindTests {
             return view.orientation == .horizontal && view.arrangedSubviews.count == 2
                 && (field.view?.accessibilityTitleUIElement() as? NSView) === label.view
         },
-        Fixture("wrap", Flow.self, layout: [("align", "trailing"), ("spacing-x", "14"), ("spacing-y", "15"), ("padding", "1 2 3 4")]) { _, _, view in
+        Fixture("wrap", Flow.self, layout: [("align", "trailing"), ("line-align", "center"), ("spacing-x", "14"), ("spacing-y", "15"), ("padding", "1 2 3 4")]) { _, _, view in
             guard case .wrap(.trailing) = view.metrics.mode else { return false }
-            return view.metrics.spacingX == 14 && view.metrics.spacingY == 15 && view.metrics.padding.leading == 2
+            return view.metrics.spacingX == 14 && view.metrics.spacingY == 15 && view.metrics.padding.leading == 2 && view.metrics.lineAlign == .center
         },
         Fixture("grid", Flow.self, layout: [("columns", "fixed:3"), ("spacing-x", "14"), ("spacing-y", "15"), ("padding", "1 2 3 4")]) { _, _, view in
             guard case .fixedColumns(3) = view.metrics.mode else { return false }

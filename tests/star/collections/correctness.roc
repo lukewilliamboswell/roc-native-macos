@@ -241,6 +241,7 @@ valid_flow = |count| {
 	}
 	valid_columns
 		and [Leading, Center, Trailing].map(ListWords.wrap_align_word) == ["leading", "center", "trailing"]
+		and [Top, Center, Bottom, FirstBaseline].map(ListWords.line_align_word) == ["top", "center", "bottom", "first-baseline"]
 		and [Leading, Center, Trailing].all(|value| ListWords.parse_wrap_align(ListWords.wrap_align_word(value)) == Ok(value))
 		and ListWords.parse_wrap_align("center ") == Err(BadWrapAlign("center "))
 		and ["fixed:0", "auto-fill:0", "fixed:+1", "fixed:4294967296", "fixed:", "auto_fill:2", "auto-fill:1:2"]

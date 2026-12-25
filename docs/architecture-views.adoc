@@ -234,7 +234,8 @@ zone skips it on another date. Before emitting `change` with a canonical
 date or whole-second time, the host restores the model's value.
 
 Both `ui-wrap` and `ui-grid` take `spacing-x, spacing-y, padding`
-and `width`. The wrap's `align` uses `leading, center` or `trailing`.
+and `width`. The wrap's `align` uses `leading, center` or `trailing`, and its
+`line-align` `top, center, bottom` or `first-baseline`.
 A grid's `columns` is `fixed:N` for a column count or `auto-fill:N` for
 a minimum column width in points, with positive decimal `N`.
 

@@ -493,6 +493,15 @@ ListWords :: [].{
 		Trailing => "trailing"
 	}
 
+	## Encode where a wrapped line places its lower children.
+	line_align_word : [Top, Center, Bottom, FirstBaseline] -> Str
+	line_align_word = |align| match align {
+		Top => "top"
+		Center => "center"
+		Bottom => "bottom"
+		FirstBaseline => "first-baseline"
+	}
+
 	## Decode a wrapped line alignment.
 	parse_wrap_align : Str -> Try([Leading, Center, Trailing], [BadWrapAlign(Str)])
 	parse_wrap_align = |word| match word {

@@ -5,7 +5,7 @@
     (window-size 760 460)
     (expect-dump (window :width _ :height _
       (vstack :views 1
-        (vstack :views 6
+        (vstack :views 7
           (wrap :lines 1 _ _ _ (shortcut))
           (grid :columns 3
             _
@@ -15,6 +15,9 @@
           (wrap :lines 2
             (box :frame (6 6 238 15))
             (box :frame (85 29 80 12)))
+          (wrap :lines 1
+            (box :frame (0 0 80 30))
+            (box :frame (88 9 80 12)))
           (wrap :lines 0)
           (grid :columns 4)
           (wrap :lines 2
@@ -40,10 +43,10 @@
     (window-size 580 460)
     (expect-dump (window :width _ :height _
       (vstack :views 1
-        (vstack :views 6
+        (vstack :views 7
           (wrap :lines 2 _ _ _ (shortcut))
           (grid :columns 2 _ (shortcut) _ _)
-          _ _ _
+          _ _ _ _
           (wrap :lines 2
             (text _ :frame (0 0 540 _))
             (grid :columns 2 :frame (0 _ 540 _) _ _))))))
@@ -51,10 +54,10 @@
     (window-size 360 460)
     (expect-dump (window :width _ :height _
       (vstack :views 1
-        (vstack :views 6
+        (vstack :views 7
           (wrap :lines 3 _ _ _ (shortcut))
           (grid :columns 1 _ (shortcut) _ _)
-          _ _ _
+          _ _ _ _
           (wrap :lines 2
             (text _ :frame (0 0 320 _))
             (grid :columns 1 :frame (0 _ 320 _) _ _))))))
@@ -63,14 +66,14 @@
     (window-size 760 460)
     (expect-dump (window :width _ :height _
       (vstack :views 1
-        (vstack :views 6
+        (vstack :views 7
           (wrap :lines 1 _ _ _ (shortcut))
           (grid :columns 3
             _
             (shortcut)
             (text "Grid card" :frame (242 0 _ _))
             (text "Another card" :frame (485 0 _ _)))
-          _ _ _
+          _ _ _ _
           (wrap :lines 2
             (text _ :frame (0 0 720 _))
             (grid :columns 3 :frame (0 _ 720 _) _ _))))))

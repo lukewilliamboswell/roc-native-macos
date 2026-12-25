@@ -16,6 +16,12 @@ struct FlowLayout {
         }
     }
 
+    /// Where a child that is lower than its line stands in it.
+    enum LineAlignment: String {
+        case top, center, bottom
+        case firstBaseline = "first-baseline"
+    }
+
     enum Mode {
         case wrap(Alignment)
         case fixedColumns(Int)
@@ -34,11 +40,12 @@ struct FlowLayout {
         var spacingX = 8.0
         var spacingY = 8.0
         var padding = Padding()
+        var lineAlign = LineAlignment.top
 
         /// The second argument of `measure` is the assigned width, or nil
         /// when looking up a wrap child's natural size. The third argument
         /// is the inner width, which a child with no natural width may use.
-        func place(width: Double, count: Int, measure: (Int, Double?, Double) -> NSSize) -> FlowLayout {
+        func place(width: Double, count: Int, measure: (Int, Double?, Double) -> LayoutAnswer) -> FlowLayout {
             let innerWidth = max(0, width - padding.leading - padding.trailing)
             let leading = min(width, padding.leading)
             let columns: Int
@@ -63,17 +70,34 @@ struct FlowLayout {
             var y = Double(padding.top)
             var lineWidth = 0.0
             var lineHeight = 0.0
+            // The largest part above the baseline in the line, and how far down
+            // each child has its own.
+            var above = 0.0, below = 0.0
+            var baselines: [Double] = []
 
             func finishLine(_ end: Int) {
+                if lineAlign == .firstBaseline { lineHeight = above + below }
+                for i in start..<end {
+                    switch lineAlign {
+                    case .top: break
+                    case .center: result.frames[i].origin.y += (lineHeight - result.frames[i].height) / 2
+                    case .bottom: result.frames[i].origin.y += lineHeight - result.frames[i].height
+                    case .firstBaseline: result.frames[i].origin.y += above - baselines[i - start]
+                    }
+                }
+                if lineAlign == .firstBaseline, start == 0 { result.baseline = y + above }
                 let offset = leading + (innerWidth - lineWidth) * alignment.fraction
                 if offset != 0 {
                     for i in start..<end { result.frames[i].origin.x += offset }
                 }
                 result.lines.append(start..<end)
+                result.tops.append(y)
                 start = end
                 y += lineHeight + spacingY
                 lineWidth = 0
                 lineHeight = 0
+                (above, below) = (0, 0)
+                baselines.removeAll(keepingCapacity: true)
             }
 
             for i in 0..<count {
@@ -89,6 +113,11 @@ struct FlowLayout {
                 result.frames.append(NSRect(x: fromLeading, y: y, width: childWidth, height: height))
                 lineWidth = fromLeading + childWidth
                 lineHeight = max(lineHeight, height)
+                if lineAlign == .firstBaseline {
+                    let line = assigned.baseline ?? height
+                    baselines.append(line)
+                    (above, below) = (max(above, line), max(below, height - line))
+                }
                 if tooWide || (columns > 0 && i - start + 1 == columns) { finishLine(i + 1) }
             }
             if start < count { finishLine(count) }
@@ -101,10 +130,14 @@ struct FlowLayout {
     var height = 0.0
     var frames: [NSRect] = []
     var lines: [Range<Int>] = []
+    /// The upper edge of each line. A child can stand lower.
+    var tops: [Double] = []
+    /// The first baseline of the first line, where the children stand on one.
+    var baseline: Double?
 
     /// Last row and then last item starting at or before the pointer.
     func child(at point: NSPoint, fromRight: Bool, width: Double) -> Int? {
-        let line = upperBound(0..<lines.count) { frames[lines[$0].lowerBound].origin.y <= point.y } - 1
+        let line = upperBound(0..<lines.count) { tops[$0] <= point.y } - 1
         guard line >= 0 else { return nil }
         let items = lines[line]
         let x = fromRight ? width - point.x : point.x
@@ -113,7 +146,7 @@ struct FlowLayout {
         let frame = frames[i]
         let endX = frame.origin.x + frame.width
         let spansX = fromRight ? x <= endX : x < endX
-        return spansX && point.y < frame.origin.y + frame.height ? i : nil
+        return spansX && point.y >= frame.origin.y && point.y < frame.origin.y + frame.height ? i : nil
     }
 
     private func upperBound(_ range: Range<Int>, while earlier: (Int) -> Bool) -> Int {
@@ -176,7 +209,9 @@ struct LayoutFlow: LayoutContainer {
             } else {
                 wide = own.width
             }
-            return NSSize(width: wide, height: item.measure(wide).height)
+            var answer = item.measure(wide)
+            answer.width = wide
+            return answer
         }
     }
 
@@ -186,8 +221,8 @@ struct LayoutFlow: LayoutContainer {
             // A flow has no width of its own: it wraps to the room it gets.
             return LayoutAnswer(width: sides, height: metrics.padding.top + metrics.padding.bottom, leastWidth: sides)
         }
-        let height = lay(views, width).height
-        return LayoutAnswer(width: width, height: height, leastWidth: sides, leastHeight: height)
+        let layout = lay(views, width), height = layout.height
+        return LayoutAnswer(width: width, height: height, leastWidth: sides, leastHeight: height, baseline: layout.baseline)
     }
 
     func place(_ children: [LayoutItem], width: Double, height: Double) -> [LayoutFrame?] {
@@ -207,12 +242,18 @@ struct LayoutFlow: LayoutContainer {
 extension Host {
     func configure(_ flow: Flow, _ n: Node) {
         let mode: FlowLayout.Mode
+        var lineAlign = FlowLayout.LineAlignment.top
         if n.name == "ui-wrap" {
             let align = n.attrs["align"] ?? "leading"
             guard let value = FlowLayout.Alignment(rawValue: align) else {
                 fatal("ui-wrap: align \(align) is not leading, center or trailing")
             }
             mode = .wrap(value)
+            let line = n.attrs["line-align"] ?? "top"
+            guard let value = FlowLayout.LineAlignment(rawValue: line) else {
+                fatal("ui-wrap: line-align \(line) is not top, center, bottom or first-baseline")
+            }
+            lineAlign = value
         } else {
             let word = n.attrs["columns"] ?? "auto-fill:220"
             let parts = word.split(separator: ":", omittingEmptySubsequences: false)
@@ -231,7 +272,8 @@ extension Host {
             mode: mode,
             spacingX: Double(Host.points(n.attrs["spacing-x"] ?? "8", "spacing-x")),
             spacingY: Double(Host.points(n.attrs["spacing-y"] ?? "8", "spacing-y")),
-            padding: .init(top: padding.top, leading: padding.left, bottom: padding.bottom, trailing: padding.right))
+            padding: .init(top: padding.top, leading: padding.left, bottom: padding.bottom, trailing: padding.right),
+            lineAlign: lineAlign)
         n.item?.content = .container(LayoutFlow(metrics: flow.metrics) { [weak flow] in flow?.placement = $0 })
         sizeChanged(n)
     }

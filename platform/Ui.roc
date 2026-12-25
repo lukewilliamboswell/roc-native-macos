@@ -494,6 +494,11 @@ Ui := [].{
 	## Alignment of children along each wrapped line.
 	WrapAlign : [Leading, Center, Trailing]
 
+	## Where a wrapped line places a child that is lower than the line.
+	## `FirstBaseline` puts the first lines of text on one line; a child
+	## without text stands on it.
+	LineAlign : [Top, Center, Bottom, FirstBaseline]
+
 	## Wrap spacing and padding in points. By default the wrap fills its
 	## parent's width and grows in height as children form more lines.
 	WrapProps := {
@@ -501,6 +506,7 @@ Ui := [].{
 		spacing_y : U32 ?? 8,
 		padding : Insets ?? Zero,
 		align : WrapAlign ?? Leading,
+		line_align : LineAlign ?? Top,
 		width : Length ?? Fill,
 	}
 
@@ -515,6 +521,7 @@ Ui := [].{
 				|> add_set("spacing-y", props.spacing_y.to_str(), usual.spacing)
 				|> add_set("padding", insets_word(props.padding), usual.padding)
 				|> add_set("align", ListWords.wrap_align_word(props.align), usual.align_down)
+				|> add_set("line-align", ListWords.line_align_word(props.line_align), usual.line_align)
 				|> add_set("width", length_word(props.width), usual.length),
 			kids,
 		)
@@ -3965,6 +3972,7 @@ usual = {
 	padding: "0 0 0 0",
 	align_down: "leading",
 	align_across: "center",
+	line_align: "top",
 	distribution: "gravity",
 	grid_columns: "auto-fill:220",
 	form_columns: "trailing leading",

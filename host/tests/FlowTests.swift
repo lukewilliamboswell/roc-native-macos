@@ -184,8 +184,13 @@ enum FlowTests {
             let pad = FlowLayout.Padding(top: Double(random.next(12)), leading: Double(random.next(12)),
                                          bottom: Double(random.next(12)), trailing: Double(random.next(12)))
             let xGap = Double(random.next(20)), yGap = Double(random.next(20))
-            let metrics = FlowLayout.Metrics(mode: mode, spacingX: xGap, spacingY: yGap, padding: pad)
-            let layout = metrics.place(width: width, count: count) { i, _, _ in sizes[i] }
+            let lineAlign: FlowLayout.LineAlignment = grid ? .top : [.top, .center, .bottom, .firstBaseline][trial % 4]
+            // Every third child has no text, and stands on the line with its lower edge.
+            let baselines = sizes.enumerated().map { $0.offset % 3 == 0 ? nil : Double($0.element.height) * 0.7 }
+            let metrics = FlowLayout.Metrics(mode: mode, spacingX: xGap, spacingY: yGap, padding: pad, lineAlign: lineAlign)
+            let layout = metrics.place(width: width, count: count) { i, _, _ in
+                LayoutAnswer(width: sizes[i].width, height: sizes[i].height, baseline: baselines[i])
+            }
             let inner = max(0, width - pad.leading - pad.trailing)
             let leading = min(width, pad.leading)
             let label = "trial \(trial), width \(width), count \(count), mode \(mode)"
@@ -212,12 +217,23 @@ enum FlowTests {
                               "A child was unnecessarily moved to the next line in \(label).")
                 }
                 var previous = first.minX
-                var rowHeight = 0.0
+                let ascents = line.map { baselines[$0] ?? Double(sizes[$0].height) }
+                let above = ascents.max() ?? 0
+                let rowHeight = lineAlign == .firstBaseline
+                    ? above + (zip(line, ascents).map { Double(sizes[$0].height) - $1 }.max() ?? 0)
+                    : Double(line.map { sizes[$0].height }.max() ?? 0)
                 for index in line {
                     let frame = layout.frames[index]
                     try check(frame.minX >= previous - epsilon && frame.maxX <= leading + inner + epsilon,
                               "A frame overlaps or runs past the available width in \(label).")
-                    try check(frame.minY == y && frame.height == sizes[index].height,
+                    let down: Double
+                    switch lineAlign {
+                    case .top: down = 0
+                    case .center: down = (rowHeight - Double(frame.height)) / 2
+                    case .bottom: down = rowHeight - Double(frame.height)
+                    case .firstBaseline: down = above - ascents[index - line.lowerBound]
+                    }
+                    try check(abs(frame.minY - y - down) < epsilon && frame.height == sizes[index].height,
                               "A frame has the wrong y or height in \(label).")
                     if grid {
                         let cellWidth = max(0, (inner - Double(columns - 1) * xGap) / Double(columns))
@@ -236,13 +252,12 @@ enum FlowTests {
                         try check(layout.child(at: right, fromRight: true, width: width) == index,
                                   "The right-to-left hit test missed a child in \(label).")
                     }
-                    rowHeight = max(rowHeight, frame.height)
                     previous = frame.maxX
                 }
                 y += rowHeight + yGap
             }
             let height = y + pad.bottom - (count == 0 ? 0 : yGap)
-            try check(layout.height == height, "Wrong padded intrinsic height in \(label).")
+            try check(abs(layout.height - height) < epsilon, "Wrong padded intrinsic height in \(label).")
         }
     }
 

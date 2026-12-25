@@ -1522,6 +1522,13 @@ flow_gallery = ||
 					Ui.box({ width: Fixed(80), height: Fixed(12) }, Ui.empty()),
 				],
 			),
+			Ui.wrap(
+				{ line_align: Center },
+				[
+					Ui.box({ width: Fixed(80), height: Fixed(30) }, Ui.empty()),
+					Ui.box({ width: Fixed(80), height: Fixed(12) }, Ui.empty()),
+				],
+			),
 			Ui.wrap({ padding: All(6) }, []),
 			Ui.grid({ columns: FixedColumns(4), padding: All(6) }, []),
 			Ui.wrap(
