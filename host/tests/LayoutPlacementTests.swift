@@ -25,6 +25,7 @@ enum LayoutPlacementTests {
         Case("LayoutPlacementTests.pageLeavesRoomForItsScrollBar") { try pageLeavesRoomForItsScrollBar() },
         Case("LayoutPlacementTests.windowIsAsTallAsItsTextAtItsNewWidth") { try windowIsAsTallAsItsTextAtItsNewWidth() },
         Case("LayoutPlacementTests.narrowerWindowKeepsRoomForItsText") { try narrowerWindowKeepsRoomForItsText() },
+        Case("LayoutPlacementTests.splitCutsOnlyWhatDoesNotFit", process: .own) { try splitCutsOnlyWhatDoesNotFit() },
         Case("LayoutPlacementTests.fixedHeightCutsItsContent", process: .own) { try fixedHeightCutsItsContent() },
         Case("LayoutPlacementTests.onlyAnotherEnvironmentMeasuresAgain") { try onlyAnotherEnvironmentMeasuresAgain() },
         Case("LayoutPlacementTests.barsStandBesideTheirLabels") { try barsStandBesideTheirLabels() },
@@ -222,6 +223,26 @@ enum LayoutPlacementTests {
                           "The person can make a window \(width) wide \(given) in size, and its text needs \(wanted).")
                 last = given.height
             }
+        }
+    }
+
+    /// The shadow of a control reaches past its frame, so a pane cuts only what doesn't fit.
+    private static func splitCutsOnlyWhatDoesNotFit() throws {
+        try AlertTests.withHost { host in
+            host.apply(commandBatch(elem("ui-split", 1, in: 0), attr("width", "fixed:300", at: 1), attr("height", "fixed:100", at: 1),
+                attr("min-primary", "40", at: 1), attr("min-secondary", "40", at: 1), attr("opening-primary", "100", at: 1),
+                box(2, in: 1, "fixed:80", "fixed:30"), box(3, in: 1, "fixed:80", "fixed:30")))
+            let split = try require(host.node(1).view as? SplitBox, "Missing the split view.")
+            @MainActor func cuts() -> [Bool] {
+                host.sync()
+                host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
+                return split.arrangedSubviews.map(\.clipsToBounds)
+            }
+            try check(cuts() == [false, false], "A pane cuts content that fits.")
+            host.apply(commandBatch(attr("width", "fixed:120", at: 2)))
+            try check(cuts() == [true, false], "The first pane doesn't cut content that is too wide.")
+            host.apply(commandBatch(attr("width", "fixed:80", at: 2), attr("height", "fixed:120", at: 3)))
+            try check(cuts() == [false, true], "The second pane doesn't cut content that is too tall.")
         }
     }
 

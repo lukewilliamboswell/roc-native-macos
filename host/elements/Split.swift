@@ -45,7 +45,6 @@ final class SplitBox: NSSplitView {
         answers.split = self
         delegate = answers
         focusRingType = .exterior
-        for pane in [primary, secondary] { pane.clipsToBounds = true }
         setAccessibilityLabel("Split view")
         setAccessibilityEnabled(true)
     }
@@ -66,6 +65,11 @@ final class SplitBox: NSSplitView {
     var primarySize: CGFloat { actual == .first ? 0 : size(of: primary) }
     var paneSizes: [(width: Double, height: Double)] {
         [primary, secondary].map { $0.isHidden ? (0, 0) : (Double($0.frame.width), Double($0.frame.height)) }
+    }
+    /// A pane cuts off only what doesn't fit, so that the shadow of a control at its edge is whole.
+    func cut(_ pane: Int, _ mustCut: Bool) {
+        let view = pane == 0 ? primary : secondary
+        if view.clipsToBounds != mustCut { view.clipsToBounds = mustCut }
     }
     var primaryPoints: Int { Int(primarySize.rounded()) }
 

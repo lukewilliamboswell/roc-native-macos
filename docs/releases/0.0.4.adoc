@@ -1242,6 +1242,8 @@ Breaking: `Design` has the new word `Inherited`, which is the default. Outside a
 
 `Ui.text_area` takes a `color` for its text.
 
+The panes of a `Ui.split` no longer cut the shadow of a control at their edge.
+
 `Ui.wrap` aligns the children of a line with `line_align: Center`, `Bottom` or `FirstBaseline`. They hang from its top without it.
 
 A field with `width: Fill` over two columns of a `Ui.form_grid` no longer keeps the `Fill` column from growing.

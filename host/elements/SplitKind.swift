@@ -30,9 +30,11 @@ final class SplitKind: ElementHandler, ElementKind {
         guard let split = n.view as? SplitBox else { return }
         item.growsDown = true
         item.squeeze = .scroll
-        item.content = .container(LayoutSplit(vertical: !split.isVertical, minimums: split.minimums, divider: Double(split.dividerThickness)) { [weak split] in
-            split?.paneSizes ?? []
-        })
+        item.content = .container(LayoutSplit(
+            vertical: !split.isVertical, minimums: split.minimums, divider: Double(split.dividerThickness),
+            panes: { [weak split] in split?.paneSizes ?? [] },
+            cuts: { [weak split] pane, mustCut in split?.cut(pane, mustCut) }
+        ))
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {

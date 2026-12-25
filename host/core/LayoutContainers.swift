@@ -313,10 +313,12 @@ package struct LayoutSplit: LayoutContainer {
     var divider = 1.0
     /// The size of each pane, once the split view has its own.
     var panes: () -> [(width: Double, height: Double)] = { [] }
+    /// Hears for each pane, by its place, whether it must cut its content off.
+    var cuts: (Int, Bool) -> Void = { _, _ in }
 
-    package init(vertical: Bool = false, minimums: [Double] = [0, 0],
-         divider: Double = 1, panes: @escaping () -> [(width: Double, height: Double)] = { [] }) {
-        self.vertical = vertical; self.minimums = minimums; self.divider = divider; self.panes = panes
+    package init(vertical: Bool = false, minimums: [Double] = [0, 0], divider: Double = 1,
+                 panes: @escaping () -> [(width: Double, height: Double)] = { [] }, cuts: @escaping (Int, Bool) -> Void = { _, _ in }) {
+        self.vertical = vertical; self.minimums = minimums; self.divider = divider; self.panes = panes; self.cuts = cuts
     }
 
     package var crops: Bool { true }
@@ -340,7 +342,9 @@ package struct LayoutSplit: LayoutContainer {
         return children.enumerated().map { index, child in
             guard index < sizes.count, !child.hidden, sizes[index].width > 0, sizes[index].height > 0 else { return nil }
             let wide = max(child.width.clamp(sizes[index].width), child.width.exact ?? child.measure().leastWidth)
-            return LayoutFrame(width: wide, height: max(child.height.clamp(sizes[index].height), child.measure(wide).leastHeight))
+            let high = max(child.height.clamp(sizes[index].height), child.measure(wide).leastHeight)
+            cuts(index, wide > sizes[index].width + 0.5 || high > sizes[index].height + 0.5)
+            return LayoutFrame(width: wide, height: high)
         }
     }
 }
