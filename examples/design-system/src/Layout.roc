@@ -15,8 +15,7 @@ Layout := [].{
 		{ is_open: Bool.False, page: "Page", is_landscape: Bool.False, has_bleed: Bool.True },
 		|sample| Samples.page([
 			|theme| Samples.group(theme, "Panes to divide", [panes(theme)]),
-			|theme| Samples.group(theme, "Settings", [settings(theme, sample)]),
-			|theme| Samples.group(theme, "Pages of the same kind", [pages(theme, sample)]),
+			|theme| Samples.columns(theme, [[Samples.group(theme, "Settings", [settings(theme, sample)])], [Samples.group(theme, "Pages of the same kind", [pages(theme, sample)])]]),
 			|theme| Samples.group(theme, "What fits in the window", [flow(theme), swatches(theme)]),
 			|theme| Samples.group(theme, "Panels", [panels(theme)]),
 			|theme| Samples.group(theme, "Larger than its space", [drawing(theme)]),
@@ -97,7 +96,7 @@ Layout := [].{
 	swatches = |theme| Ui.grid(
 		{ columns: AutoFill({ min_width: 110 }) },
 		[("Red", Red), ("Orange", Orange), ("Yellow", Yellow), ("Green", Green), ("Teal", Teal), ("Blue", Blue), ("Purple", Purple), ("Pink", Pink)].map(
-			|(title, fill)| Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [Ui.box({ fill: Solid(fill), width: Fill, height: Fixed(32) }, Ui.empty()), Ui.text(Engine.const(title), theme.type.caption)]),
+			|(title, fill)| Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [Ui.box({ radius: theme.card.radius, fill: Solid(fill), width: Fill, height: Fixed(32) }, Ui.empty()), Ui.text(Engine.const(title), theme.type.caption)]),
 		),
 	)
 
@@ -105,29 +104,30 @@ Layout := [].{
 	## a line on one side marks it, and a gradient or a material sets it apart.
 	panels : Theme -> Elem(ctx)
 	panels = |theme| {
+		radius = theme.card.radius
 		panel = |look, title, use| Ui.box(
 			{ ..look, width: Fill, height: Fixed(84) },
 			Ui.vstack({ spacing: 2, width: Fill }, [Ui.text(Engine.const(title), theme.type.name), Ui.text(Engine.const(use), { ..theme.type.body, overflow: Wrap, width: Fill })]),
 		)
 		Ui.vstack(
-			{ spacing: 16, align: Fill, width: Fill },
+			{ spacing: theme.space.groups, align: Fill, width: Fill },
 			[
 				Ui.grid(
 					# A shadow takes no room, so the space around the panels leaves it some.
 					{ columns: AutoFill({ min_width: 170 }), spacing_x: 16, spacing_y: 16, padding: All(8) },
 					[
-						panel({ fill: Solid(theme.palette.raised), shadow: DropShadow({ blur: 10, down: 3 }) }, "Raised", "A card that can be picked up."),
-						panel({ fill: Solid(theme.palette.raised), border: Sides({ color: Orange, widths: { leading: 4 } }) }, "Marked", "A note to read first."),
-						panel({ fill: Gradient({ colors: [Adaptive({ light: 0xd8ecff, dark: 0x123a5c }), Adaptive({ light: 0xf1e4ff, dark: 0x3c2358 })], direction: ToBottomTrailing }) }, "Coloured", "A welcome, once in a window."),
-						panel({ fill: Solid(theme.palette.raised), border: Line({ color: theme.palette.line, width: 1 }), opacity: 0.5 }, "Faded", "A draft that is not in use."),
+						panel({ radius, fill: Solid(theme.palette.raised), shadow: DropShadow({ blur: 10, down: 3 }) }, "Raised", "A card that can be picked up."),
+						panel({ radius, fill: Solid(theme.palette.raised), border: Sides({ color: Orange, widths: { leading: 4 } }) }, "Marked", "A note to read first."),
+						panel({ radius, fill: Gradient({ colors: [Adaptive({ light: 0xd8ecff, dark: 0x123a5c }), Adaptive({ light: 0xf1e4ff, dark: 0x3c2358 })], direction: ToBottomTrailing }) }, "Coloured", "A welcome, once in a window."),
+						panel({ radius, fill: Solid(theme.palette.raised), border: Line({ color: theme.palette.line, width: 1 }), opacity: 0.5 }, "Faded", "A draft that is not in use."),
 						panel({ fill: Clear, radius: 0, border: Sides({ color: theme.palette.line, widths: { top: 1, bottom: 1 } }) }, "Ruled", "One part of a longer page."),
 					],
 				),
 				# The material blurs the colours that it stands on.
 				Ui.overlay(
 					{ horizontal: Trailing, vertical: Center },
-					Ui.box({ fill: Gradient({ colors: [Teal, Indigo, Pink], direction: ToTrailing }), width: Fill, height: Fixed(96) }, Ui.empty()),
-					Ui.box({ fill: Material(Popover), shadow: DropShadow({}) }, Ui.text("A caption over a picture", theme.type.body)),
+					Ui.box({ radius, fill: Gradient({ colors: [Teal, Indigo, Pink], direction: ToTrailing }), width: Fill, height: Fixed(96) }, Ui.empty()),
+					Ui.box({ radius, fill: Material(Popover), shadow: DropShadow({}) }, Ui.text("A caption over a picture", theme.type.body)),
 				),
 			],
 		)

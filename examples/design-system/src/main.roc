@@ -151,13 +151,13 @@ content = || {
 		State.cells.theme.signal().map(
 			|name| {
 				{ page, groups, .. } = Theme.named(name).space
-				Ui.VStackProps.{ align: Fill, width: Fill, height: Fill, spacing: groups, padding: page }
+				Ui.VStackProps.{ align: Fill, width: Fill, height: Fill, spacing: groups, padding: Each({ top: page.top }) }
 			},
 		),
 		[
 			toolbar(),
-			Ui.vstack(
-				{ spacing: 4, align: Fill },
+			Samples.at_edges(
+				Above,
 				[
 					Samples.text(about.map(|{ title, .. }| title), |theme| theme.type.title),
 					Samples.text(about.map(|{ summary, .. }| summary), |theme| theme.type.summary),
@@ -172,10 +172,10 @@ content = || {
 					Buttons => Buttons.view()
 					Selection => Selection.view()
 					Inputs => Inputs.view()
-					Collections => Collections.view()
+					Collections => Samples.at_edges(Whole, [Collections.view()])
 					Layout => Layout.view()
 					Feedback => Feedback.view()
-					Tokens => Tokens.view()
+					Tokens => Samples.at_edges(Whole, [Tokens.view()])
 				},
 			),
 		],

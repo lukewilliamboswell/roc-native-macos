@@ -28,11 +28,20 @@ Selection := [].{
 	view = || Engine.state(
 		{ grid: Bool.True, guides: Bool.False, rulers: Bool.False, snaps: Bool.True, align: "Leading", view: "Canvas", unit: "Points", opacity: 80, zoom: 100, copies: 2, stars: 4, proof: Bool.True, paper: "A4", tray: "Upper tray" },
 		|sample| Samples.page([
-			|theme| Samples.group(theme, "On or off", [switches(theme, sample)]),
-			|theme| Samples.group(theme, "One of several", [choices(theme, sample)]),
-			|theme| Samples.group(theme, "A colour of the app’s own", [tinted(theme, sample)]),
-			|theme| Samples.group(theme, "A value in a range", [ranges(theme, sample)]),
-			|theme| Samples.group(theme, "How much there is", [levels(theme, sample)]),
+			|theme| Samples.columns(
+				theme,
+				[
+					[
+						Samples.group(theme, "On or off", [switches(theme, sample)]),
+						Samples.group(theme, "A value in a range", [ranges(theme, sample)]),
+					],
+					[
+						Samples.group(theme, "One of several", [choices(theme, sample)]),
+						Samples.group(theme, "How much there is", [levels(theme, sample)]),
+						Samples.group(theme, "A colour of the app’s own", [tinted(theme, sample)]),
+					],
+				],
+			),
 		]),
 	)
 
@@ -100,8 +109,8 @@ Selection := [].{
 		now = sample.signal()
 		size = theme.control.size
 		tint = Tinted(theme.palette.brand_bezel)
-		Ui.hstack(
-			{ spacing: theme.space.apart },
+		Ui.wrap(
+			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
 			[
 				Ui.checkbox("Print a proof", { checked: now.map(|{ proof, .. }| proof), on_change: sample.set_value(|held, proof| { ..held, proof }), size, tint, enabled: Samples.enabled() }),
 				Ui.radio_group(now.map(|{ paper, .. }| paper), { label: "Paper", choices: Engine.const(Ui.choices(["A4", "Letter"])), direction: Horizontal, on_change: sample.set_value(|held, paper| { ..held, paper }), size, tint, enabled: Samples.enabled() }),
@@ -116,21 +125,21 @@ Selection := [].{
 	ranges = |theme, sample| {
 		now = sample.signal()
 		Ui.form_grid(
-			{ columns: [Trailing, Leading, Leading], row_spacing: theme.space.rows },
+			{ columns: [Trailing, Fill, Trailing], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
 					Samples.label(theme, "Opacity"),
-					Ui.slider(now.map(|{ opacity, .. }| opacity), { label: "Opacity", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 100 }), spoken: now.map(|{ opacity, .. }| percent(opacity)), on_input: sample.set_value(|held, opacity| { ..held, opacity }), enabled: Samples.enabled() }),
+					Ui.slider(now.map(|{ opacity, .. }| opacity), { label: "Opacity", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 100 }), spoken: now.map(|{ opacity, .. }| percent(opacity)), on_input: sample.set_value(|held, opacity| { ..held, opacity }), enabled: Samples.enabled(), width: Fill }),
 					Ui.text(now.map(|{ opacity, .. }| percent(opacity)), theme.type.number),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Zoom"),
-					Ui.slider(now.map(|{ zoom, .. }| zoom), { label: "Zoom", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 50, max: 250 }), ticks: StopAtTicks(5), spoken: now.map(|{ zoom, .. }| percent(zoom)), on_input: sample.set_value(|held, zoom| { ..held, zoom }), enabled: Samples.enabled() }),
+					Ui.slider(now.map(|{ zoom, .. }| zoom), { label: "Zoom", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 50, max: 250 }), ticks: StopAtTicks(5), spoken: now.map(|{ zoom, .. }| percent(zoom)), on_input: sample.set_value(|held, zoom| { ..held, zoom }), enabled: Samples.enabled(), width: Fill }),
 					Ui.text(now.map(|{ zoom, .. }| percent(zoom)), theme.type.number),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Copies"),
-					Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", size: theme.control.size, range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }),
+					Ui.hstack({ width: Fill }, [Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", size: theme.control.size, range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }), Ui.spacer()]),
 					Ui.text(now.map(|{ copies, .. }| copies.to_str()), theme.type.number),
 				]),
 			],
@@ -144,15 +153,15 @@ Selection := [].{
 		now = sample.signal()
 		copies = now.map(|{ copies: count, .. }| count)
 		Ui.form_grid(
-			{ row_spacing: theme.space.rows },
+			{ columns: [Trailing, Fill], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
 					Samples.label(theme, "Ink for the copies"),
-					Ui.level_indicator(copies, { label: "Ink for the copies", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 9 }), warning: Engine.const(From(6)), critical: Engine.const(From(8)), enabled: Samples.enabled(), width: Fixed(220) }),
+					Ui.level_indicator(copies, { label: "Ink for the copies", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 9 }), warning: Engine.const(From(6)), critical: Engine.const(From(8)), enabled: Samples.enabled(), width: Fill }),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Sheets in the tray"),
-					Ui.level_indicator(copies.map(|count| 9 - count), { label: "Sheets in the tray", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 9 }), style: DiscreteCapacity, enabled: Samples.enabled(), width: Fixed(220) }),
+					Ui.level_indicator(copies.map(|count| 9 - count), { label: "Sheets in the tray", size: theme.control.size, tint: theme.control.tint, range: Engine.const({ min: 0, max: 9 }), style: DiscreteCapacity, enabled: Samples.enabled(), width: Fill }),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Rating"),

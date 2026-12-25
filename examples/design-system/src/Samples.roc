@@ -23,13 +23,28 @@ Samples := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	text = |words, look| Ui.text_s(words, State.cells.theme.signal().map(|name| look(Theme.named(name))))
 
-	## The groups below each other. They scroll when the window is low.
+	## What stands at the edges of the page that the theme has.
+	at_edges : [Above, Flowing, Whole], List(Elem(ctx)) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	at_edges = |part, content| Ui.vstack_s(
+		State.cells.theme.signal().map(
+			|name| {
+				{ page: { sides, bottom, .. }, groups, .. } = Theme.named(name).space
+				match part {
+					Above => Ui.VStackProps.{ spacing: 4, align: Fill, width: Fill, padding: Axes({ horizontal: sides, vertical: 0 }) }
+					Flowing => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, padding: Each({ leading: sides, trailing: sides, bottom }) }
+					Whole => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, height: Fill, padding: Each({ leading: sides, trailing: sides, bottom }) }
+				}
+			},
+		),
+		content,
+	)
+
+	## The groups below each other. They scroll when the window is low. The room at the
+	## edges scrolls with them, so that the shadow of a control at the edge is not cut off.
 	page : List((Theme -> Elem(ctx))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	page = |groups| Ui.scroll(
-		{ width: Fill, height: Fill },
-		Ui.vstack_s(State.cells.theme.signal().map(|name| Ui.VStackProps.{ spacing: Theme.named(name).space.groups, align: Fill, width: Fill }), groups.map(Samples.themed)),
-	)
+	page = |groups| Ui.scroll({ width: Fill, height: Fill }, Samples.at_edges(Flowing, groups.map(Samples.themed)))
 
 	group : Theme, Str, List(Elem(ctx)) -> Elem(ctx)
 	group = |theme, title, content| {
@@ -39,6 +54,14 @@ Samples := [].{
 			Titled(panel) => Ui.vstack({ spacing: theme.space.title, align: Fill, width: Fill }, [Ui.text(Engine.const(title), theme.type.heading), Ui.box(panel, parts)])
 		}
 	}
+
+	## Groups side by side, below each other in each column, for controls that need little
+	## width. A narrow window has the columns below each other.
+	columns : Theme, List(List(Elem(ctx))) -> Elem(ctx)
+	columns = |theme, sides| Ui.grid(
+		{ columns: AutoFill({ min_width: 320 }), spacing_x: theme.space.groups, spacing_y: theme.space.groups, width: Fill },
+		sides.map(|groups| Ui.vstack({ spacing: theme.space.groups, align: Fill, width: Fill }, groups)),
+	)
 
 	## A field in the look of the theme. Without a bezel it stands in the theme’s box.
 	field : Theme, (Ui.FieldBorder -> Elem(ctx)) -> Elem(ctx)

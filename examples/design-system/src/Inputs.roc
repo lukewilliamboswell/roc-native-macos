@@ -13,9 +13,17 @@ Inputs := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Samples.page([
 		|theme| Samples.group(theme, "One line", [lines(theme)]),
-		|theme| Samples.group(theme, "In colours of the app’s own", [plain(theme)]),
 		|theme| Samples.group(theme, "Several words or lines", [longer(theme)]),
-		|theme| Samples.group(theme, "Dates and times", [dates(theme)]),
+		|theme| Samples.columns(
+			theme,
+			[
+				[
+					Samples.group(theme, "Dates and times", [dates(theme)]),
+					Samples.group(theme, "In colours of the app’s own", [plain(theme)]),
+				],
+				[Samples.group(theme, "A day in the calendar", [calendar(theme)])],
+			],
+		),
 	])
 
 	## What is wrong stands beside the field, and changes as the person types.
@@ -26,11 +34,11 @@ Inputs := [].{
 		about_name = now.map(|{ name, .. }| Fields.name_note(name))
 		strength = now.map(|{ password, .. }| Fields.strength(password))
 		Ui.form_grid(
-			{ columns: [Trailing, Leading, Leading], row_spacing: theme.space.rows },
+			{ columns: [Trailing, Fill, Leading], row_spacing: theme.space.rows, width: Fill },
 			[
 				Ui.form_row([
 					Samples.label(theme, "Project name"),
-					Samples.field(theme, |border| Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, border, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled() })),
+					Samples.field(theme, |border| Ui.text_field(now.map(|{ name, .. }| name), { label: "Project name", size: theme.control.size, border, on_input: change(|held, name| { ..held, name }), enabled: Samples.enabled(), width: Fill })),
 					Ui.text_s(
 						about_name.map(
 							|note| match note {
@@ -48,7 +56,7 @@ Inputs := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Password"),
-					Samples.field(theme, |border| Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, border, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled() })),
+					Samples.field(theme, |border| Ui.secure_field(now.map(|{ password, .. }| password), { label: "Password", size: theme.control.size, border, on_input: change(|held, password| { ..held, password }), enabled: Samples.enabled(), width: Fill })),
 					Ui.hstack(
 						{},
 						[
@@ -59,7 +67,7 @@ Inputs := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Font"),
-					Samples.field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, border, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled() })),
+					Samples.field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", size: theme.control.size, border, suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fill })),
 					Ui.empty(),
 				]),
 			],
@@ -74,11 +82,11 @@ Inputs := [].{
 	plain = |theme| {
 		now = State.cells.project.signal()
 		size = theme.control.size
-		Ui.hstack(
-			{ spacing: theme.space.controls },
+		Ui.vstack(
+			{ spacing: theme.space.controls, align: Fill, width: Fill },
 			[
-				Samples.plain_field(theme, |border| Ui.text_field(now.map(|{ client, .. }| client), { label: "Client", placeholder: "Client", size, border, on_input: change(|held, client| { ..held, client }), enabled: Samples.enabled(), width: Fixed(200) })),
-				Samples.plain_field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font for the client", size, border, placeholder: "Font", suggestions: Engine.const(["SF Pro", "New York", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fixed(160) })),
+				Samples.plain_field(theme, |border| Ui.text_field(now.map(|{ client, .. }| client), { label: "Client", placeholder: "Client", size, border, on_input: change(|held, client| { ..held, client }), enabled: Samples.enabled(), width: Fill })),
+				Samples.plain_field(theme, |border| Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font for the client", size, border, placeholder: "Font", suggestions: Engine.const(["SF Pro", "New York", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fill })),
 			],
 		)
 	}
@@ -121,27 +129,31 @@ Inputs := [].{
 		)
 	}
 
-	## The field and the calendar show the same day.
 	dates : Theme -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	dates = |theme| {
 		now = State.cells.project.signal()
-		day = |label, style, border| Ui.date_picker(now.map(|held| held.day), { label: Engine.const(label), style, border, size: theme.control.size, min: Engine.const(Limit(State.launch)), on_change: change(|held, chosen| { ..held, day: chosen }), enabled: Samples.enabled() })
-		Ui.hstack(
-			{ spacing: theme.space.apart, align: Top },
+		Ui.form_grid(
+			{ row_spacing: theme.space.rows },
 			[
-				Ui.form_grid(
-					{ row_spacing: theme.space.rows },
-					[
-						Ui.form_row([Samples.label(theme, "Launch"), Samples.field(theme, |border| day("Launch", FieldAndStepper, border))]),
-						Ui.form_row([Samples.label(theme, "Doors open"), Samples.field(theme, |border| Ui.time_picker(now.map(|{ time, .. }| time), { label: "Doors open", size: theme.control.size, border, on_change: change(|held, time| { ..held, time }), enabled: Samples.enabled() }))]),
-					],
-				),
-				day("Launch in the calendar", Calendar, if (theme.field.every) theme.field.border else Bezel),
+				Ui.form_row([Samples.label(theme, "Launch"), Samples.field(theme, |border| day("Launch", FieldAndStepper, theme, border))]),
+				Ui.form_row([Samples.label(theme, "Doors open"), Samples.field(theme, |border| Ui.time_picker(now.map(|{ time, .. }| time), { label: "Doors open", size: theme.control.size, border, on_change: change(|held, time| { ..held, time }), enabled: Samples.enabled() }))]),
 			],
 		)
 	}
+
+	## The same day as in the field.
+	calendar : Theme -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	calendar = |theme| Ui.vstack({ align: Leading }, [day("Launch in the calendar", Calendar, theme, if (theme.field.every) theme.field.border else Bezel)])
 }
+
+day : Str, Ui.DatePickerStyle, Theme, Ui.FieldBorder -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+day = |label, style, theme, border| Ui.date_picker(
+	State.cells.project.signal().map(|held| held.day),
+	{ label: Engine.const(label), style, border, size: theme.control.size, min: Engine.const(Limit(State.launch)), on_change: change(|held, chosen| { ..held, day: chosen }), enabled: Samples.enabled() },
+)
 
 ## Write what a control holds into the project.
 change : (State.Project, value -> State.Project) -> Engine.HandlerOf(ctx, value)

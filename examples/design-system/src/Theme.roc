@@ -36,7 +36,7 @@ Theme := {
 	## The room at the edges of the page, between groups, between a group’s title and its box, between the parts of a group,
 	## between the rows of a form, between rows that are only read, between lines that belong together, between controls
 	## side by side, and between things side by side that have little to do with each other.
-	space : { page : Ui.Insets, groups : U32, title : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32, apart : U32 },
+	space : { page : { top : U32, sides : U32, bottom : U32 }, groups : U32, title : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32, apart : U32 },
 
 	## How samples that belong together are held: by AppKit’s group box, or by a box
 	## of the theme under their title. The box can be no more than a line.
@@ -117,7 +117,7 @@ system = {
 	},
 	window: Opaque,
 	sidebar: Standard,
-	space: { page: All(20), groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
+	space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
@@ -149,7 +149,7 @@ studio = {
 		},
 		window: Solid(of(studio_shades.ground)),
 		sidebar: Solid(of(studio_shades.sidebar)),
-		space: { page: All(20), groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
+		space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
@@ -183,7 +183,7 @@ paper = {
 		},
 		window: Solid(of(paper_shades.ground)),
 		sidebar: Solid(of(paper_shades.sidebar)),
-		space: { page: Each({ top: 28, leading: 40, bottom: 20, trailing: 40 }), groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
+		space: { page: { top: 28, sides: 40, bottom: 28 }, groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },

@@ -12,8 +12,7 @@ Appearance := [].{
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Samples.page([
-		|theme| Samples.group(theme, "A window to try", [settings(theme), saving(theme)]),
-		|theme| Samples.group(theme, "Settings of the system", [facts(theme)]),
+		|theme| Samples.columns(theme, [[Samples.group(theme, "A window to try", [settings(theme), saving(theme)])], [Samples.group(theme, "Settings of the system", [facts(theme)])]]),
 	])
 
 	settings : Theme -> Elem(ctx)

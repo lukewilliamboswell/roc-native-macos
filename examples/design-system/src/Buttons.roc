@@ -15,11 +15,10 @@ Buttons := [].{
 	view = || Engine.state(
 		{ did: "Nothing yet", is_help_open: Bool.False, span: "Week", volume: 60 },
 		|sample| Samples.page([
-			|theme| Samples.group(theme, "What a button does", [roles(theme, sample), Ui.status_text(sample.signal().map(|{ did, .. }| "Last action: ${did}"), { text: theme.type.quiet })]),
+			|theme| Samples.columns(theme, [[Samples.group(theme, "What a button does", [roles(theme, sample), Ui.status_text(sample.signal().map(|{ did, .. }| "Last action: ${did}"), { text: theme.type.quiet })])], [Samples.group(theme, "Help and links", [help(theme, sample)])]]),
 			|theme| Samples.group(theme, "How a button is drawn", [bezels(theme, sample)]),
 			|theme| Samples.group(theme, "A colour of the app’s own", [tints(theme, sample)]),
 			|theme| Samples.group(theme, "Several actions", [menus(theme, sample)]),
-			|theme| Samples.group(theme, "Help and links", [help(theme, sample)]),
 		]),
 	)
 
