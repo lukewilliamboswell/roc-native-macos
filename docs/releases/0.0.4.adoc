@@ -1234,6 +1234,9 @@ The title beside a control, as with `label_placement: Leading`, has the size of 
 spinner stand at the middle of their label, the label of a text area beside its first line, and buttons in a `Ui.wrap` or a
 `Ui.grid` keep their shadow.
 
+A screenshot of a spec shows the thumb of a slider and the frame of a colour well as they are on the screen, also in a dark window.
+They left a hole in the picture there.
+
 `Ui.drop_zone` with `outline: WhileDragging` shows no dashed line until files are dragged over it. Contacts uses it for its window.
 
 `Ui.image` draws a symbol in several colours with `rendering`, such as `Hierarchical` or `TwoColors(Red)`, and takes a `weight`.

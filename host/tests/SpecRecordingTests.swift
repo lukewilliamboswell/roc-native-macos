@@ -184,5 +184,31 @@ enum SpecRecordingTests {
         },
         Case("SpecRecordingTests.pictureShowsTheWholeWindowInFront") { try pictureShowsTheWholeWindowInFront() },
         Case("SpecRecordingTests.pictureShowsASheet") { try pictureShowsASheet() },
+        Case("SpecRecordingTests.aPictureShowsWhatIsBehindAControl") {
+            try withDirectory { directory in
+                try AlertTests.withHost { host in
+                    host.apply(commandBatch(AlertTests.elem("ui-box", 1, in: 0), AlertTests.attr("fill", "adaptive:ffffff:202024", at: 1), AlertTests.elem("ui-vstack", 2, in: 1),
+                        AlertTests.elem("ui-color-well", 3, in: 2), AlertTests.attr("value", "336699", at: 3), AlertTests.elem("ui-slider", 4, in: 2), AlertTests.attr("width", "fixed:120", at: 4)))
+                    let window = host.primaryWindow.window
+                    window.appearance = NSAppearance(named: .darkAqua)
+                    _ = try Capture.save(window, to: directory.path, as: "dark")
+                    let data = try Data(contentsOf: directory.appendingPathComponent("dark.png"))
+                    let picture = try require(NSBitmapImageRep(data: data), "The picture can't be read.")
+                    let bytes = try require(picture.bitmapData, "The picture has no pixels.")
+                    try check(picture.samplesPerPixel == 4 && !picture.bitmapFormat.contains(.alphaFirst), "The picture has another format.")
+                    let holes = (0..<picture.pixelsHigh).reduce(0) { sum, y in
+                        sum + (0..<picture.pixelsWide).reduce(0) { bytes[y * picture.bytesPerRow + $1 * 4 + 3] == 255 ? $0 : $0 + 1 }
+                    }
+                    try check(holes == 0, "\(holes) pixels of the picture show what is behind the window.")
+                    let well = try require(host.node(3).view, "Missing the well.")
+                    try check(well.alphaValue == 1, "The well stayed hidden.")
+                    // The corner of the well is outside its rounded frame, so the box shows there, as above it.
+                    let frame = well.convert(well.bounds, to: nil), scale = Double(picture.pixelsWide) / Double(window.frame.width)
+                    let top = window.frame.height - frame.maxY
+                    let corner = picture.colorAt(x: Int(frame.minX * scale), y: Int(top * scale)), above = picture.colorAt(x: Int(frame.minX * scale), y: Int((top - 4) * scale))
+                    try check(corner != nil && corner == above, "The corner of the well is \(String(describing: corner)) and the box above it \(String(describing: above)).")
+                }
+            }
+        },
     ]
 }

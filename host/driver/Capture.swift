@@ -93,8 +93,7 @@ enum Capture {
             defer { if holder.appearance !== before { holder.appearance = before } }
             holder.layoutSubtreeIfNeeded()
             let bitmap = try emptyBitmap(size, like: anchor)
-            try fill(bitmap, with: .windowBackgroundColor, in: look)
-            try cache(holder, bounds: holder.bounds, into: bitmap)
+            try cache(holder, bounds: holder.bounds, into: bitmap, on: .windowBackgroundColor)
             let place = anchor.convert(anchor.bounds, to: nil)
             var origin = NSPoint(x: place.midX - size.width / 2, y: place.midY - size.height / 2)
             switch popover.node.popoverEdge(for: anchor) {
@@ -137,8 +136,9 @@ enum Capture {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: bounds) else {
             throw Failure(message: "could not allocate screenshot bitmap")
         }
-        if contentOnly { try fill(bitmap, with: window.backgroundColor, in: view.effectiveAppearance) }
-        try showing(window, isKey: isKey, isMain: isMain) { try cache(view, bounds: bounds, into: bitmap) }
+        try showing(window, isKey: isKey, isMain: isMain) {
+            try cache(view, bounds: bounds, into: bitmap, on: contentOnly ? window.backgroundColor : nil)
+        }
         return bitmap
     }
 
@@ -241,11 +241,39 @@ enum Capture {
         let bytes: NSData
     }
 
+    /// Draw the view on `ground`, if it doesn't paint its own.
+    ///
+    /// The thumb of a slider and the frame of a colour well replace the pixels below
+    /// them, because AppKit draws them for a layer of their own. In one bitmap they
+    /// leave holes. What lies behind the control goes into them, as the screen shows it.
+    private static func cache(_ view: NSView, bounds: NSRect, into bitmap: NSBitmapImageRep, on ground: NSColor?) throws {
+        try cacheOnce(view, bounds: bounds, into: bitmap, on: ground)
+        let controls = visible(in: view) { $0 is NSSlider || $0 is NSColorWell }
+        guard !controls.isEmpty, let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
+        let shown = controls.map(\.alphaValue)
+        controls.forEach { $0.alphaValue = 0 }
+        defer { for (control, alpha) in zip(controls, shown) { control.alphaValue = alpha } }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        for control in controls {
+            let rect = view.backingAlignedRect(control.convert(control.visibleRect, to: view), options: .alignAllEdgesOutward).intersection(bounds)
+            guard !rect.isEmpty else { continue }
+            let behind = try emptyBitmap(rect.size, like: view)
+            try cacheOnce(view, bounds: rect, into: behind, on: ground)
+            let y = view.isFlipped ? bounds.maxY - rect.maxY : rect.minY - bounds.minY
+            // AppKit can leave another context current after it draws the views.
+            NSGraphicsContext.current = context
+            behind.draw(in: NSRect(x: rect.minX - bounds.minX, y: y, width: rect.width, height: rect.height), from: .zero,
+                        operation: .destinationOver, fraction: 1, respectFlipped: false, hints: nil)
+        }
+    }
+
     /// Let AppKit draw the layers in the same order and clips as the native
     /// views around them. During caching, a surface draws its latest frame
     /// via draw(_:) instead of depending on AppKit to cache its layer.
-    private static func cache(_ content: NSView, bounds: NSRect, into bitmap: NSBitmapImageRep) throws {
-        let surfaces = visibleSurfaces(in: content)
+    private static func cacheOnce(_ content: NSView, bounds: NSRect, into bitmap: NSBitmapImageRep, on ground: NSColor?) throws {
+        if let ground { try fill(bitmap, with: ground, in: content.effectiveAppearance) }
+        let surfaces = visible(in: content) { $0 is DrawingSurface }.compactMap { $0 as? DrawingSurface }
         let restorations = surfaces.compactMap { $0.prepareCapture() }
         defer { for restore in restorations.reversed() { restore() } }
         content.cacheDisplay(in: bounds, to: bitmap)
@@ -254,11 +282,10 @@ enum Capture {
         }
     }
 
-    private static func visibleSurfaces(in view: NSView) -> [DrawingSurface] {
+    private static func visible(in view: NSView, _ wanted: (NSView) -> Bool) -> [NSView] {
         let visible = view.visibleRect
         guard !view.isHidden, visible.size.width > 0, visible.size.height > 0 else { return [] }
-        if let surface = view as? DrawingSurface { return [surface] }
-        return view.subviews.flatMap(visibleSurfaces(in:))
+        return wanted(view) ? [view] : view.subviews.flatMap { self.visible(in: $0, wanted) }
     }
 
     static func reason(_ error: Error) -> String {
