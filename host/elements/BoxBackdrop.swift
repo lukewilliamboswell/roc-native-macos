@@ -105,16 +105,13 @@ final class BoxBackdrop: NSView {
         }
     }
 
-    /// A radius that fits in the box as it is now.
-    private func fitting(_ radius: Double) -> Double { max(0, min(radius, bounds.width / 2, bounds.height / 2)) }
-
     override func updateLayer() {
         guard let layer else { return }
         DrawingSurface.withoutActions {
             for part in parts { part.removeFromSuperlayer() }
             parts = []
             guard bounds.width > 0, bounds.height > 0 else { return }
-            let radius = fitting(look.radius)
+            let radius = Surface.fitting(look.radius, in: bounds)
             if let effect, maskRadius != radius {
                 maskRadius = radius
                 effect.maskImage = radius > 0 ? Self.mask(radius) : nil
@@ -181,7 +178,7 @@ final class BoxBackdrop: NSView {
         part.frame = bounds
         part.zPosition = 1
         let rect = bounds.insetBy(dx: min(width, bounds.width) / 2, dy: min(width, bounds.height) / 2)
-        let radius = max(0, min(look.pathRadius, rect.width / 2, rect.height / 2))
+        let radius = Surface.fitting(look.pathRadius, in: rect)
         part.path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).cgPath
         part.fillColor = nil
         part.strokeColor = color
@@ -290,7 +287,13 @@ final class BoxInside: NSView {
 
     nonisolated override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() { layer?.cornerRadius = radius }
+    override func updateLayer() { layer?.cornerRadius = Surface.fitting(radius, in: bounds) }
+
+    override func setFrameSize(_ size: NSSize) {
+        let shown = Surface.fitting(radius, in: bounds)
+        super.setFrameSize(size)
+        if Surface.fitting(radius, in: bounds) != shown { needsDisplay = true }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)

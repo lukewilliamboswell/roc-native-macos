@@ -70,7 +70,10 @@ class Surface: NSView {
     }
 
     override func setFrameSize(_ size: NSSize) {
+        let shown = Self.fitting(radius, in: bounds)
         super.setFrameSize(size)
+        // The layer has a fitting radius, and isn't asked again for a new size alone.
+        if Self.fitting(radius, in: bounds) != shown { needsDisplay = true }
         backdrop?.frame = bounds
         inside?.frame = bounds
     }
@@ -100,6 +103,9 @@ class Surface: NSView {
             super.clipsToBounds = mustClip || radius > 0
         }
     }
+
+    /// A larger radius than half the box gives pointed ends, because Core Animation takes it as it is.
+    static func fitting(_ radius: Double, in box: NSRect) -> Double { max(0, min(radius, box.width / 2, box.height / 2)) }
 
     /// The radius when the app gives none.
     class var usualRadius: Double { 8 }
@@ -145,7 +151,7 @@ class Surface: NSView {
         }
         // As `draw(_:)` strokes a path inset by half the line: the outer
         // corner radius is the radius plus half the line.
-        layer.cornerRadius = radius + lineWidth / 2
+        layer.cornerRadius = Self.fitting(radius + lineWidth / 2, in: bounds)
         layer.backgroundColor = backing == nil ? shownFill.cgColor : nil
         layer.borderWidth = lineWidth
         layer.borderColor = stroke.cgColor
@@ -165,7 +171,7 @@ class Surface: NSView {
         case let .solid(_, width), let .dashed(_, width): lineWidth = width
         }
         let rect = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
-        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let corner = Self.fitting(radius, in: rect), path = NSBezierPath(roundedRect: rect, xRadius: corner, yRadius: corner)
         // In a layer that holds only alpha, Core Graphics blends a fill that
         // shows nothing into each pixel, and that is slow.
         if shownFill.alphaComponent > 0 {

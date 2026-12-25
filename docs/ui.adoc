@@ -1241,6 +1241,8 @@ AppKit draws them. With Reduce Transparency they become opaque, and with
 increased contrast AppKit adapts them as in its own windows. Text on a material
 keeps its colour, so choose `Label` or `SecondaryLabel`.
 
+*Radius.* A `radius` of more than half the height makes a capsule.
+
 *Border.* `Sides` draws a straight line along each edge that has a width. The
 rounded corners of the box cut off the ends of the lines, so a wide line at the
 leading edge follows the outline. Set `radius: 0` for a line from corner to corner.

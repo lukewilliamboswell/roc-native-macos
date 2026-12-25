@@ -57,6 +57,7 @@ struct ButtonFace {
     }
 
     /// The outline of the face, whose line lies inside it as that of a box does.
+    @MainActor
     func outline(in rect: NSRect, _ border: Stroke) -> NSBezierPath { Self.round(rect, corner(border)) }
 
     private func corner(_ border: Stroke) -> Double {
@@ -67,8 +68,9 @@ struct ButtonFace {
     }
 
     /// A radius that is too large makes a capsule.
+    @MainActor
     private static func round(_ rect: NSRect, _ radius: Double) -> NSBezierPath {
-        let radius = max(0, min(radius, rect.width / 2, rect.height / 2))
+        let radius = Surface.fitting(radius, in: rect)
         return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     }
 

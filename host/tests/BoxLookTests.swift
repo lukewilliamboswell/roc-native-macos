@@ -22,6 +22,27 @@ enum BoxLookTests {
                 }
             }
         },
+        Case("BoxLookTests.aLargeRadiusMakesACapsule") {
+            try with { host, box in
+                set(host, "radius", "99")
+                for (name, value) in [("fill", "adaptive:0000ff:0000ff"), ("border", "line:4:adaptive:0000ff:0000ff"), ("border", "dashed:4:adaptive:0000ff:0000ff"),
+                                      ("shadow", "drop:8 0 2 0.25:label"), ("fill", "gradient:to-bottom:adaptive:0000ff:0000ff")] {
+                    set(host, name, value)
+                    let seen = try picture(host)
+                    // A capsule of 120 by 80 is full from 40 points on, and round before that.
+                    let (top, side, corner) = try (seen(box, 60, 6), seen(box, 6, 40), seen(box, 8, 8))
+                    try check(top.red < 0.5 && side.red < 0.5 && corner.red > 0.6, "With \(value) the box has \(top) at its top, \(side) at its side and \(corner) in its corner.")
+                    try check((box.layer?.cornerRadius ?? 0) <= 40, "With \(value) the layer has the radius \(box.layer?.cornerRadius ?? 0).")
+                    if let inside = box.inside { try check((inside.layer?.cornerRadius ?? 0) == 40, "The content has the radius \(inside.layer?.cornerRadius ?? 0).") }
+                }
+                set(host, "border", nil)
+                set(host, "fill", "adaptive:0000ff:0000ff")
+                set(host, "shadow", nil)
+                host.apply([0] + AlertTests.attr("height", "fixed:40", at: 1))
+                _ = try picture(host)
+                try check(box.layer?.cornerRadius == 20, "A lower box has the radius \(box.layer?.cornerRadius ?? 0).")
+            }
+        },
         Case("BoxLookTests.gradientFollowsItsDirection") {
             try with { host, box in
                 set(host, "radius", "0")
