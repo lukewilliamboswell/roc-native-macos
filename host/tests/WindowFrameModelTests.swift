@@ -1102,6 +1102,36 @@ enum WindowFrameModelTests {
                 try check(!surface.ticking, "Even driven surfaces must pause in an invisible window.")
             }
         },
+        Case("WindowFrameModelTests.ambientSurfacesStandStill") {
+            try withPresentationHost { host, window, app in
+                let renderer = SurfaceRenderer.choice, facts = AmbientMotion.shared.facts
+                SurfaceRenderer.choice = .cg
+                defer {
+                    SurfaceRenderer.choice = renderer
+                    AmbientMotion.shared.set(facts)
+                }
+                AmbientMotion.shared.set(.init())
+                mountWindow(host, child: "ui-surface")
+                host.apply([0] + attr("pacing", "ambient", 2))
+                let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
+                host.primaryWindow.shown()
+                for (reduces, saves) in [(false, false), (true, false), (true, true), (false, true), (false, false)] {
+                    AmbientMotion.shared.set(.init(reducesMotion: reduces, savesPower: saves))
+                    try check(surface.ticking == !(reduces || saves), "Reduce Motion \(reduces) and Low Power Mode \(saves): ticks \(surface.ticking).")
+                }
+                try check(surface.frameRate == 30, "An ambient surface draws \(String(describing: surface.frameRate)) frames a second.")
+                window.occludedForTest = true
+                app.windowDidChangeOcclusionState(Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window))
+                AmbientMotion.shared.set(.init(savesPower: true))
+                AmbientMotion.shared.set(.init())
+                try check(!surface.ticking, "The end of Low Power Mode started a surface that nobody sees.")
+                window.occludedForTest = false
+                app.windowDidChangeOcclusionState(Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window))
+                AmbientMotion.shared.set(.init(reducesMotion: true))
+                host.apply([0] + attr("pacing", "display", 2))
+                try check(surface.ticking && surface.frameRate == nil, "Display pacing does not follow Reduce Motion.")
+            }
+        },
         Case("WindowFrameModelTests.metalDrawsAgainAfterOcclusion") {
             guard let made = try SurfaceMetalTests.readyRenderer() else { return }
             try withPresentationHost { host, window, app in
@@ -1128,6 +1158,8 @@ enum WindowFrameModelTests {
                     }
                 }
                 try sendFrame(1)
+                surface.tick(at: 1.01, link: (1, 1.01))
+                try check(surface.metal?.target?.hasHistory == true, "A skipped frame took the last picture with it.")
                 let note = Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window)
                 window.occludedForTest = true
                 app.windowDidChangeOcclusionState(note)

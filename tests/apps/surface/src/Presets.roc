@@ -923,6 +923,6 @@ expect {
 ## A preset's params cross as its shader's, in order.
 expect
 	match Presets.shader(Presets.named("Peak Meter")) {
-		Shaders({ params, warp: Stage(_), composite: Stage(_) }) => params.map(|(name, _)| name) == ["fall", "floor", "shine"]
+		Shaders({ params, warp: Stage(_), composite: Stage(_), .. }) => params.map(|(name, _)| name) == ["fall", "floor", "shine"]
 		_ => Bool.False
 	}

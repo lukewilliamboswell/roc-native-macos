@@ -717,6 +717,12 @@ not queued. Each frame has a time on a monotonic clock, and the next frame
 covers the time since. On a display-paced surface, a scene change shows
 from the next refresh.
 
+`Ambient` is for a picture that is only there for its looks. It draws at up to 30 frames a second, and stands still
+while Reduce Motion is on or the Mac is in Low Power Mode. A change of either applies at once, and `f.time`
+goes on from the picture that stood. While it stands, new numbers in `params` draw nothing, because they could move it. They count again when it moves on. A new
+scene, colour, shader or size still shows. `Display` follows neither setting, so choose it for a picture that the person asked to see move, and
+xref:accessibility.adoc#follow-system-settings[follow Reduce Motion] in the app.
+
 === Trails
 
 `trail: Trail({ half_life_ms, zoom, turn, shift })` draws each new frame over
@@ -761,7 +767,7 @@ like a feedback visualizer's:
 ----
 shader : Signal(ctx, Ui.Shader)   # a SurfaceProps field, NoShader by default
 Ui.Shader : [NoShader, Shaders(ShaderProps)]
-Ui.ShaderProps := { warp : Stage ?? NoStage, composite : Stage ?? NoStage, params : List((Str, Number)) ?? [] }
+Ui.ShaderProps := { warp : Stage ?? NoStage, composite : Stage ?? NoStage, params : List((Str, Number)) ?? [], colors : List((Str, Color)) ?? [] }
 Ui.Stage : [NoStage, Stage(Str)]   # Metal source
 ----
 
@@ -834,6 +840,8 @@ shader: Engine.const(Shaders({ warp: Stage(zoom), params: [("push", Value(0.04))
   `rotate(p, angle)` turns clockwise; `PI` and `TAU`.
 * `hsv2rgb, rgb2hsv, palette(t, a, b, c, d)` (`a + b cos(TAU (c t + d))`)
   and `opaque(rgb)`.
+* `opaque_light(f, light)` makes an opaque pixel of linear light, with noise of one step that keeps a slow gradient from
+  showing bands. `from_light(light)` and `to_light(rgb)` convert without the noise.
 * `hash(p)` (repeatable noise, 0 to 1), `noise(p)` (smooth value noise) and
   `fbm(p)` (four octaves of it).
 
@@ -843,6 +851,13 @@ or `Element(…)` drives it, read once a frame without a turn of the engine.
 A name is lowercase letters, digits and `_`, not starting with a digit, at
 most 32 bytes; there are at most 16, and a source of a stage is at most
 64 KiB.
+
+[#shader-colors]
+*Colours.* `colors` are named colours each stage reads as `p.NAME`, a `float4`. They can be system colours, such as
+`Accent`, or `Adaptive`, and follow the appearance of the view and Increase Contrast. The red, green and blue are linear sRGB light, not
+multiplied by the opacity in `a`. Colours mixed as light don't turn grey or dark in the middle. Return the mixture through `opaque_light(f, light)`,
+because the stage's own result is ordinary sRGB. The names share the rules of `params`, there are at most 16 colours, and no
+colour and number have the same name.
 
 *Compiling and errors.* A source compiles the first time a surface draws
 with it, off the main thread. The result is kept, keyed by the whole source,

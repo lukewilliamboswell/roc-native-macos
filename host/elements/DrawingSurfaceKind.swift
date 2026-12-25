@@ -41,7 +41,8 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "scene", "background", "pacing", "trail", "reset", "space", "label", "details", "regions": return true
+        case "scene", "background", "pacing", "trail", "reset", "space", "label", "details", "regions",
+             "shader-warp", "shader-composite", "shader-params", "shader-colors": return true
         default: return false
         }
     }

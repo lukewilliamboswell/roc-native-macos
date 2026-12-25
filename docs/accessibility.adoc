@@ -165,6 +165,8 @@ colour with a second cue, such as a text label for an error. This holds for the
 xref:ui.adoc#tints[tint of a control] too, which VoiceOver does not say. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
+A surface with `pacing: Ambient` follows Reduce Motion without code of yours. For other motion, ask for the setting:
+
 [specs="examples/media-player/tests/specs/reduced-motion.scm"]
 Declare `media: SystemFacts.queries` when you call `Engine.program_store`.
 In the store initializer, set the initial value of a cell from

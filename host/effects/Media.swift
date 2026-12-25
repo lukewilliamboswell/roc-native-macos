@@ -1,10 +1,12 @@
 import AppKit
 import HostCore
+import HostDrawing
 
 @MainActor
 final class MediaService: ServiceHandler {
     let kinds: [ServiceKind] = [.byItself(16), .byItself(22)]
     private let context: ServiceContext
+    private static let reducedMotion = "(prefers-reduced-motion: reduce)"
     private var media = MediaQueries()
     private var initial: [String: Bool] = [:]
     private var live = false
@@ -21,10 +23,15 @@ final class MediaService: ServiceHandler {
             fatal("unsupported media query \(Self.quote(query)), supported queries are \(MediaFacts.supported)")
         }
         let declared = Set(queries)
-        for query in initial.keys.sorted() where !declared.contains(query) {
+        for query in initial.keys.sorted() where !declared.contains(query) && query != Self.reducedMotion {
             fatal("spec input: media query \(Self.quote(query)) was not declared")
         }
 
+        if driven {
+            AmbientMotion.shared.set(.init(reducesMotion: initial[Self.reducedMotion] ?? false))
+        } else {
+            AmbientMotion.shared.followSystem()
+        }
         live = !driven && !declared.isEmpty
         if live {
             // A fixed window appearance won't change with the system.
@@ -155,7 +162,9 @@ final class MediaService: ServiceHandler {
                 }
             } else {
                 let wasInFlight = media.inFlight
-                guard media.settingChanged(query, matches: matches) else {
+                // The host follows Reduce Motion too, whatever the app declares.
+                if query == Self.reducedMotion { AmbientMotion.shared.set(.init(reducesMotion: matches)) }
+                guard media.settingChanged(query, matches: matches) || query == Self.reducedMotion else {
                     return .failed("media query \(Self.quote(query)) was not declared", nil)
                 }
                 postChange(wasInFlight: wasInFlight)

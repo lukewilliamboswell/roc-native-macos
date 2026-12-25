@@ -3442,8 +3442,11 @@ Ui := [].{
 	## size changes, or a source it reads says it changed. `Display`: at
 	## every refresh of its display, while it is in a window and not hidden,
 	## reading its native sources each time without a turn of the engine; a
-	## change of scene, look or size shows from the next refresh.
-	Pacing : [OnDemand, Display]
+	## change of scene, look or size shows from the next refresh. `Ambient`:
+	## at up to 30 frames a second, for a picture that is only there for its
+	## looks. It stands still, as with `OnDemand`, while the person has Reduce
+	## Motion on or the Mac is in Low Power Mode, and then goes on from there.
+	Pacing : [OnDemand, Display, Ambient]
 
 	## Each new frame first draws the previous one beneath it (`Trail`), or
 	## not. `half_life_ms` is how long the old picture takes to fade to half
@@ -3484,7 +3487,9 @@ Ui := [].{
 	Stage : [NoStage, Stage(Str)]
 
 	## Name the stages that the surface has, and the numbers that they read.
-	ShaderProps := { warp : Stage ?? NoStage, composite : Stage ?? NoStage, params : List((Str, Number)) ?? [] }
+	## A stage reads each of its `colors` as a `float4`: the red, green and blue light
+	## that the colour has in the view's appearance now, and its opacity.
+	ShaderProps := { warp : Stage ?? NoStage, composite : Stage ?? NoStage, params : List((Str, Number)) ?? [], colors : List((Str, Color)) ?? [] }
 
 	## The stage whose source failed. `Warp` transforms the previous frame,
 	## and `Composite` maps the current frame to the screen.
@@ -3599,6 +3604,7 @@ Ui := [].{
 			|> add_set_s("trail", props.trail.map(trail_word), usual.trail)
 			|> add_set_s("reset", props.reset.map(|n| n.to_str()), usual.reset)
 			|> add_set_s("shader-params", props.shader.map(shader_params_text), usual.shader)
+			|> add_set_s("shader-colors", props.shader.map(shader_colors_text), usual.shader)
 			|> add_set_s("shader-warp", props.shader.map(|s| shader_source(s, Warp)), usual.shader)
 			|> add_set_s("shader-composite", props.shader.map(|s| shader_source(s, Composite)), usual.shader)
 			|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
@@ -4862,6 +4868,7 @@ pacing_word = |pacing|
 	match pacing {
 		OnDemand => "on-demand"
 		Display => "display"
+		Ambient => "ambient"
 	}
 
 trail_word : Ui.Trail -> Str
@@ -4890,6 +4897,15 @@ shader_params_text = |shader|
 		NoShader => ""
 		Shaders({ params, .. }) => Str.join_with(params.map(|(name, number)| "${name} ${number_word(number)}"), "\n")
 	}
+
+shader_colors_text : Ui.Shader -> Str
+shader_colors_text = |shader|
+	match shader {
+		NoShader => ""
+		Shaders({ colors, .. }) => Str.join_with(colors.map(|(name, color)| "${name} ${color_word(color)}"), "\n")
+	}
+
+expect shader_colors_text(Shaders({ colors: [("deep", Adaptive({ light: 0xFFFFFF, dark: 0x0A0F24 })), ("glow", Accent)] })) == "deep adaptive:ffffff:0a0f24\nglow accent"
 
 ## The `shader` event's payload: `none`, `running`, `fallback`, or `failed`
 ## and then one `STAGE LINE COLUMN MESSAGE` a line.
@@ -5159,8 +5175,8 @@ expect {
 
 ## A surface's space, pacing and trail in their grammar.
 expect {
-	actual = "${space_word(Points)}|${space_word(Fit({ x: -10, y: 2.5, width: 400, height: 300 }))}|${pacing_word(Display)}|${trail_word(NoTrail)}|${trail_word(Trail({ half_life_ms: 300, zoom: 1.25, turn: 0, shift: { x: 100, y: -2 } }))}"
-	actual == "points|fit -10 2.5 400 300|display|none|trail 300 1.25 0 100 -2"
+	actual = "${space_word(Points)}|${space_word(Fit({ x: -10, y: 2.5, width: 400, height: 300 }))}|${pacing_word(Display)}|${pacing_word(Ambient)}|${trail_word(NoTrail)}|${trail_word(Trail({ half_life_ms: 300, zoom: 1.25, turn: 0, shift: { x: 100, y: -2 } }))}"
+	actual == "points|fit -10 2.5 400 300|display|ambient|none|trail 300 1.25 0 100 -2"
 }
 
 ## A surface's shaders in their attributes, and its status read back.

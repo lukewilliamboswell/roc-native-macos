@@ -166,6 +166,12 @@ final class HeldLayers {
 @MainActor
 enum SurfaceMetalTests {
     static let cases: [Case] = [
+        Case("SurfaceMetalTests.coloursComeBeforeNumbers") {
+            let shape = ShaderParams(colors: ["sky", "sea"], numbers: ["flow"])
+            try check(shape.fields == "    float4 sky;\n    float4 sea;\n    float flow;\n", "The params are \(shape.fields)")
+            try check(shape.values(["sea": [1, 2, 3, 4]], ["flow": 5]) == [0, 0, 0, 0, 1, 2, 3, 4, 5, 0, 0, 0], "The params have another layout than the struct.")
+            try check(ShaderParams.linear(0) == 0 && abs(ShaderParams.linear(1) - 1) < 1e-9 && abs(ShaderParams.linear(0.5) - 0.2140) < 1e-4, "The light of a colour is wrong.")
+        },
         Case("SurfaceMetalTests.steppedFramesNeverUseTheDisplay") { try steppedFramesNeverUseTheDisplay() },
         Case("SurfaceMetalTests.skipsUntilTheFrameArrives") { try skipsUntilTheFrameArrives() },
         Case("SurfaceMetalTests.aLostFrameEndsWithTheDisplay") { try aLostFrameEndsWithTheDisplay() },

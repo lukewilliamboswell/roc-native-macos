@@ -12,7 +12,7 @@
     (frame)
     (mark-metrics)
     (select (list-row "Echo Rings"))
-    (expect-allocations-at-most :dev 239)
+    (expect-allocations-at-most :dev 240)
     (expect-metric-delta create_element 0)
     (frame)
     (expect-surfaces :shown 1 :ticking 1)

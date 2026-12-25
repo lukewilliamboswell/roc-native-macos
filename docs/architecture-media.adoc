@@ -72,7 +72,7 @@ thread, so a picture that is drawn away from the main thread has its text as wel
 The other attributes:
 
 * `space` is `points` or `fit W H`.
-* `pacing` is `on-demand` or `display`.
+* `pacing` is `on-demand`, `display` or `ambient`.
 * `trail` is `none` or `trail HALF-LIFE-MS ZOOM TURN SHIFT-X SHIFT-Y`, with a
   positive half-life and zoom.
 * `reset` is any word; a new one clears the trail.
@@ -80,6 +80,7 @@ The other attributes:
 * `shader-warp` and `shader-composite` are a stage's Metal source, or empty
   for none; `shader-params` is one `NAME N` a line, `N` a number as a
   scene's (xref:architecture-media.adoc#surface-shaders[Surface shaders]).
+  `shader-colors` is one `NAME COLOUR` a line.
 
 A surface that listens for `shader` (`on_shader`) hears its shaders' status
 as a text payload: `none, running, fallback`, or `failed` and then one
@@ -120,6 +121,11 @@ In a spec run the clock is controlled instead. It starts at 0, a spec's
 runs, so a spec draws the same frames everywhere. The next step waits, off
 the main thread, until the frames of this one have arrived, so no step
 skips a frame.
+
+`AmbientMotion` holds whether `ambient` surfaces may move. It reads Reduce Motion and Low Power Mode, hears of their changes, and
+starts or stops the clock of each of these surfaces that is in a window. Their display link has a range of 15 to 30 frames a second. A surface that
+stands still is one paced on demand. It keeps the time and the params of its last frame, and moves its epoch on by the time that it
+stood. In a spec only its `(prefers-reduced-motion: reduce)` query counts, not the settings of the Mac.
 
 While recording, `FrameLink.fire` and a manual step both enter
 `DrawingSurface.tick` on the main thread. Its `paint` tick covers one
@@ -420,8 +426,8 @@ Deferred:
   the history never does.
 
 *Programs.* A stage's program is the header (`ShaderSource.header`: the
-`Frame` struct, the samplers and the helpers), a `Params` struct with one
-`float` a param in the app's order, `#line 1 "warp"` (or `"composite"`),
+`Frame` struct, the samplers and the helpers), a `Params` struct with a
+`float4` for each colour and then a `float` for each param, in the app's order, `#line 1 "warp"` (or `"composite"`),
 the app's text, `#line 1 "roc-entry"`, and `roc_stage`, a fragment function
 that fills a `Frame`, calls the app's function and holds its result to a
 premultiplied colour. It is compiled off the

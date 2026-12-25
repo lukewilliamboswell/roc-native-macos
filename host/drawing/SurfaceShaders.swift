@@ -74,13 +74,36 @@ struct StageErrors {
     }
 }
 
+/// The names of a stage's params as its `Params` struct lays them out: the
+/// colours, which take four floats each, and then the numbers.
+struct ShaderParams: Sendable {
+    var colors: [String] = []
+    var numbers: [String] = []
+
+    var fields: String {
+        let all = colors.map { "    float4 \($0);\n" } + numbers.map { "    float \($0);\n" }
+        return all.isEmpty ? "    float unused_;\n" : all.joined()
+    }
+
+    /// Metal rounds the size of a struct with a `float4` up to 16 bytes.
+    func values(_ colors: [String: [Float]], _ numbers: [String: Float]) -> [Float] {
+        let all = self.colors.flatMap { colors[$0] ?? [0, 0, 0, 0] } + self.numbers.map { numbers[$0] ?? 0 }
+        return all + [Float](repeating: 0, count: (4 - all.count % 4) % 4)
+    }
+
+    /// A channel of sRGB as an amount of light.
+    static func linear(_ channel: Double) -> Double {
+        channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+}
+
 /// A compiled stage: its pipeline and the params, in the order its `Params`
 /// struct lays them out.
 final class ShaderProgram: Sendable {
     let pipeline: MTLRenderPipelineState
-    let params: [String]
+    let params: ShaderParams
 
-    init(pipeline: MTLRenderPipelineState, params: [String]) {
+    init(pipeline: MTLRenderPipelineState, params: ShaderParams) {
         self.pipeline = pipeline
         self.params = params
     }
@@ -101,7 +124,7 @@ final class ShaderCompile {
     /// Called on the main thread once it is done.
     var finished: [() -> Void] = []
 
-    init(_ stage: ShaderStage, source: String, params: [String], renderer: MetalRenderer) {
+    init(_ stage: ShaderStage, source: String, params: ShaderParams, renderer: MetalRenderer) {
         let program = ShaderSource.program(stage, source, params: params)
         let lines = ShaderSource.appLines(source)
         let device = renderer.device
@@ -122,7 +145,7 @@ final class ShaderCompile {
     }
 
     /// A compiled library's stage as a pipeline.
-    nonisolated private static func link(_ library: MTLLibrary, _ stage: ShaderStage, _ params: [String],
+    nonisolated private static func link(_ library: MTLLibrary, _ stage: ShaderStage, _ params: ShaderParams,
                                          device: MTLDevice, vertex: MTLFunction) -> ShaderOutcome {
         guard let fragment = library.makeFunction(name: "roc_stage") else {
             return .failed([ShaderError(stage: stage, line: 0, column: 0, message: "the \(stage.name) shader has no entry point")])
@@ -167,9 +190,8 @@ enum ShaderSource {
 
     /// A stage's whole program: the header, the params struct, the app's
     /// text counted from its own line 1, and the entry point.
-    static func program(_ stage: ShaderStage, _ source: String, params: [String]) -> String {
-        let fields = params.isEmpty ? "    float unused_;\n" : params.map { "    float \($0);\n" }.joined()
-        return header + "struct Params {\n" + fields + "};\n#line 1 \"" + stage.name + "\"\n" + source + "\n#line 1 \"roc-entry\"\n" + entry(stage)
+    static func program(_ stage: ShaderStage, _ source: String, params: ShaderParams) -> String {
+        return header + "struct Params {\n" + params.fields + "};\n#line 1 \"" + stage.name + "\"\n" + source + "\n#line 1 \"roc-entry\"\n" + entry(stage)
     }
 
     /// The fragment function the host draws with, calling the app's.
@@ -367,6 +389,9 @@ enum ShaderSource {
     float3 palette(float t, float3 a, float3 b, float3 c, float3 d) { return a + b * cos(TAU * (c * t + d)); }
     /// An opaque colour, each channel kept to 0 to 1.
     float4 opaque(float3 c) { return float4(saturate(c), 1.0); }
+    /// Linear light, where mixing looks right, as a colour of the screen, and back.
+    float3 from_light(float3 c) { c = saturate(c); return select(1.055 * pow(c, 1.0 / 2.4) - 0.055, c * 12.92, c <= 0.0031308); }
+    float3 to_light(float3 c) { c = saturate(c); return select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045); }
 
     // ---- Noise ----
 
@@ -387,6 +412,13 @@ enum ShaderSource {
         float sum = 0.0, amp = 0.5;
         for (int i = 0; i < 4; i++) { sum += amp * noise(p); p = p * 2.03 + 17.0; amp *= 0.5; }
         return sum;
+    }
+
+    /// An opaque pixel of linear light. Noise of one step of the screen's 256
+    /// keeps a slow gradient from showing bands.
+    float4 opaque_light(Frame f, float3 light) {
+        float grain = hash(f.pixel) + hash(f.pixel + 71.3) - 1.0;
+        return opaque(from_light(light) + grain / 255.0);
     }
 
     // ---- The app's params ----
@@ -415,10 +447,11 @@ struct ShaderRequest {
     /// Each param's name and its number, in order.
     var params: [(String, SceneNumber)] = []
     var paramsWord = ""
+    /// Each colour's name and its word, in order.
+    var colors: [(String, String)] = []
 
     var wanted: Bool { !warp.isEmpty || !composite.isEmpty }
-    var names: [String] { params.map { $0.0 } }
-
+    var shape: ShaderParams { ShaderParams(colors: colors.map { $0.0 }, numbers: params.map { $0.0 }) }
 
     /// `shader-params`: one `NAME NUMBER` a line, NUMBER as a scene number.
     static func parseParams(_ text: String) -> [(String, SceneNumber)] {
@@ -433,11 +466,21 @@ struct ShaderRequest {
         return out
     }
 
+    /// `shader-colors`: one `NAME COLOUR` a line.
+    static func parseColors(_ text: String) -> [(String, String)] {
+        text.split(separator: "\n").map { line in
+            let words = line.split(separator: " ").map(String.init)
+            guard words.count == 2 else { fatal("surface shader-colors \(line) is not NAME COLOUR") }
+            return (words[0], words[1])
+        }
+    }
+
     /// Why the params cannot compile, if they cannot.
     var paramProblem: String? {
         if params.count > ShaderSource.maxParams { return "a surface's shaders take at most \(ShaderSource.maxParams) params, not \(params.count)" }
+        if colors.count > ShaderSource.maxParams { return "a surface's shaders take at most \(ShaderSource.maxParams) colors, not \(colors.count)" }
         var seen: [String] = []
-        for name in names {
+        for name in shape.colors + shape.numbers {
             if !ShaderSource.validName(name) { return "param \(name) is not a name of lowercase letters, digits and _ (at most 32), not starting with a digit" }
             if seen.contains(name) { return "param \(name) is named twice" }
             seen.append(name)
@@ -465,11 +508,11 @@ final class ShaderPrograms {
 
     /// A stage's program for `source` and `params`: ready, failed, or
     /// compiling (call again when it finishes).
-    func program(_ stage: ShaderStage, _ source: String, params: [String]) -> ShaderOutcome {
+    func program(_ stage: ShaderStage, _ source: String, params: ShaderParams) -> ShaderOutcome {
         if source.utf8.count > ShaderSource.maxBytes {
             return .failed([ShaderError(stage: stage, line: 0, column: 0, message: "the \(stage.name) shader is \(source.utf8.count) bytes, more than \(ShaderSource.maxBytes)")])
         }
-        let key = stage.name + "\u{1}" + params.joined(separator: ",") + "\u{1}" + source
+        let key = stage.name + "\u{1}" + params.fields + "\u{1}" + source
         if let known = programs[key] {
             if case let .pending(compile) = known, let done = compile.outcome {
                 programs[key] = done

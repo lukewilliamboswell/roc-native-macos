@@ -180,7 +180,7 @@ enum ElementKindTests {
         case ("ui-toolbar", "display"): "toolbar_display"
         case ("ui-alert", "style"): "alert_style"
         case ("ui-popover", "edge"): "popover_edge"
-        case ("ui-surface", "shader-warp"), ("ui-surface", "shader-composite"), ("ui-surface", "shader-params"): "shader"
+        case ("ui-surface", "shader-warp"), ("ui-surface", "shader-composite"), ("ui-surface", "shader-params"), ("ui-surface", "shader-colors"): "shader"
         case ("ui-surface", "background"): "background"
         case ("ui-stepper", "ends"): "stepper_ends"
         case (_, "text-style"), (_, "font-size"), (_, "text-align"), (_, "title-display"): attribute.replacing("-", with: "_")
@@ -523,6 +523,7 @@ enum ElementKindTests {
         case ("ui-surface", "pacing"): "display"
         case ("ui-surface", "regions"): "a\tFirst\t=10\t10 20 30 15"
         case ("ui-surface", "shader-params"): "zoom 1.5"
+        case ("ui-surface", "shader-colors"): "sky blue"
         case ("ui-surface", "shader-warp"), ("ui-surface", "shader-composite"): "float4 warp(Frame f, Params p) { return sample(f, f.uv); }"
         case ("ui-pane", "role"): "inspector"
         case (_, "role"): "destructive"
@@ -1077,8 +1078,7 @@ enum ElementKindTests {
             view.scaling == "stretch" && view.accessibilityLabel() == "Photo" && !view.isRefused
         },
         Fixture("surface", DrawingSurface.self,
-                layout: [("shader-warp", ""), ("shader-composite", ""), ("shader-params", "")],
-                paint: [("scene", "fill blue rect 0 0 14 16"), ("space", "fit 0 0 100 120"), ("background", "window-background"),
+                paint: [("shader-warp", ""), ("shader-composite", ""), ("shader-params", ""), ("shader-colors", ""), ("scene", "fill blue rect 0 0 14 16"), ("space", "fit 0 0 100 120"), ("background", "window-background"),
                         ("pacing", "on-demand"), ("trail", "trail 100 1 0 0 0"), ("reset", "1"),
                         ("label", "Drawing"), ("details", "One rectangle"), ("regions", "")]) { host, _, view in
             view.host === host && view.onShaderStatus != nil && view.label == "Drawing" && !view.displayPaced

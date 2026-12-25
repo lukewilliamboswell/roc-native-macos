@@ -550,7 +550,23 @@ package final class DrawingSurface: NSView {
     /// Scene units in points: nil for `points`, else the rectangle to show.
     private var space: CGRect?
     private var background: NSColor = .clear
-    private(set) var displayPaced = false
+    private(set) var pacing = SurfacePacing.onDemand
+    /// Whether the display paces the surface now.
+    var displayPaced: Bool {
+        switch pacing {
+        case .onDemand: false
+        case .display: true
+        case .ambient: !AmbientMotion.shared.isStill
+        }
+    }
+    /// An ambient picture that shows a frame and is not to move.
+    private var standsStill: Bool { pacing.isAmbient && !displayPaced && frames > 0 }
+    /// The most frames a second, if fewer than the display has.
+    var frameRate: Float? { pacing.isAmbient ? AmbientMotion.rate : nil }
+    /// When an ambient picture that stands still drew its last frame.
+    private var rested: Double?
+    /// The numbers of its last frame, which it keeps meanwhile.
+    private var lastParams: [String: Float] = [:]
     private var trail: TrailSpec?
     private var resetWord = "0"
     package private(set) var label = ""
@@ -654,7 +670,7 @@ package final class DrawingSurface: NSView {
     package nonisolated override var isFlipped: Bool { true }
 
     /// The attributes a surface reads. `DrawingSurfaceKind` classifies their layout cost.
-    package static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params"]
+    package static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params", "shader-colors"]
 
     package func apply(_ name: String, _ value: String?) {
         let word = value ?? ""
@@ -687,10 +703,13 @@ package final class DrawingSurface: NSView {
             background = ColorWords.color(value ?? "clear")
         case "pacing":
             switch value ?? "on-demand" {
-            case "on-demand": displayPaced = false
-            case "display": displayPaced = true
-            default: fatal("surface pacing \(word) is not on-demand or display")
+            case "on-demand": pacing = .onDemand
+            case "display": pacing = .display
+            case "ambient": pacing = .ambient
+            default: fatal("surface pacing \(word) is not on-demand, display or ambient")
             }
+            // The next link has the rate of the new pacing.
+            FrameClock.shared.stop(self)
             updateTicking()
         case "trail":
             let parts = word.split(separator: " ").map(String.init)
@@ -727,14 +746,20 @@ package final class DrawingSurface: NSView {
             surfaceAccessibility.pendingRegions = word
             markAccessibilityChanged()
             return
-        case "shader-warp", "shader-composite", "shader-params":
+        case "shader-warp", "shader-composite", "shader-params", "shader-colors":
             var next = shaders
             if name == "shader-warp" { next.warp = word }
             if name == "shader-composite" { next.composite = word }
             if name == "shader-params" {
                 next.params = ShaderRequest.parseParams(word)
                 next.paramsWord = word
+                if standsStill, next.shape.numbers == shaders.shape.numbers {
+                    // The numbers would move the picture.
+                    shaders = next
+                    return
+                }
             }
+            if name == "shader-colors" { next.colors = ShaderRequest.parseColors(word) }
             let restart = next.warp != shaders.warp || next.composite != shaders.composite
             shaders = next
             if restart {
@@ -743,7 +768,7 @@ package final class DrawingSurface: NSView {
                 shaderEpoch = nil
                 metal?.clear()
             }
-            // Once for all three attributes of a turn: after it, or at the
+            // Once for all the attributes of a turn: after it, or at the
             // next frame, whichever is first.
             if !shadersDirty {
                 shadersDirty = true
@@ -1003,8 +1028,6 @@ package final class DrawingSurface: NSView {
             let turnAndZoom = Affine(a: cos(angle) * zoom, b: sin(angle) * zoom, c: -sin(angle) * zoom, d: cos(angle) * zoom, tx: 0, ty: 0)
             move = Affine(tx: trail.shiftX * dt + cx, ty: trail.shiftY * dt + cy).concat(turnAndZoom).concat(Affine(tx: -cx, ty: -cy))
             fade = pow(0.5, dt * 1000 / trail.halfLifeMs)
-        } else if trail == nil {
-            metal.clear()
         }
         let m = mapping()
         var scene = Tessellation([], base: Affine())
@@ -1038,9 +1061,17 @@ package final class DrawingSurface: NSView {
             shaderEpoch = time
             shaderFrames = 0
         }
-        let elapsed = Float(max(0, time - (shaderEpoch ?? time)))
         var dt: Float = 0
         if let lastTime { dt = Float(max(0, time - lastTime)) }
+        if pacing.isAmbient {
+            // The picture goes on from where it stood.
+            if let rested, let epoch = shaderEpoch {
+                shaderEpoch = epoch + max(0, time - rested)
+                dt = 0
+            }
+            rested = ticking ? nil : time
+        }
+        let elapsed = Float(max(0, time - (shaderEpoch ?? time)))
         if let fixed { dt = Float(fixed) }
         let w = Float(width), h = Float(height)
         let uniforms: [Float] = [
@@ -1050,12 +1081,27 @@ package final class DrawingSurface: NSView {
         ]
         // Each param read once, by name, in each program's own order.
         var values: [String: Float] = [:]
-        for (name, number) in shaders.params { values[name] = Float(paramValue(number, at: time)) }
+        for (name, number) in shaders.params { values[name] = (standsStill ? lastParams[name] : nil) ?? Float(paramValue(number, at: time)) }
+        lastParams = values
+        let colors = shaderColors()
         return ShaderFrame(
             warp: warpProgram, composite: compositeProgram, uniforms: uniforms,
-            warpParams: (warpProgram?.params ?? []).map { values[$0] ?? 0 },
-            compositeParams: (compositeProgram?.params ?? []).map { values[$0] ?? 0 },
+            warpParams: warpProgram?.params.values(colors, values) ?? [],
+            compositeParams: compositeProgram?.params.values(colors, values) ?? [],
             audio: DrawingSurface.audioBlock(at: time))
+    }
+
+    /// The app's colours in this appearance: linear sRGB light, and the opacity.
+    private func shaderColors() -> [String: [Float]] {
+        guard !shaders.colors.isEmpty else { return [:] }
+        var found: [String: [Float]] = [:]
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            for (name, word) in shaders.colors {
+                guard let c = ColorWords.color(word).usingColorSpace(.sRGB) else { continue }
+                found[name] = [c.redComponent, c.greenComponent, c.blueComponent].map { Float(ShaderParams.linear(Double($0))) } + [Float(c.alphaComponent)]
+            }
+        }
+        return found
     }
 
     /// `bench-surfaces`: this surface's last scene and its shaders drawn
@@ -1144,7 +1190,7 @@ package final class DrawingSurface: NSView {
                 shaderErrors[stage] = [ShaderError(stage: stage, line: 0, column: 0, message: problem)]
                 continue
             }
-            switch metal.programs.program(stage, source, params: shaders.names) {
+            switch metal.programs.program(stage, source, params: shaders.shape) {
             case let .ready(program):
                 set(stage, program)
                 shaderErrors[stage] = nil
@@ -1517,9 +1563,17 @@ package final class DrawingSurface: NSView {
     package func updateTicking() {
         let isShown = isShown, isBack = isShown && !wasShown
         wasShown = isShown
+        AmbientMotion.shared.keep(self, pacing.isAmbient && window != nil)
         if displayPaced, isShown { FrameClock.shared.start(self) } else { FrameClock.shared.stop(self) }
+        if pacing.isAmbient, !ticking, rested == nil { rested = lastTime }
         updateRenderer()
         if isBack { displayReturned() }
+    }
+
+    /// Ambient pictures stand still now, or move again.
+    func ambientMotionChanged() {
+        updateTicking()
+        wantFrame()
     }
 
     package var ticking: Bool { FrameClock.shared.isTicking(self) }
@@ -1599,7 +1653,7 @@ package final class DrawingSurface: NSView {
     /// The surface's head in a spec's dump: its label, size, pacing and
     /// trail (`:trail held` once its trail has a bitmap, `empty` before).
     package func dumpHead(topOffset: CGFloat?) -> String {
-        let pacing = displayPaced ? "display" : "on-demand"
+        let pacing = pacing.rawValue
         // `if case`, not `current != nil`: Swift 6.3 resolves `!=` on an
         // optional CF type to `Equatable`'s, through the CoreFoundation
         // overlay's `_CFObject` conformance, which the catalog does not own.
@@ -1772,6 +1826,11 @@ final class FrameLink: NSObject {
         surface = view
         super.init()
         let link = view.displayLink(target: self, selector: #selector(fire(_:)))
+        if let rate = view.frameRate {
+            var range = CAFrameRateRange()
+            (range.minimum, range.maximum) = (rate / 2, rate)
+            link.preferredFrameRateRange = range
+        }
         link.add(to: .main, forMode: .common)
         self.link = link
     }

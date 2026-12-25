@@ -552,7 +552,7 @@ Check the question with the alert locator and each answer by its title.
 | `(screenshot "name")` | saves a picture of the window as `.macos/specs/<spec>/name.png` and reports the path. The window looks active, with its title bar, toolbar, sheet and popovers
 | `(screenshot "name" :inactive)` | saves a picture of the window as it looks behind the window of another app
 | `(window)` | prints `window <number> id <id>` on standard error for each live document window. Use the native number with `screencapture -l<number>`. The host assigns each new window an increasing ID, including new windows created on reload.
-| `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
+| `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were. `(prefers-reduced-motion: reduce)` needs no declaration, because `Ambient` surfaces follow it too
 | `(set-region "de-DE")` | changes the user's region, as a person does in System Settings. The pickers follow at once. The app reads it with its next `Engine.environment({})`
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
 | `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]). Later steps drive the fresh engine and view tree. While a print panel is open, the reload comes after the step that answers it. Apps using `Ui.windows` mount fresh windows.
@@ -1183,7 +1183,7 @@ changing the compiler and record the bounds with the profile that ships.
 
 | `(worker-pool N)` | at most `N` jobs, from 1 to 31, that compute at once, so a spec runs alike on any machine
 | `(hold-answers)` | holds the answers of worker jobs and digests from before the app mounts, and again from each reload, until the next `(await-work)` without a number
-| `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
+| `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once. The app must declare the query in its `media`, except for `(prefers-reduced-motion: reduce)`
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(initial-time-zone "Australia/Sydney")` | the time zone of the Mac, by its name in the IANA database (UTC by default)
