@@ -111,7 +111,8 @@ extension WindowHost {
         case "ui-panes": return (name, n.children.filter { $0.name == "ui-pane" }.map(DumpItem.node))
         case "ui-pane":
             if panes?.isCollapsed(n) == true { return ("\(n.attrs["role"] ?? "content") :collapsed #t", []) }
-            return (n.attrs["role"] ?? "content", n.children.filter { $0.layoutName != nil }.map(DumpItem.node))
+            let background = n.attrs["background"].map { $0 == "standard" ? "" : " :background \($0.dropFirst("solid:".count))" } ?? ""
+            return ((n.attrs["role"] ?? "content") + background, n.children.filter { $0.layoutName != nil }.map(DumpItem.node))
         case "ui-toolbar-space": return ("space", [])
         case "ui-toolbar-flexible-space": return ("flexible-space", [])
         case "ui-toolbar-toggle-sidebar", "ui-toolbar-sidebar-separator", "ui-toolbar-toggle-inspector", "ui-toolbar-inspector-separator":

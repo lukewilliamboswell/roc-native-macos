@@ -249,7 +249,8 @@ takes effect after it is restored.
 `ui-panes` is a child of the root or of `ui-window`. Its `remember` names what
 the person chose for the panes. A `ui-pane` with a `role` of `sidebar` or `inspector` takes
 `opening` (`shown`, the default, or `collapsed`) and, unless AppKit's widths hold,
-`min-width` and `max-width` in whole points. The pane without a role is the content.
+`min-width` and `max-width` in whole points. Its `background` is `standard` or `solid:COLOUR`, which the pane's own
+view paints over AppKit's material. The pane without a role is the content.
 
 An alert carries its message as text and its `style` and `detail` as
 attributes. Each answer child carries its title as text, its `role` as
@@ -871,7 +872,7 @@ that view. Returning to `opaque` removes it.
 
 A colour is the window's `backgroundColor`. With it `titlebarAppearsTransparent`
 is set for `standard` too, but not the full-size content view, so the layout stays the same.
-AppKit draws a sidebar over it with its own material.
+AppKit draws a sidebar over it with its own material, and the `background` of the pane covers that.
 
 With `standard` the content view begins below the title bar. With
 `transparent` the page starts at the top of `contentLayoutGuide`.

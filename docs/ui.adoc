@@ -414,8 +414,8 @@ the table gives a different default. Sizes are in points.
 | `BoxProps` | `fill : BoxFill ?? ControlBackground, border : Border ?? NoBorder, shadow : Shadow ?? NoShadow, opacity : F64 ?? 1, radius : U32 ?? 8, padding : Insets ?? All(12)`, frame. See <<box-looks,Fill, border and shadow of a box>>.
 | `GroupBoxProps(ctx)` | `title : Signal(ctx, Str)` (required), `padding : Insets ?? All(12)`, frame
 | `PanesProps(ctx)` | `sidebar : SidePane(ctx) ?? NoPane, inspector : SidePane(ctx) ?? NoPane, remember : [Forget, Remember(Str)] ?? Forget`
-| `SidePane(ctx)` | `NoPane` or `Pane(SidePaneProps, Elem(ctx))`
-| `SidePaneProps` | `opening : PaneState ?? Shown` (`Shown` or `Collapsed`) and `width : PaneWidth ?? Standard` (`Standard` or `Between({ min : U32, max : U32 })`)
+| `SidePane(ctx)` | `NoPane` or `Pane(SidePaneProps(ctx), Elem(ctx))`
+| `SidePaneProps(ctx)` | `opening : PaneState ?? Shown` (`Shown` or `Collapsed`), `width : PaneWidth ?? Standard` (`Standard` or `Between({ min : U32, max : U32 })`), and `background : Signal(ctx, PaneBackground) ?? Engine.const(Standard)` (`Standard` or `Solid(Color)`)
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
 | `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
@@ -1265,8 +1265,8 @@ and drawing surfaces can cover the material.
 `Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 }))` for warm paper. The page, the
 status bar, the title bar and the toolbar all show it, with each `title_bar`, so no line
 divides them. The page stays where it is. A `Standard` title bar loses the line that AppKit draws under it.
-An inspector shows it too, and a sheet has the colour of its window. A sidebar, a popover and an alert
-keep the system's material. A colour that lets some through,
+An inspector shows it too, and a sheet has the colour of its window. A popover and an alert
+keep the system's material, and so does a sidebar until it gets a <<window-panes,`background`>>. A colour that lets some through,
 such as `Separator`, is drawn over the usual one. Check that `Label` and
 `SecondaryLabel` are easy to read on the colour in light and in dark.
 
@@ -1888,6 +1888,11 @@ for a divider inside the page.
 * `width` is `Standard`, which leaves the width to AppKit, or
   `Between({ min, max })` in points. The largest width must not be below the least.
   A standard inspector has one width and can't be dragged wider.
+* `background` is `Standard`, AppKit's own, or `Solid(color)`, a colour of the app's own up to the
+  top of the window, behind the title bar and toolbar. `Standard` is a material for a sidebar. An inspector shows
+  the <<window-appearance,background of the window>>. It is a signal, so it can change with the window's.
+  Everything else about the pane stays as it is. The selected row of a `SourceList` keeps AppKit's material, which is grey while
+  the list doesn't have the keyboard.
 * `Remember(name)` keeps the widths that the person chose and which panes they hid,
   and they win over `opening` and AppKit's opening width. The name must be
   nonempty, and each open window needs its own. A width that is out of range is brought into it.

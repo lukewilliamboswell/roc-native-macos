@@ -33,6 +33,7 @@ main = Engine.program_store(
 		Ok("hiding") => hiding_window()
 		Ok("hidden-pair") => hiding_pair()
 		Ok("panes") => pane_window()
+		Ok("pane-colours") => coloured_panes()
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
@@ -178,6 +179,33 @@ library = || Ui.panes(
 )
 
 # end::window-panes[]
+
+## The page, the sidebar and the inspector take a colour each, and give it back.
+coloured_panes : () -> Elem(Engine.StoreRoot(_))
+coloured_panes = || {
+	coloured = cells.compact.signal()
+	pane = |light, dark| coloured.map(|on| if (on) Solid(Adaptive({ light, dark })) else Standard)
+	Ui.window(
+		{
+			title: Engine.const(Title("Paper")),
+			startup: { size: Size({ width: 760, height: 320 }) },
+			appearance: coloured.map(|on| if (on) { background: Solid(Adaptive({ light: 0xfaf3e3, dark: 0x2a2118 })) } else {}),
+		},
+		Ui.panes(
+			{
+				sidebar: Pane({ background: pane(0xf1e7d0, 0x211a13) }, Ui.vstack({ padding: All(12) }, [Ui.text("Chapters", {}), Ui.text("Notes", { color: SecondaryLabel })])),
+				inspector: Pane({ background: pane(0xe9dcc0, 0x33291e) }, Ui.vstack({ padding: All(12) }, [Ui.text("About", {})])),
+			},
+			Ui.vstack(
+				{ padding: All(20) },
+				[
+					Ui.toolbar({}, [Ui.toolbar_toggle_sidebar(), Ui.toolbar_sidebar_separator(), Ui.toolbar_flexible_space(), Ui.toolbar_inspector_separator(), Ui.toolbar_toggle_inspector()]),
+					Ui.checkbox("Paper", { checked: coloured, on_change: Engine.handle(|on| [cells.compact.set(on)]) }),
+				],
+			),
+		),
+	)
+}
 
 ## A saved frame wins over At and the natural size. The limits still apply.
 remembered : Ui.WindowState -> Elem(Engine.StoreRoot(_))

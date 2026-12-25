@@ -58,6 +58,7 @@ BuilderCost := [].{
 		case("split opening_primary", (12, 2466, 159), || Ui.split({ opening_primary: 200 }, { primary: Ui.empty(), secondary: Ui.empty() })),
 		case("panes", (4, 869, 78), || Ui.panes({}, Ui.empty())),
 		case("panes sidebar", (7, 1695, 155), || Ui.panes({ sidebar: Pane({}, Ui.empty()) }, Ui.empty())),
+		case("panes background", (7, 2220, 205), || Ui.panes({ sidebar: Pane({ background: Engine.const(Solid(TextBackground)) }, Ui.empty()) }, Ui.empty())),
 		case("scroll", (9, 1599, 113), || Ui.scroll({}, Ui.empty())),
 		case("scroll spacing", (11, 2322, 141), || Ui.scroll({ spacing: 12 }, Ui.empty())),
 		case("list", (13, 2702, 184), || Ui.list({ label: "List" }, Ui.empty())),

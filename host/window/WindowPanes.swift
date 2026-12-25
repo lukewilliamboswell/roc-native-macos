@@ -135,6 +135,7 @@ final class WindowPanes: NSSplitViewController {
         let saved = remember.flatMap { LocalStorage.current.get(key + $0) }.flatMap(Choice.init(saved:))
         let choice = kept ?? saved ?? Choice(collapsed: opening == "collapsed", width: nil)
         let area = PaneView(), page = PageView()
+        area.fill = Self.fill(n)
         area.addSubview(page)
         area.onLayout = { [weak area, weak page] in
             guard let area, let page else { return }
@@ -156,6 +157,19 @@ final class WindowPanes: NSSplitViewController {
         addSplitViewItem(item)
         sides.append(Side(role: role, node: n, item: item, page: page, least: item.minimumThickness, most: item.maximumThickness, choice: choice))
     }
+
+    private static func fill(_ n: Node) -> NSColor? {
+        let word = n.attrs["background"] ?? "standard"
+        if word == "standard" { return nil }
+        guard word.hasPrefix("solid:") else { fatal("ui-pane: unknown background \(Host.quote(word))") }
+        return WindowFill.color(String(word.dropFirst("solid:".count)))
+    }
+
+    func paint(_ n: Node) {
+        pane(of: n)?.fill = Self.fill(n)
+    }
+
+    func pane(of n: Node) -> PaneView? { sides.first { $0.node === n }?.item.viewController.view as? PaneView }
 
     // MARK: What the panes hold
 
@@ -505,6 +519,17 @@ final class WindowPanes: NSSplitViewController {
 @MainActor
 final class PaneView: NSView {
     var onLayout: (() -> Void)?
+    /// The app's own colour, over what AppKit has behind the pane.
+    var fill: NSColor? { didSet { needsDisplay = true } }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() { layer?.backgroundColor = fill?.cgColor }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 
     /// AppKit lets an inspector reach up beside the title of a window without a toolbar,
     /// and leaves it there when a toolbar comes. Make up for what that is short of.

@@ -19,6 +19,14 @@ final class PanesKind: ElementHandler, ElementKind {
         return nil
     }
 
+    func isPaintOnly(_ attr: String) -> Bool { attr == "background" }
+
+    func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
+        guard name == "background", let host else { return false }
+        host.controlWindow(of: n).panes?.paint(n)
+        return true
+    }
+
     func shownNode(_ n: Node) -> Node? { nil }
 
     func refreshOwner(_ n: Node) -> RefreshOwner { .selfOnly }

@@ -753,13 +753,18 @@ Ui := [].{
 	PaneWidth : [Standard, Between({ min : U32, max : U32 })]
 
 	## How a pane at the side of a window opens, and how wide it can be.
-	SidePaneProps := {
+	SidePaneProps(ctx) := {
 		opening : PaneState ?? Shown,
 		width : PaneWidth ?? Standard,
+		background : Signal(ctx, PaneBackground) ?? Engine.const(Standard),
 	}
 
+	## What is behind a side pane, up to the top of the window. `Standard` is AppKit's
+	## own: a material for a sidebar, and the window's background for an inspector.
+	PaneBackground : [Standard, Solid(Color)]
+
 	## A pane holds one element. Use a stack for several controls.
-	SidePane(ctx) : [NoPane, Pane(SidePaneProps, Elem(ctx))]
+	SidePane(ctx) : [NoPane, Pane(SidePaneProps(ctx), Elem(ctx))]
 
 	## With `Remember`, the width and state that the person chose last come
 	## back when the window opens again. Give each window its own name.
@@ -3905,6 +3910,7 @@ text_values = |p| [
 ## holds the host to it.
 usual = {
 	pane_opening: "shown",
+	pane_background: "standard",
 	length: "auto",
 	squeeze: "standard",
 	spacing: "8",
@@ -3990,12 +3996,23 @@ usual = {
 	shader: "",
 }
 
+pane_background_word : Ui.PaneBackground -> Str
+pane_background_word = |background| match background {
+	Standard => "standard"
+	Solid(color) => "solid:${color_word(color)}"
+}
+
+expect [Standard, Solid(TextBackground), Solid(Adaptive({ light: 0xf1e7d0, dark: 0x211a13 }))].map(pane_background_word) == ["standard", "solid:text-background", "solid:adaptive:f1e7d0:211a13"]
+
 ## A window's side pane, or nothing.
 side_pane : Str, Ui.SidePane(ctx) -> List(Elem(ctx))
 side_pane = |role, pane| match pane {
 	NoPane => []
-	Pane({ opening, width }, content) => {
-		attrs = [Engine.attr("role", role)] |> add_set("opening", ListWords.pane_state_word(opening), usual.pane_opening)
+	Pane({ opening, width, background }, content) => {
+		attrs =
+			[Engine.attr("role", role)]
+				|> add_set("opening", ListWords.pane_state_word(opening), usual.pane_opening)
+				|> add_set_s("background", background.map(pane_background_word), usual.pane_background)
 		limits = match ListWords.pane_widths(width) {
 			Ok(Unset) => []
 			Ok(Limits({ min, max })) => [Engine.attr("min-width", min), Engine.attr("max-width", max)]

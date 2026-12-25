@@ -50,6 +50,10 @@ enum WindowPanesTests {
         Case("WindowPanesTests.newControlsAreLaidOutOnce") { try newControlsAreLaidOutOnce() },
         Case("WindowPanesTests.toolbarOutlivesItsPanes") { try toolbarOutlivesItsPanes() },
         Case("WindowPanesTests.listOfGroupsShowsThePaneBehindIt") { try listOfGroupsShowsThePaneBehindIt() },
+        Case("WindowPanesTests.colourReachesTheTopOfAPane") { try colourReachesTheTopOfAPane() },
+        Case("WindowPanesTests.unknownBackgroundFails", fatalMessage: "ui-pane: unknown background \"beige\"") {
+            try withPanes(remember: "beige") { host, _, _ in host.apply([0] + AlertTests.attr("background", "beige", at: sidebar)) }
+        },
         Case("WindowPanesTests.wordsNoHostSavedAreLeftOut") { try wordsNoHostSavedAreLeftOut() },
     ]
 
@@ -310,6 +314,39 @@ enum WindowPanesTests {
                 RadioGroup.layouts[ObjectIdentifier(try require(host.node(group.id).view, "Missing group."))] ?? 0
             }
             try check(counts == [1, 1, 1, 1], "AppKit laid out the new controls of the page and the sidebar \(counts) times.")
+        }
+    }
+
+    /// The app's colour is behind the title bar and the toolbar too, follows light and dark, and
+    /// leaves the pane where it was.
+    private static func colourReachesTheTopOfAPane() throws {
+        try withPanes(remember: "colour", inspector: true, toolbar: "icon-only", size: "900,400") { host, owner, panes in
+            let frame = try require(owner.window.contentView?.superview, "Missing the window's frame.")
+            @MainActor func colors(at x: CGFloat) throws -> [NSColor] {
+                frame.layoutSubtreeIfNeeded()
+                let bitmap = try require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds), "No picture.")
+                frame.cacheDisplay(in: frame.bounds, to: bitmap)
+                let scale = CGFloat(bitmap.pixelsHigh) / frame.bounds.height
+                return try [3, frame.bounds.height - 60].map { y in
+                    try require(bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB), "No colour.")
+                }
+            }
+            // Beside the rounded corners and the dividers.
+            let places: [(UInt32, CGFloat)] = [(sidebar, 40), (30, frame.bounds.width - 40)]
+            let widths = [panes.sideWidth, owner.page.frame.width]
+            for (pane, x) in places {
+                host.apply([0] + AlertTests.attr("background", "solid:adaptive:ffcc66:402000", at: pane))
+                for (name, red) in [(NSAppearance.Name.aqua, 1.0), (.darkAqua, 0.25), (.aqua, 1.0)] {
+                    owner.window.appearance = NSAppearance(named: name)
+                    let seen = try colors(at: x)
+                    try check(seen.allSatisfy { abs($0.redComponent - red) < 0.2 && $0.redComponent - $0.blueComponent > 0.15 },
+                              "Pane \(pane) in \(name.rawValue) has \(seen) at its top and its bottom.")
+                }
+                host.apply([0] + AlertTests.attr("background", "standard", at: pane))
+                let plain = try colors(at: x)
+                try check(plain.allSatisfy { abs($0.redComponent - $0.blueComponent) < 0.05 }, "Pane \(pane) kept its colour: \(plain).")
+            }
+            try check(widths == [panes.sideWidth, owner.page.frame.width], "A colour moved the panes.")
         }
     }
 

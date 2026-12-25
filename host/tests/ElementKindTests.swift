@@ -154,6 +154,7 @@ enum ElementKindTests {
         case ("ui-form-grid", "columns"): "form_columns"
         case ("ui-split", "axis"): "split_axis"
         case ("ui-pane", "opening"): "pane_opening"
+        case ("ui-pane", "background"): "pane_background"
         case ("ui-split", "collapsed"): "collapse"
         case ("ui-scroll", "axis"): "scroll_axis"
         case ("ui-scroll", "opening-width"): "scroll_width"
@@ -777,7 +778,7 @@ enum ElementKindTests {
             case "ui-pane":
                 host.updateWindowDeclaration()
                 let panes = try require(host.primaryWindow.panes, "Missing panes.")
-                words.append("\(panes.has("sidebar")) \(panes.has("inspector")) \(panes.isCollapsed(node))")
+                words.append("\(panes.has("sidebar")) \(panes.has("inspector")) \(panes.isCollapsed(node)) \(panes.pane(of: node)?.fill?.description ?? "none")")
             case "ui-row": words.append("section \(ListBox.isSectionWord(node.attrs["kind"]))")
             case "ui-popover": words.append("\(node.popoverEdge(for: NSView()).rawValue)")
             case "ui-menu-item":
@@ -1225,7 +1226,7 @@ enum ElementKindTests {
             host.updateWindowDeclaration()
             return host.primaryWindow.panes?.node === node
         },
-        Fixture("pane", model: [("role", "sidebar"), ("opening", "collapsed"), ("min-width", "180"), ("max-width", "320")]) { host, node in
+        Fixture("pane", model: [("role", "sidebar"), ("opening", "collapsed"), ("min-width", "180"), ("max-width", "320"), ("background", "solid:red")]) { host, node in
             _ = text(host, "Side", in: node)
             host.updateWindowDeclaration()
             let panes = host.primaryWindow.panes
