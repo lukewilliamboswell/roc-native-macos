@@ -9,12 +9,14 @@ module key_focus_rules {
   type Recovery = { active: bool, opener: int, following: List[int] }
   type Ref = { op: str, target: int }
   type RefStep = { ref: Ref, before: int, after: int }
-  type RefResult = { responder: int, selected: bool, steps: List[RefStep] }
+  type RefResult = { responder: int, selected: bool, applied: bool, steps: List[RefStep] }
   type State = {
     mounted: List[View], loop: List[int], responder: int, fallback: int,
     recovery: Recovery, sheet: Recovery, pendingRefs: List[Ref],
     names: int -> int, selected: bool, issued: List[Ref], refSteps: List[RefStep],
-    nextId: int, dirty: bool, last: str, previous: int, wanted: int, restoredFrom: Recovery
+    nextId: int, dirty: bool, last: str, previous: int, wanted: int, restoredFrom: Recovery,
+    // `recovered`: nobody chose the control that has the focus. `takenBy` got the last key.
+    recovered: bool, chosen: int, takenBy: int
   }
 
   pure val empty = { active: false, opener: window, following: List() }
@@ -23,6 +25,7 @@ module key_focus_rules {
     recovery: empty, sheet: empty, pendingRefs: List(),
     names: Map(), selected: false, issued: List(), refSteps: List(),
     nextId: 1, dirty: false, last: "", previous: window, wanted: window, restoredFrom: empty,
+    recovered: false, chosen: window, takenBy: window,
   }
 
   pure def viewId(s: State, slot: int): int =
@@ -54,6 +57,9 @@ module key_focus_rules {
     if (not(snapshot.active)) current
     else if (live(ids, snapshot.opener)) snapshot.opener
     else first(keep(snapshot.following, id => live(ids, id)))
+  pure def recovers(snapshot: Recovery, ids: List[int]): bool = snapshot.active and not(live(ids, snapshot.opener))
+  // The person or the app says that this control is to have the keys.
+  pure def choose(s: State): State = { ...s, recovered: false, chosen: s.responder }
 
   pure def change(s: State, removed: Set[int], tree: List[View]): State = {
     val saved = if (not(s.sheet.active) and not(s.recovery.active) and removed.contains(s.responder))
@@ -72,6 +78,7 @@ module key_focus_rules {
     val after = if (not(applies)) out.responder else if (ref.op == "blur") window else view
     { responder: after,
       selected: (applies and ref.op == "select") or (after == out.responder and out.selected),
+      applied: applies or out.applied,
       steps: out.steps.append({ ref: ref, before: out.responder, after: after }) }
   }
 
@@ -79,12 +86,13 @@ module key_focus_rules {
     val ids = eligible(s.mounted)
     val restored = if (s.sheet.active) s.responder else restore(s.recovery, ids, s.responder)
     val start: RefResult = { responder: restored, selected: s.selected and restored == s.responder,
-      steps: List() }
+      applied: false, steps: List() }
     val result = s.pendingRefs.foldl(start, (out, ref) => nextRef(s, ids, out, ref))
-    { ...s, loop: ids, responder: result.responder, selected: result.selected, dirty: false, last: "sync",
+    val after = { ...s, loop: ids, responder: result.responder, selected: result.selected, dirty: false, last: "sync",
       fallback: first(s.sheet.following), recovery: empty, pendingRefs: List(),
       issued: s.pendingRefs, refSteps: result.steps, wanted: restored,
-      restoredFrom: s.recovery }
+      restoredFrom: s.recovery, recovered: s.recovered or (not(s.sheet.active) and recovers(s.recovery, ids)) }
+    if (result.applied) choose(after) else after
   }
 }
 
@@ -129,13 +137,28 @@ module key_focus {
   action tab = all {
     not(state.sheet.active), not(state.dirty),
     val after = tabTarget(state.loop, state.responder)
-    state' = { ...state, last: "tab", responder: after, selected: state.selected and after == state.responder },
+    state' = { ...state, last: "tab", responder: after, selected: state.selected and after == state.responder,
+      recovered: false, chosen: after },
   }
   action backTab = all {
     not(state.sheet.active), not(state.dirty),
     val backward = state.loop.foldl(List(), (out, id) => List(id).concat(out))
     val after = tabTarget(backward, state.responder)
-    state' = { ...state, last: "backTab", responder: after, selected: state.selected and after == state.responder },
+    state' = { ...state, last: "backTab", responder: after, selected: state.selected and after == state.responder,
+      recovered: false, chosen: after },
+  }
+  // The person typed it before the focus last moved because a control had gone.
+  action oldKey = all {
+    not(state.sheet.active),
+    state' = { ...state, last: "oldKey", takenBy: if (state.recovered) window else state.responder },
+  }
+  action oldTab = all {
+    not(state.sheet.active), state.recovered, state.responder != window,
+    state' = { ...choose(state), last: "oldTab", previous: state.responder },
+  }
+  action newKey = all {
+    not(state.sheet.active),
+    state' = { ...choose(state), last: "newKey", takenBy: state.responder },
   }
   action nameView(view, name) = {
     val id = viewId(state, view)
@@ -177,6 +200,7 @@ module key_focus {
     val after = restore(state.sheet, ids, state.responder)
     state' = { ...state, last: "end", sheet: empty, fallback: window,
       responder: after, selected: state.selected and after == state.responder,
+      recovered: state.recovered or recovers(state.sheet, ids),
       wanted: if (live(ids, state.sheet.opener)) state.sheet.opener
         else first(keep(state.sheet.following, id => live(ids, id))) },
   }
@@ -195,6 +219,9 @@ module key_focus {
     applyAttr(view),
     tab,
     backTab,
+    oldKey,
+    oldTab,
+    newKey,
     nondet view = views.oneOf()
     nondet name = names.oneOf()
     nameView(view, name),
@@ -246,9 +273,13 @@ module key_focus {
     })
   val invNamesReleased = state.names.keys().forall(name =>
     state.mounted.indices().exists(i => state.mounted[i].id == state.names.get(name)))
+  val invOldKeyNeedsChoice = state.last == "oldKey" implies state.takenBy == window or state.takenBy == state.chosen
+  val invNewKeyArrives = state.last == "newKey" implies state.takenBy == state.responder
+  val invTabStaysOnRecovered = state.last == "oldTab" implies state.responder == state.previous
   val allInvariants = and {
     invResponderMounted, invLoopMatchesTree, invNoFocusTheft, invFallbackIsNext, invSheetReturns,
     invRefsAfterSync, invStaleRefIsNoop, invNamesReleased,
+    invOldKeyNeedsChoice, invNewKeyArrives, invTabStaysOnRecovered,
   }
 
   run removeFocusedRowTest = init.then(mount(1, 1)).then(mount(2, 1)).then(mount(3, 2))
@@ -300,6 +331,19 @@ module key_focus {
     .then(nameView(1, 1)).then(refFocus(1)).then(renameView(1, 2))
     .then(nameView(2, 1)).then(refSelect(1)).then(renameView(2, 0))
     .then(sync).expect(state.responder == 2 and state.selected)
+
+  run oldKeyMissesRecoveredTest = init.then(mount(1, 1)).then(mount(2, 2)).then(nameView(1, 1)).then(refFocus(1))
+    .then(sync).then(oldKey).expect(state.takenBy == 1).then(removeRow(1)).then(sync)
+    .then(oldKey).expect(state.responder == 2 and state.takenBy == window)
+    .then(beginSheet).then(endSheet).then(oldKey).expect(state.takenBy == window)
+    .then(newKey).expect(state.takenBy == 2).then(oldKey).expect(state.takenBy == 2)
+
+  run focusAfterRecoveryTest = init.then(mount(1, 1)).then(mount(2, 2)).then(nameView(1, 1)).then(refFocus(1))
+    .then(sync).then(removeRow(1)).then(mount(3, 1)).then(nameView(3, 3)).then(refFocus(3)).then(sync)
+    .then(oldKey).expect(state.takenBy == 3)
+
+  run oldTabChoosesTest = init.then(mount(1, 1)).then(mount(2, 2)).then(nameView(1, 1)).then(refFocus(1))
+    .then(sync).then(removeRow(1)).then(sync).then(oldTab).then(oldKey).expect(state.takenBy == 2)
 
   run missingNameStaysUnresolvedTest = init.then(mount(1, 1)).then(mount(2, 2))
     .then(nameView(1, 1)).then(refSelect(1)).then(sync)

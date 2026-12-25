@@ -134,6 +134,7 @@ extension Host {
             turnQueue.release(step)
             settleInput()
         }
+        showMissedKeys()
     }
 
     // MARK: Keys behind a gesture
@@ -233,6 +234,7 @@ extension Host {
         turnQueue.place(QueuedEvent(InputStep(givesKey: true) { [weak self, weak owner] in
             owner?.pendingKeys.removeAll { $0 === key }
             guard let self else { return }
+            defer { showMissedKeysLater() }
             // Closing the window ends the wait also during a press in it.
             for press in owner?.presses ?? [] { press.land() }
             if let owner, owner.host === self {
@@ -392,6 +394,7 @@ extension Host {
             let focus = covered ? owner.focusBeforePresses.first { $0.window === place.window } : place
             owner.focusBeforePresses.removeAll { $0.window === place.window }
             focus?.show()
+            if !covered { owner.keyFocus.choose() }
             place.endHeldEdit()
         }, in: ObjectIdentifier(owner)))
         return press

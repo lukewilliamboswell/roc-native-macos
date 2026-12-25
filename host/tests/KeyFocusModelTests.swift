@@ -19,6 +19,11 @@ enum KeyFocusModelTests {
         Case("KeyFocusModelTests.focusSkipsReplacedTargetTest") { try focusSkipsReplacedTarget() },
         Case("KeyFocusModelTests.focusReissuedAfterRenameTest") { try focusReissuedAfterRename() },
         Case("KeyFocusModelTests.missingNameStaysUnresolvedTest") { try missingNameStaysUnresolved() },
+        Case("KeyFocusModelTests.oldKeyMissesRecoveredTest") { try oldKeyMissesRecovered() },
+        Case("KeyFocusModelTests.focusAfterRecoveryTest") { try focusAfterRecovery() },
+        Case("KeyFocusModelTests.oldTabChoosesTest") { try oldTabChooses() },
+        Case("KeyFocusModelTests.keysWithoutATimeAreNew") { try keysWithoutATimeAreNew() },
+        Case("KeyFocusModelTests.manyRecoveries") { try manyRecoveries() },
         Case("KeyFocusModelTests.seededWalk") { try seededWalk() },
     ]
 
@@ -38,13 +43,15 @@ enum KeyFocusModelTests {
     private final class Window: FocusWindow {
         // Preserve identities for the replay's fallback observations, even after removal.
         private var views: [View] = []
-        let focus = KeyFocus()
+        private(set) var time = 1.0
+        private(set) lazy var focus = KeyFocus { [unowned self] in time }
         var mounted: [View] = []
         var loop: [View] = []
         var focusResponder: View?
         var names: [Int: View] = [:]
         var selected = false
         var sheet = false
+        var takenBy = 0
 
         var responder: Int { focusResponder?.id ?? 0 }
         var fallback: Int { (focus.fallback as? View)?.id ?? 0 }
@@ -107,7 +114,20 @@ enum KeyFocusModelTests {
 
         func sync() {
             loop = mounted.filter { $0.enabled }
+            time += 1
             focus.sync(in: self)
+        }
+
+        /// Whether the control that has the focus takes a key that was typed then.
+        func takes(at time: Double) -> Bool {
+            if case .focus = focus.target(ofKeyAt: time, in: self) { true } else { false }
+        }
+
+        func key(at time: Double) { takenBy = takes(at: time) ? responder : 0 }
+
+        func newKey() {
+            time += 1
+            key(at: time)
         }
 
         func beginSheet() {
@@ -117,10 +137,13 @@ enum KeyFocusModelTests {
 
         func endSheet() {
             sheet = false
+            time += 1
             focus.endSheet(in: self)
         }
 
         func tab(back: Bool = false) {
+            time += 1
+            _ = takes(at: time)
             let order = back ? Array(loop.reversed()) : loop
             let next = order.firstIndex { $0 === focusResponder }.map { $0 + 1 } ?? 0
             setFocus(order.isEmpty ? nil : order[next % order.count])
@@ -130,7 +153,7 @@ enum KeyFocusModelTests {
             .record([
                 "loop": .list(loop.map { .int($0.id) }), "responder": .int(responder), "fallback": .int(fallback),
                 "names": .map(Dictionary(uniqueKeysWithValues: names.map { (.int($0.key), .int($0.value.id)) })),
-                "selected": .bool(selected),
+                "selected": .bool(selected), "takenBy": .int(takenBy), "recovered": .bool(!takes(at: 0.5)),
             ])
         }
 
@@ -151,6 +174,9 @@ enum KeyFocusModelTests {
             case "applyAttr": _ = try int("view")
             case "tab": tab()
             case "backTab": tab(back: true)
+            case "oldKey": key(at: 0.5)
+            case "oldTab": focus.choose()
+            case "newKey": newKey()
             case "nameView", "renameView": nameView(try int("view"), try int("name"))
             case "refFocus": ref(.focus, try int("name"))
             case "refBlur": ref(.blur, try int("name"))
@@ -166,7 +192,7 @@ enum KeyFocusModelTests {
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let run = Window()
-        let fields = Set(["loop", "responder", "fallback", "names", "selected"])
+        let fields = Set(["loop", "responder", "fallback", "names", "selected", "takenBy", "recovered"])
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
             do {
@@ -366,6 +392,79 @@ enum KeyFocusModelTests {
         run.nameView(2, 2)
         run.sync()
         try check(run.responder == 1 && run.selected, "An unresolved request picked up a name registered later.")
+    }
+
+    /// Two controls, and the first had the focus before it left.
+    private static func recovered(_ then: (Window) -> Void = { _ in }) -> Window {
+        let run = Window()
+        run.mount(1, parent: 1)
+        run.mount(2, parent: 2)
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
+        run.sync()
+        run.removeRow(1)
+        then(run)
+        run.sync()
+        return run
+    }
+
+    private static func oldKeyMissesRecovered() throws {
+        let run = recovered()
+        run.key(at: 0.5)
+        try check(run.responder == 2 && run.takenBy == 0, "A key for the removed control came to the next one.")
+        run.beginSheet()
+        run.endSheet()
+        run.key(at: 0.5)
+        try check(run.takenBy == 0, "A sheet made the next control a chosen one.")
+        run.newKey()
+        try check(run.takenBy == 2, "A key that was typed since did not come to the control.")
+    }
+
+    private static func focusAfterRecovery() throws {
+        let run = recovered { run in
+            run.mount(3, parent: 1)
+            run.nameView(3, 3)
+            run.ref(.focus, 3)
+        }
+        run.key(at: 0.5)
+        try check(run.takenBy == 3, "A key missed the control to which the app moved the focus.")
+    }
+
+    private static func oldTabChooses() throws {
+        let run = recovered()
+        run.focus.choose()
+        run.key(at: 0.5)
+        try check(run.takenBy == 2, "A key after Tab missed the control.")
+    }
+
+    private static func keysWithoutATimeAreNew() throws {
+        let run = recovered()
+        run.key(at: 0)
+        try check(run.takenBy == 2, "A key without a time was held back.")
+        run.key(at: 0.5)
+        try check(run.takenBy == 0, "A key without a time chose the control.")
+        run.key(at: run.time)
+        try check(run.takenBy == 2, "A key from the moment of the recovery was held back.")
+    }
+
+    /// Each key belongs to the control that had the focus when it was typed.
+    private static func manyRecoveries() throws {
+        let run = Window(), names = (1...20).map { NSNumber(value: $0) }
+        for id in 1...20 { run.mount(id, parent: 1) }
+        run.nameView(1, 1)
+        run.ref(.focus, 1)
+        run.sync()
+        var times: [Double] = []
+        for id in 1...19 {
+            times.append(run.time)
+            run.removeRow(id)
+            run.focus.leave(run.focusResponder!, names[id - 1])
+            run.sync()
+        }
+        let left: [Int?] = times.map { time in
+            if case .left(let name) = run.focus.target(ofKeyAt: time, in: run) { (name as? NSNumber)?.intValue } else { 0 }
+        }
+        try check(left == Array(repeating: nil, count: 12) + (13...19).map { $0 }, "The keys belong to \(left).")
     }
 
     private static func seededWalk() throws {

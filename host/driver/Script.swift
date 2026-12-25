@@ -79,7 +79,7 @@ extension Host {
 
         let key = Keymap.specKey(name, flags: flags)
         let window = specWindow
-        let chosen = SpecKey(chord: chord, key: key, flags: flags, modifiers: modifiers)
+        let chosen = SpecKey(chord: chord, key: key, flags: flags, modifiers: modifiers, typed: HostClock.seconds(HostClock.now()))
         var heard: Bool? = false
         for down in [true, false] {
             // A key that waits for a row says when its turn comes why it can't be used.
@@ -103,6 +103,8 @@ extension Host {
         let key: Keymap.SpecKey
         let flags: UInt8
         let modifiers: NSEvent.ModifierFlags
+        /// As with a real key, also when its turn comes later.
+        let typed: Double
     }
 
     /// One half of a chord, for what has the focus now.
@@ -112,7 +114,7 @@ extension Host {
         let owner = sheet?.content ?? window
         let commands = SpecMenuCommands(window: owner.window)
         guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
-                                           timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
+                                           timestamp: chosen.typed, windowNumber: owner.window.windowNumber, context: nil,
                                            characters: key.characters, charactersIgnoringModifiers: key.ignoringModifiers,
                                            isARepeat: false, keyCode: key.keyCode ?? UInt16.max)
         else { return .failed("Could not create a native key event.") }

@@ -15,14 +15,14 @@ enum FocusSuccessionTests {
         return batch + InputOrderTests.listen("input", at: id, policies: Host.editedPolicy)
     }
 
-    private static func button(_ id: UInt32, _ title: String, _ attrs: [String: String] = [:]) -> [UInt8] {
-        var batch = AlertTests.elem("ui-button", id, in: part) + AlertTests.text(title, id + 1, in: id)
+    private static func button(_ id: UInt32, _ title: String, _ attrs: [String: String] = [:], in parent: UInt32 = part) -> [UInt8] {
+        var batch = AlertTests.elem("ui-button", id, in: parent) + AlertTests.text(title, id + 1, in: id)
         for (name, value) in attrs { batch += AlertTests.attr(name, value, at: id) }
         return batch + InputOrderTests.listen("click", at: id)
     }
 
-    /// Mounts the part and a button behind it, gives a control the focus, and builds the part again.
-    private static func rebuild(_ old: [UInt8], focus: UInt32 = field, before: (Host, NSWindow) throws -> Void = { _, _ in }, _ new: [UInt8],
+    /// Mounts the part and a control behind it, gives a control the focus, and builds the part again.
+    private static func rebuild(_ old: [UInt8], next: [UInt8]? = nil, focus: UInt32 = field, before: (Host, NSWindow) throws -> Void = { _, _ in }, _ new: [UInt8],
                                 then: (Host, NSWindow) throws -> Void) throws {
         try AlertTests.withHost { host in
             host.primaryWindow.sheetPresenter = QueuedSheets()
@@ -30,7 +30,7 @@ enum FocusSuccessionTests {
             var mount: [UInt8] = [0] + AlertTests.elem("ui-vstack", page, in: 0)
             mount += shell
             mount += old
-            mount += control("ui-text-field", behind, "Behind", "", in: 0)
+            mount += next ?? control("ui-text-field", behind, "Behind", in: 0)
             host.apply(mount)
             let window = host.primaryWindow.window
             window.orderFrontRegardless()
@@ -58,6 +58,48 @@ enum FocusSuccessionTests {
                                      characters: " ", charactersIgnoringModifiers: " ", isARepeat: isRepeat, keyCode: 49), "No key event.")
     }
 
+    private static func now() -> Double { HostClock.seconds(HostClock.now()) }
+
+    private static func event(_ letter: String, at time: Double, in window: NSWindow) throws -> NSEvent {
+        let codes: [String: UInt16] = ["x": 7, "y": 16, "z": 6, " ": 49, "\r": 36, "\t": 48, "\u{7F}": 51, "\u{F702}": 123]
+        let isArrow = letter == "\u{F702}"
+        return try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: isArrow ? [.function, .numericPad] : [], timestamp: time,
+                                            windowNumber: window.windowNumber, context: nil, characters: letter, charactersIgnoringModifiers: letter,
+                                            isARepeat: false, keyCode: try require(codes[letter], "No key code.")), "No key event.")
+    }
+
+    /// A key that waits behind a gesture.
+    private static func type(_ letter: String, _ host: Host, _ window: NSWindow) throws {
+        try check(host.keepKey(try event(letter, at: now(), in: window), in: host.primaryWindow), "The key did not wait.")
+    }
+
+    /// A key that comes now, and was typed then.
+    private static func press(_ letter: String, at time: Double, _ host: Host, _ window: NSWindow) throws {
+        if let event = host.key(try event(letter, at: time, in: window)) { window.sendEvent(event) }
+    }
+
+    /// A gesture that waits for its row, with the insertion point at the end of the text.
+    private static func hold(_ host: Host) throws -> InputStep {
+        let editor = try text(host.primaryWindow.window)
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        return try require(host.keepPlace(of: try require(host.node(field).view, "No field.")) {}, "The gesture did not wait.")
+    }
+
+    private static func letGo(_ gesture: InputStep?, _ host: Host) throws {
+        host.release(try require(gesture, "The gesture did not wait."))
+        try MainLoop.wait { host.pending.posted == 0 }
+    }
+
+    private static func focus(_ id: UInt32) -> [UInt8] {
+        var batch: [UInt8] = [18, 1]
+        Wire.putU32(&batch, id)
+        return batch
+    }
+
+    private static func heard(_ id: UInt32) -> [String] {
+        AlertTests.events.filter { $0.node == id }.map { String(decoding: $0.payload, as: UTF8.self) }
+    }
+
     static let cases: [Case] = [
         Case("FocusSuccessionTests.typingGoesOnInAnotherLook") {
             for kind in ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-text-area"] {
@@ -83,7 +125,7 @@ enum FocusSuccessionTests {
                               && editor.selectedRange() == NSRange(location: 6, length: 0), "\(kind): the composition ended with \(editor.string).")
                     editor.insertText("日本", replacementRange: editor.markedRange())
                     try MainLoop.wait { host.pending.posted == 0 }
-                    try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["Pack 日本tea"], "\(kind): the app missed the text.")
+                    try check(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) } == ["Pack 日本tea"], "\(kind): the app heard \(AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) }), and the field shows \(editor.string).")
                 }
             }
         },
@@ -139,22 +181,154 @@ enum FocusSuccessionTests {
             }
         },
         Case("FocusSuccessionTests.keysThatWaitFollow") {
-            for (value, same) in [("Harbour", true), ("Quay", false)] {
+            var gesture: InputStep?
+            try rebuild(control("ui-text-field", field, "Name", "Harbour"), before: { host, window in
+                gesture = try hold(host)
+                for letter in ["x", "y"] { try type(letter, host, window) }
+            }, control("ui-text-field", field, "Name", "Harbour")) { host, _ in
+                try letGo(gesture, host)
+                try check(heard(field) == ["Harbourx", "Harbourxy"], "The waiting keys came as \(heard(field)).")
+            }
+        },
+        Case("FocusSuccessionTests.keysForAnotherRecordComeInASheet") {
+            let left = "\u{F702}", back = "\u{7F}"
+            for (keys, shown) in [(["x"], "Harbourx"), ([back], "Harbou"), (["x", "y", back], "Harbourx"), ([left, "x"], "Harbouxr"),
+                                  (["x", back], nil), ([left], nil), (["\r"], nil), ([" "], "Harbour "), (["x", "\t", "y"], "Harbourx")] as [([String], String?)] {
                 var gesture: InputStep?
                 try rebuild(control("ui-text-field", field, "Name", "Harbour"), before: { host, window in
-                    let editor = try text(window)
-                    editor.setSelectedRange(NSRange(location: 7, length: 0))
-                    gesture = host.keepPlace(of: try require(host.node(field).view, "No field.")) {}
-                    for (letter, code) in [("x", 7), ("y", 16)] as [(String, UInt16)] {
-                        let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                                                 context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code), "No key.")
-                        try check(host.keepKey(event, in: host.primaryWindow), "The key did not wait.")
-                    }
-                }, control("ui-text-field", field, "Name", value)) { host, _ in
-                    host.release(try require(gesture, "The gesture did not wait."))
+                    gesture = try hold(host)
+                    for letter in keys { try type(letter, host, window) }
+                }, control("ui-text-field", field, "Name", "Quay")) { host, _ in
+                    try letGo(gesture, host)
+                    let tabs = keys.contains("\t")
+                    try check(heard(field).isEmpty && heard(behind) == (tabs ? ["y"] : []), "\(keys): the fields heard \(heard(field)) and \(heard(behind)).")
+                    try check(host.lostEdits.map(\.draft.text) == [shown].compactMap { $0 }, "\(keys): the sheets show \(host.lostEdits.map(\.draft.text)).")
+                    try check(host.lostEdits.allSatisfy { $0.sheet != nil }, "\(keys): no sheet opened.")
+                }
+            }
+        },
+        Case("FocusSuccessionTests.keysDuringALongTurn") {
+            // The person typed them before the page changed, and no gesture holds them.
+            for (kind, shown) in [("ui-text-field", "Harbourxy"), ("ui-text-area", "Harbourxy"), ("ui-secure-field", nil), ("ui-button", nil)] as [(String, String?)] {
+                let isButton = kind == "ui-button"
+                var early = 0.0
+                try rebuild(isButton ? button(field, "Next") : control(kind, field, "Name", "Harbour"), before: { host, window in
+                    early = now()
+                    if !isButton { try text(window).setSelectedRange(NSRange(location: 7, length: 0)) }
+                }, isButton ? button(other, "Other") : control(kind, field, "Name", "Quay")) { host, window in
+                    let ignored = host.primaryWindow.work.inputIgnored
+                    for letter in ["x", "y"] { try press(letter, at: early, host, window) }
                     try MainLoop.wait { host.pending.posted == 0 }
-                    let heard = AlertTests.events.filter { $0.node == field }.map { String(decoding: $0.payload, as: UTF8.self) }
-                    try check(heard == (same ? ["Harbourx", "Harbourxy"] : []), "The waiting keys came as \(heard).")
+                    try check(AlertTests.events.isEmpty && host.lostEdits.map(\.draft.text) == [shown].compactMap { $0 },
+                              "\(kind): the app heard \(AlertTests.events.count) edits, and the sheets show \(host.lostEdits.map(\.draft.text)).")
+                    try check(host.primaryWindow.work.inputIgnored - ignored == (shown == nil ? 2 : 0), "\(kind): the keys left a wrong trace.")
+                    guard shown == nil else { return }
+                    // Without a time nobody can tell, so it goes where the focus is, as a later key does.
+                    for time in [0, now()] { try press("z", at: time, host, window) }
+                    try check(try text(window).string == "zz", "\(kind): later keys did not come to the field.")
+                }
+            }
+        },
+        Case("FocusSuccessionTests.recoveredButtonIsNotPressed") {
+            for gone in [control("ui-text-field", field, "Name", "Harbour"), button(field, "Next")] {
+                var early = 0.0
+                try rebuild(gone, next: button(behind, "Delete", in: 0), before: { _, _ in early = now() }, []) { host, window in
+                    try check(has(host, behind), "The next button has no focus.")
+                    try press("\r", at: early, host, window)
+                    if gone == button(field, "Next") { try press(" ", at: early, host, window) }
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try check(AlertTests.events.isEmpty && host.lostEdits.isEmpty && has(host, behind), "An older key pressed the button.")
+                }
+            }
+        },
+        Case("FocusSuccessionTests.typingFlowsIntoTheLineThatTheAppOpens") {
+            // To-Do: Return adds the item, and the app opens the next line and gives it the focus.
+            try AlertTests.withHost { host in
+                host.primaryWindow.sheetPresenter = QueuedSheets()
+                let shell = AlertTests.elem("ui-vstack", part, in: page)
+                host.apply([0] + AlertTests.elem("ui-vstack", page, in: 0) + shell + control("ui-text-field", field, "Item", "Tea")
+                           + control("ui-text-field", behind, "Behind", in: 0))
+                let owner = host.primaryWindow, window = owner.window
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                try check(owner.focus(host.node(field)), "The field took no focus.")
+                let early = now()
+                var batch: [UInt8] = [0] + AlertTests.remove(field)
+                batch += control("ui-text-field", other, "Item", "Next")
+                batch += focus(other)
+                host.apply(batch)
+                try check(has(host, other), "The new line has no focus.")
+                for letter in ["x", "y"] { try press(letter, at: early, host, window) }
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(heard(other).last?.contains("xy") == true && host.lostEdits.isEmpty, "The new line heard \(heard(other)), and \(host.lostEdits.count) texts are in a sheet.")
+            }
+        },
+        Case("FocusSuccessionTests.aLetterRightAfterReturn") {
+            // Return commits, and the app removes the field in that turn. The person has typed on by then.
+            try rebuild(control("ui-text-field", field, "Name", "Harbour") + InputOrderTests.listen("submit", at: field),
+                        control("ui-text-field", field, "Name", "Harbour") + InputOrderTests.listen("submit", at: field)) { host, window in
+                var early = 0.0
+                AlertTests.answer = { _ in
+                    early = now()
+                    return [0] + AlertTests.remove(field)
+                }
+                defer { AlertTests.answer = nil }
+                try press("\r", at: now(), host, window)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(early > 0 && has(host, behind), "Return did not remove the field.")
+                AlertTests.answer = nil
+                try press("x", at: early, host, window)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(heard(behind).isEmpty && host.lostEdits.map(\.draft.text) == ["x"], "The sheets show \(host.lostEdits.map(\.draft.text)).")
+            }
+        },
+        Case("FocusSuccessionTests.aClickChooses") {
+            var early = 0.0
+            try rebuild(control("ui-text-field", field, "Name", "Harbour"), before: { _, _ in early = now() }, []) { host, window in
+                let view = try require(host.node(behind).view, "No field.")
+                try check(has(host, behind), "The next field has no focus.")
+                let place = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+                let click = try require(NSEvent.mouseEvent(with: .leftMouseDown, location: place, modifierFlags: [], timestamp: early, windowNumber: window.windowNumber,
+                                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1), "No click.")
+                _ = host.receive(click)
+                try press("x", at: early, host, window)
+                try check(heard(behind) == ["x"], "The field that the person clicked heard \(heard(behind)).")
+            }
+        },
+        Case("FocusSuccessionTests.dictatedTextBeforeAComposition") {
+            for value in ["Harbour", "Quay"] {
+                var gesture: InputStep?
+                try rebuild(control("ui-text-field", field, "Name", "Harbour"), before: { host, window in
+                    gesture = try hold(host)
+                    let editor = try text(window)
+                    editor.insertText(" wall", replacementRange: NSRange(location: 7, length: 0))
+                    editor.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: 12, length: 0))
+                }, control("ui-text-field", field, "Name", value)) { host, window in
+                    try letGo(gesture, host)
+                    let same = value == "Harbour"
+                    try check(host.lostEdits.map(\.draft.text) == (same ? [] : ["Harbour wallにほ"]), "\(value): the sheets show \(host.lostEdits.map(\.draft.text)).")
+                    guard same else { return }
+                    let editor = try text(window)
+                    try check(editor.string == "Harbour wallにほ" && editor.markedRange() == NSRange(location: 12, length: 2), "The field shows \(editor.string).")
+                    try check(heard(field).last == "Harbour wall", "The app heard \(heard(field)).")
+                }
+            }
+        },
+        Case("FocusSuccessionTests.dictatedTextIsKept") {
+            for (kind, value, same) in [("ui-text-field", "Harbour", true), ("ui-text-field", "Quay", false), ("ui-secure-field", "Quay", false)] {
+                var gesture: InputStep?
+                var ignored = 0
+                try rebuild(control(kind, field, "Name", "Harbour"), before: { host, window in
+                    gesture = try hold(host)
+                    let end = NSRange(location: 7, length: 0)
+                    try text(window).insertText(" wall", replacementRange: end)
+                    ignored = Int(host.primaryWindow.work.inputIgnored)
+                }, control(kind, field, "Name", value)) { host, _ in
+                    try letGo(gesture, host)
+                    let secure = kind == "ui-secure-field"
+                    try check(heard(field) == (same ? ["Harbour wall"] : []), "\(kind), \(value): the field heard \(heard(field)).")
+                    try check(host.lostEdits.map(\.draft.text) == (same || secure ? [] : ["Harbour wall"]), "\(kind), \(value): \(host.lostEdits.count) texts are in a sheet.")
+                    try check((Int(host.primaryWindow.work.inputIgnored) > ignored) == secure, "\(kind), \(value): the edit left a wrong trace.")
                 }
             }
         },

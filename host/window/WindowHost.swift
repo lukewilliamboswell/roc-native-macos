@@ -50,6 +50,8 @@ final class WindowHost {
     /// The keys and commands that wait behind a gesture here, in their order.
     var pendingKeys: [PendingKey] = []
     var keptKeys: Int { pendingKeys.count }
+    /// What the person typed for controls that have gone since, until a sheet shows it.
+    var missedKeys: [MissedKeys] = []
     /// The presses that wait there, in the window itself and in its popovers.
     var presses: [Press] = []
     /// Where the focus was in each of these windows before the first of them.

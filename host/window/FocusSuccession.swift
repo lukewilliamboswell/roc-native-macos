@@ -33,6 +33,7 @@ final class LeftFocus {
     fileprivate let isEditing: Bool
     fileprivate let selection: NSRange?
     fileprivate let composition: EditableLabel.DraftSnapshot?
+    fileprivate let missedKeys: MissedKeys
     /// The control that got the same `focus_name` since.
     fileprivate var named: Node?
     fileprivate var lost: [LostEdit] = []
@@ -45,6 +46,7 @@ final class LeftFocus {
         let landing = owner.landing.flatMap { $0.control === control ? $0 : nil }
         selection = landing?.selection ?? editor?.selectedRange()
         composition = landing?.composition ?? editor.flatMap { $0.hasMarkedText() ? .init($0) : nil }
+        missedKeys = MissedKeys(of: control, editor)
     }
 
     fileprivate var name: String? { control.focusName }
@@ -197,7 +199,11 @@ extension Host {
         leftFocus = []
         for left in all {
             guard let next = successor(of: left, in: parts.first { $0.left === left }), window(of: next) === left.owner,
-                  let view = left.owner.focusView(next) else { continue }
+                  let view = left.owner.focusView(next) else {
+                // A sheet shows the text already, and takes the keys.
+                if left.lost.isEmpty { left.owner.keyFocus.leave(left.view, left.missedKeys) }
+                continue
+            }
             let hasText = left.control.ownText.utf8.elementsEqual(next.ownText.utf8)
             let isKept = next.name == "ui-token-field" || hasText && (textEditing(next) != nil || next.view is EditableLabel)
             if isKept { lostEdits.removeAll { edit in left.lost.contains { $0 === edit } } }
@@ -241,6 +247,9 @@ extension WindowHost {
             for edit in landing.lost where !edit.draft.text.isEmpty { editor.insertText(edit.draft.text, replacementRange: end) }
         } else if landing.hasText, let composition = landing.composition {
             composition.compose(in: editor)
+        } else if let draft = landing.lost.last?.draft {
+            // The app has not heard of the last edits in the old one.
+            editor.insertText(draft.text, replacementRange: NSRange(location: 0, length: end.location))
         } else if landing.control.attrs["selection"] == nil {
             // AppKit selects all of a field that gets the focus, and the next key would replace it.
             let range = landing.hasText ? landing.selection ?? end : end
@@ -253,10 +262,14 @@ extension WindowHost {
 private extension EditableLabel.DraftSnapshot {
     /// Go on with the composition in a text without it, or in which it replaces what was selected.
     @MainActor func compose(in editor: NSTextView) {
-        let old = text as NSString, now = editor.string as NSString
-        let behind = old.length - NSMaxRange(marked)
-        guard marked.location + behind <= now.length, old.substring(to: marked.location) == now.substring(to: marked.location),
-              old.substring(from: NSMaxRange(marked)) == now.substring(from: now.length - behind) else { return }
+        let old = text as NSString, behind = old.length - NSMaxRange(marked)
+        let (before, after) = (old.substring(to: marked.location), old.substring(from: NSMaxRange(marked)))
+        var now = editor.string as NSString
+        if marked.location + behind > now.length || now.substring(to: marked.location) != before || now.substring(from: now.length - behind) != after {
+            // The app has not heard of the edits before the composition.
+            editor.insertText(before + after, replacementRange: NSRange(location: 0, length: now.length))
+            now = editor.string as NSString
+        }
         let inner = NSRange(location: max(0, selection.location - marked.location), length: min(selection.length, marked.length))
         editor.setMarkedText(old.substring(with: marked), selectedRange: inner,
                              replacementRange: NSRange(location: marked.location, length: now.length - behind - marked.location))

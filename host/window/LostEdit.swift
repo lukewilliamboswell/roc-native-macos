@@ -105,6 +105,8 @@ extension Host {
         for editor in windows.flatMap(\.composing) {
             guard let control = editedNode(of: editor), control.isInside(node), textEditing(control) != nil,
                   control.name != "ui-secure-field" else { continue }
+            // Leaving can end the composition with an edit, which has the same text.
+            kept.append(control)
             lostEdit(.init(editor), inRow: LostEdit.isInRow(control), from: editor.window, at: control)
         }
         return kept
@@ -234,6 +236,7 @@ extension Host {
     /// A quit ends nothing while the person has such a text, as long as a
     /// window is left to show it.
     func lostEditKeepsApp() -> Bool {
+        showMissedKeys()
         guard !lostEdits.isEmpty, !lifecycle.windowClosed,
               let owner = documentWindows.first(where: \.holdsLostEdit) ?? documentWindows.first else { return false }
         if activeWindow == nil {

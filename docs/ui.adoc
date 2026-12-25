@@ -2721,6 +2721,12 @@ If the words change too, for example with the language, give the control a `focu
 again with the same name always keeps the focus, so derive the name of a field from the key of the record that it shows.
 A button with the `Destructive` role keeps the focus only with a name. Undo doesn't go back past the change.
 
+When a control has gone for good, the focus moves to the next one. A person who types quickly can have pressed keys before that.
+Those keys never act on the next control. If they change the text of the field that has gone, a sheet shows that text with the
+change, so that the person can copy it. Keys for a password field or a button that has gone, or for a control that the app has disabled since, do nothing, and count as
+xref:captures.adoc#capture-sync-work[`input-ignored`]. Tab, menu shortcuts and the window's own shortcuts work as always.
+To let quick typing go on in another field, as in To-Do's next line, move the focus there with `Focus` in the same turn.
+
 [#menus]
 == Menus
 

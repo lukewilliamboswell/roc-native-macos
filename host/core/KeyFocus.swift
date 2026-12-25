@@ -14,7 +14,11 @@ package protocol FocusWindow: AnyObject {
 @MainActor
 package final class KeyFocus {
 
-    package init() {}
+    private let now: () -> Double
+
+    /// The clock has the base of `NSEvent.timestamp`.
+    package init(now: @escaping () -> Double = { HostClock.seconds(HostClock.now()) }) { self.now = now }
+
     fileprivate struct Reference {
         weak var view: NSObject?
     }
@@ -23,6 +27,20 @@ package final class KeyFocus {
         fileprivate let responder: Reference
         fileprivate let following: [Reference]
         fileprivate let focusRevision: UInt64
+        fileprivate var left: AnyObject?
+    }
+
+    /// The focus came to a control only because the one before it was gone.
+    private struct Arrival {
+        let moment: Double
+        let at: Reference
+        var left: AnyObject?
+    }
+
+    package enum KeyTarget {
+        case focus
+        /// What `leave` told of the control that had the focus then. Nil when that is still on the page.
+        case left(AnyObject?)
     }
 
     package enum Operation {
@@ -46,6 +64,9 @@ package final class KeyFocus {
     private var pending: [Request] = []
     private var removal: Recovery?
     private var sheet: Recovery?
+    /// Since the person or the app last chose what has the focus.
+    private var arrivals: [Arrival] = []
+    private static let arrivalLimit = 8
     package private(set) var focusRevision: UInt64 = 0
 
     var fallback: NSObject? { (sheet ?? removal)?.following.first?.view }
@@ -85,6 +106,27 @@ package final class KeyFocus {
         (sheet, removal) = (follow(sheet), follow(removal))
     }
 
+    /// The control has left the page. Keys that were typed for it can still come.
+    package func leave(_ old: NSObject, _ left: AnyObject) {
+        if sheet?.responder.view === old { sheet?.left = left }
+        if removal?.responder.view === old { removal?.left = left }
+    }
+
+    /// Whom a key is for that the person pressed at this time. They did not mean a control that
+    /// got the focus later, and that nobody chose since. An event without a time counts as new.
+    package func target(ofKeyAt time: Double, in window: any FocusWindow) -> KeyTarget {
+        guard let last = arrivals.last, time > 0 else { return .focus }
+        guard time < last.moment else {
+            arrivals = []
+            return .focus
+        }
+        guard window.currentFocus === last.at.view, let first = arrivals.first(where: { time < $0.moment }) else { return .focus }
+        return .left(first.left)
+    }
+
+    /// The person means the control that has the focus.
+    package func choose() { arrivals = [] }
+
     package func request(_ operation: Operation, target: @escaping () -> NSObject?) {
         pending.append(Request(operation: operation, target: target))
     }
@@ -121,7 +163,9 @@ package final class KeyFocus {
         } else {
             sheet = Recovery(responder: Reference(view: nil), following: [], focusRevision: focusRevision)
         }
-        cancelRecovery()
+        // The opener is no more chosen than before.
+        removal = nil
+        focusRevision &+= 1
     }
 
     package func endSheet(in window: any FocusWindow) {
@@ -132,6 +176,7 @@ package final class KeyFocus {
 
     package func cancelRecovery() {
         removal = nil
+        arrivals = []
         // A successful explicit action also supersedes a divider snapshot.
         focusRevision &+= 1
     }
@@ -164,8 +209,19 @@ package final class KeyFocus {
             if window.restoreFocus(view) { return }
         }
         for reference in state.following {
-            if let view = reference.view, window.canRestoreFocus(view), window.restoreFocus(view) { return }
+            if let view = reference.view, window.canRestoreFocus(view), window.restoreFocus(view) { return arrive(at: view, after: state) }
         }
         window.restoreFocus(nil)
+        arrive(at: nil, after: state)
+    }
+
+    private func arrive(at view: NSObject?, after state: Recovery) {
+        if let last = arrivals.last, last.at.view !== state.responder.view { arrivals = [] }
+        arrivals.append(Arrival(moment: now(), at: Reference(view: view), left: state.left))
+        // A key older than all of them has no control any more, and must not come to another one.
+        if arrivals.count > Self.arrivalLimit {
+            arrivals.removeFirst()
+            arrivals[0].left = nil
+        }
     }
 }

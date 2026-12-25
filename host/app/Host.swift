@@ -441,7 +441,11 @@ package final class Host: NSObject {
         if event.type != .keyUp { personActs(in: event.window.flatMap(owner(of:)), at: event.window) }
         let pending = isKey && event.window === NSApp.keyWindow ? event.window.map(newKey) : nil
         settleEarlierInput()
-        guard isKey else { return event }
+        guard isKey else {
+            // A press that waits puts the focus there itself, in its turn.
+            if press == nil { event.window.flatMap(window(for:))?.choosesFocus(event) }
+            return event
+        }
         if let pending, keepOrMove(event, pending) { return nil }
         #if HOST_TEST
         if event.type == .keyDown { keysGiven += 1 }
@@ -1951,6 +1955,8 @@ package final class Host: NSObject {
                 if trackingWrites { window.syncChanges.remove(d) }
                 d.elementKind?.unmount(d, in: window)
             }
+            let above = d.parent
+            var untold: String?
             d.parent = nil
             d.noteRemoved()
             if let id = d.id, nodes[id] === d {
@@ -1964,10 +1970,15 @@ package final class Host: NSObject {
                     } else if let control = (event.edit?.control ?? event.textInput?.node) as? Node, kept.contains(where: { $0 === control }) {
                         // A control in a row from a template has the events of the row.
                         cancelInput(of: event)
+                    } else if let text = event.textInput?.edited, d.name != "ui-secure-field", textEditing(d) != nil {
+                        // Such as dictated text, which no key gave.
+                        cancelInput(of: event)
+                        untold = text
                     } else {
                         ignored(event, .elementLeft, at: d, in: window)
                     }
                 }
+                if let untold { lostEdit(.init(finished: untold), inRow: LostEdit.isInRow(above), from: window?.window, at: d) }
             }
             if let window {
                 (window.sheetOwner ?? window).kept.forget(d)

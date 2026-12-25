@@ -56,6 +56,9 @@ extension Host {
                   from window: NSWindow, modal: Bool, menu: NSMenu?, using commands: any MenuCommands) -> KeyDelivery {
         owner.responderShortcut = nil
         if !lostEdits.isEmpty, lostEditHears(event, in: owner) { return .prevented }
+        if window === owner.window, case .left(let left) = owner.keyFocus.target(ofKeyAt: event.timestamp, in: owner),
+           let result = missKey(event, name: name, code: code, flags: modifiers, for: left as? MissedKeys, in: owner,
+                                modal: modal, menu: menu, using: commands) { return result }
         var flags = modifiers
         let responder = window.firstResponder
         var inText = false

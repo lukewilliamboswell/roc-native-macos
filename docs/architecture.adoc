@@ -924,7 +924,12 @@ A click, a drop or a command of the app keeps the target that it had, and counts
   What comes after the click goes where the person clicked, even when the key
   has moved the focus since. A key also goes to a sheet, an alert or a window that the
   input just before it brought to the front, or to the window below one that has closed,
-  even when nothing had to wait. Once the person works in another window, a key that they
+  even when nothing had to wait. A key that is older than the moment in which the focus moved, because
+  its control had gone, is not for the control that has the focus now, unless a click, a Tab or a `Focus` command chose that one.
+  `KeyFocus` compares the time of the event with that moment, so the rule holds also for a key that came during a long turn, and
+  an event without a time counts as new. `MissedKeys` applies such a key to a copy of the text that has gone, and a
+  sheet shows the copy if it has changed, once the keys that wait have had their turn. Dictated text that waits for a field that
+  has gone comes in the same sheet. Once the person works in another window, a key that they
   pressed before that belongs to the window that they saw. It acts there, also behind
   a sheet, and never on what the person has clicked or is typing since. A command key finds
   its menu item's target there too. When that window has closed, the key counts as
