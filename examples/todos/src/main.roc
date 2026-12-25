@@ -1012,7 +1012,7 @@ task_list = || {
 				{ filter, counts }.Signal.map(|at| Todos.has_any(at.filter, at.counts)),
 				# tag::ordered-list[]
 				|| Ui.ordered_list(
-					{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, border: NoBorder, background: Look.card, tint: Look.stamp, grid: { rows: Solid }, filter: filter.map(Todos.filter_name) },
+					{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, border: NoBorder, background: Look.card, tint: Look.stamp, grid: Look.lines, filter: filter.map(Todos.filter_name) },
 					# A task that the user drags is one step to undo, as with the menu.
 					SelectOne({
 						table: cells.todos,

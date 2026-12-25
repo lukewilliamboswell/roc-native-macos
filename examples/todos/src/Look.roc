@@ -16,7 +16,7 @@ import pf.Ui
 ## A colour for light windows and one for dark ones, as 0xRRGGBB.
 Shade : { light : U32, dark : U32 }
 
-shades : { card : Shade, margin : Shade, ink : Shade, pencil : Shade, pen : Shade, stamp : Shade, late : Shade }
+shades : { card : Shade, margin : Shade, ink : Shade, pencil : Shade, pen : Shade, stamp : Shade, late : Shade, line : Shade }
 shades = {
 	card: { light: 0xFCFDFF, dark: 0x181C2C },
 	margin: { light: 0xE0626B, dark: 0xD9666F },
@@ -25,6 +25,7 @@ shades = {
 	pen: { light: 0x4149C4, dark: 0xA9B1FF },
 	stamp: { light: 0x5A62E0, dark: 0x6F78F0 },
 	late: { light: 0xB3202C, dark: 0xFF9296 },
+	line: { light: 0xC9D6EF, dark: 0x36405E },
 }
 
 ## macOS chooses between the two when the window turns dark.
@@ -57,10 +58,9 @@ Look := [].{
 	heading = { fill: Clear, radius: 0, border: Sides({ colors: All(of(shades.margin)), widths: { bottom: 2 } }), padding: Each({ top: 40, leading: side, trailing: side, bottom: 10 }) }
 
 	## You write a new task on the first line of the card, where a frame around the
-	## field would be one box in another. The pale lines have the system's `Separator`
-	## colour, as those under the tasks do.
+	## field would be one box in another.
 	first_line : Ui.BoxProps
-	first_line = { fill: Clear, radius: 0, border: Sides({ colors: All(Separator), widths: { bottom: 1 } }), padding: Axes({ horizontal: side, vertical: 9 }) }
+	first_line = { fill: Clear, radius: 0, border: Sides({ colors: All(of(shades.line)), widths: { bottom: 1 } }), padding: Axes({ horizontal: side, vertical: 9 }) }
 
 	## The placeholder gets a faint form of the ink.
 	field : Ui.FieldBorder
@@ -77,12 +77,16 @@ Look := [].{
 
 	## The line under the list.
 	footer : Ui.BoxProps
-	footer = { fill: Clear, radius: 0, border: Sides({ colors: All(Separator), widths: { top: 1 } }), padding: Axes({ horizontal: side, vertical: 10 }) }
+	footer = { fill: Clear, radius: 0, border: Sides({ colors: All(of(shades.line)), widths: { top: 1 } }), padding: Axes({ horizontal: side, vertical: 10 }) }
 
 	## The list lies on the card: no frame and no ground of its own, and a line under
 	## each task.
 	card : Ui.Color
 	card = of(shades.card)
+
+	## Pale blue, as on ruled paper. macOS makes it stronger for who asks for more contrast.
+	lines : Ui.GridLines
+	lines = { rows: Solid, tint: Tinted(of(shades.line)) }
 
 	## AppKit adds the rest to the sides of a row, so that the checkboxes are in line.
 	row : Ui.Insets

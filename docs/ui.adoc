@@ -440,7 +440,7 @@ the table gives a different default. Sizes are in points.
 | `PageSelecting(ctx, q, item)`, for `paged_list` | `chosen : Signal(ctx, RowSet(q))`, `line : item -> RowSet.Line` and `on_gesture : HandlerOf(ctx, RowSet.Gesture(q))` (all required), `menu : (Signal(Engine.In(ctx, PageMenu), RowSet.Rows) -> List(Elem(Engine.In(ctx, PageMenu))))`, without items by default, and `drag_out : [Fixed, DragOut({ name, on_drop })] ?? Fixed`, which lets the user xref:files.adoc#drag-files-out[drag the rows out of the app]
 | `AreaBorder` | `[Bezel, NoBorder]`
 | `ColumnWidth` | `[Points(U32), Fill]`
-| `GridLines` | `rows : [NoLine, Solid, Dashed] ?? NoLine, columns : [NoLine, Solid] ?? NoLine`
+| `GridLines` | `rows : [NoLine, Solid, Dashed] ?? NoLine, columns : [NoLine, Solid] ?? NoLine, tint : Tint ?? Standard`
 | `SelectionShape` | `[Automatic, Square, Pill, Rounded(U32)]`
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
@@ -2380,7 +2380,9 @@ and the rows to accessibility clients. See xref:lists.adoc#show-rows-in-a-table[
 `grid` draws AppKit's grid lines in a list or an outline. `grid: { rows: Solid }` has a line under
 each row, and `rows: Dashed` a dotted one. `columns: Solid` divides the columns of a list with
 `columns: Columns(…)`, and does nothing in a list without them. AppKit has no dashed line between
-columns. The lines have the system's separator colour. With the styles `FullWidth` and `Plain`
+columns. The lines have the system's separator colour, or the app's own with
+`tint: Tinted(color)`. With Increase Contrast that colour gets stronger, until it has a contrast
+of 3 to 1 to the `background` of the list. With the styles `FullWidth` and `Plain`
 they go from edge to edge and on through the empty space below the last row. With `Inset` they
 stop short of the edges, and there is none between a selected row and one that is not. In a list
 without columns they then begin at the first text of the row.

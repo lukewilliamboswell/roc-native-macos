@@ -1,5 +1,6 @@
 import AppKit
 @testable import HostCore
+import HostDrawing
 @testable import HostTestSupport
 @testable import RocHost
 
@@ -14,6 +15,9 @@ enum ListLookTests {
         Case("ListLookTests.theHeaderTakesTheBackground") { try theHeaderTakesTheBackground() },
         Case("ListLookTests.linesBeginAtTheFirstText") { try linesBeginAtTheFirstText() },
         Case("ListLookTests.linesGoOnBelowTheRows") { try linesGoOnBelowTheRows() },
+        Case("ListLookTests.linesDivideTheRowsToo") { try linesDivideTheRowsToo() },
+        Case("ListLookTests.linesHaveTheirColor") { try linesHaveTheirColor() },
+        Case("ListLookTests.linesGetStronger") { try linesGetStronger() },
         Case("ListLookTests.linesDivideNamedColumns") { try linesDivideNamedColumns() },
     ]
 
@@ -311,6 +315,112 @@ enum ListLookTests {
                 }
             }
         }
+    }
+
+    /// The colour of the line under the first row and of one below the rows.
+    private static func lineColors(_ kind: String, _ attrs: [(String, String)]) throws -> [NSColor] {
+        var colors: [NSColor] = []
+        try AlertTests.withHost { host in
+            let list = Ruled(kind: kind, host: host)
+            list.open(attrs + [("grid", "solid none")])
+            _ = try list.shades()
+            let scroll = try list.scroll, table = try require(scroll.documentView as? NSTableView, "Missing table.")
+            let picture = try require(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds), "No picture.")
+            scroll.cacheDisplay(in: scroll.bounds, to: picture)
+            let scale = picture.pixelsHigh / Int(scroll.bounds.height)
+            let first = Int(table.rect(ofRow: 0).maxY), last = Int(table.rect(ofRow: 1).maxY)
+            let step = Int(table.rowHeight + table.intercellSpacing.height)
+            for y in [first, last + step] {
+                colors.append(try require(picture.colorAt(x: picture.pixelsWide - 20 * scale, y: (y - 1) * scale)?.usingColorSpace(.sRGB), "No line."))
+            }
+        }
+        return colors
+    }
+
+    /// The app's colour is under the rows and below them, drawn once also if it lets the ground through.
+    private static func linesHaveTheirColor() throws {
+        for kind in ["ui-list", "ui-outline"] {
+            for ground in ["adaptive:FFFFFF:FFFFFF", "clear"] {
+                let colors = try lineColors(kind, [("background", ground), ("grid-tint", "adaptive:00C000:00C000")])
+                try check(colors.allSatisfy { $0.greenComponent > 0.6 && $0.redComponent < 0.5 && $0.blueComponent < 0.5 }, "The lines of a \(kind) on \(ground) are \(colors).")
+            }
+            let faint = try lineColors(kind, [("background", "clear"), ("grid-tint", "separator")])
+            try check(abs(faint[0].alphaComponent - faint[1].alphaComponent) < 0.03, "The lines of a clear \(kind) are \(faint).")
+        }
+    }
+
+    /// The shade of the lines between columns by their place, in each row and at two heights below the rows.
+    private static func columnLines(_ list: Ruled) throws -> [[Int: CGFloat]] {
+        _ = try list.shades()
+        let scroll = try list.scroll, table = try require(scroll.documentView as? NSTableView, "Missing table.")
+        let picture = try require(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds), "No picture.")
+        scroll.cacheDisplay(in: scroll.bounds, to: picture)
+        let scale = picture.pixelsHigh / Int(scroll.bounds.height)
+        let rows: [CGFloat] = (0..<table.numberOfRows).map { scroll.convert(table.rect(ofRow: $0), from: table).midY + 6 }
+        let end = scroll.convert(table.rect(ofRow: table.numberOfRows - 1), from: table).maxY
+        return try (rows + [end + 8, end + 50]).map { y in
+            var found: [Int: CGFloat] = [:]
+            for x in 60..<Int(scroll.bounds.width) - 4 {
+                let color = try require(picture.colorAt(x: x * scale, y: Int(y) * scale)?.usingColorSpace(.sRGB), "No pixel.")
+                let shade = color.alphaComponent * (1 - color.redComponent)
+                if shade > 0.05 { found[x] = shade }
+            }
+            return found
+        }
+    }
+
+    /// The lines between columns go down through the rows and on below them, once and in one colour.
+    private static func linesDivideTheRowsToo() throws {
+        for kind in ["ui-list", "ui-outline"] {
+            for ground in ["adaptive:FFFFFF:FFFFFF", "clear"] {
+                for tint in ["standard", "purple"] {
+                    for line in ["standard", "adaptive:00C000:00C000", "separator"] {
+                        try AlertTests.withHost { host in
+                            let list = Ruled(kind: kind, host: host, hasColumns: true)
+                            list.open([("columns", columns), ("grid", "solid solid"), ("grid-tint", line), ("background", ground), ("tint", tint)])
+                            for when in ["at opening", "with a new row and a wider column"] {
+                                let lines = try columnLines(list), below = try require(lines.last, "No lines.")
+                                let edge = Int(try list.table.rect(ofColumn: 0).maxX)
+                                let isSame = lines.allSatisfy { row in
+                                    row.keys.sorted() == below.keys.sorted() && row.allSatisfy { abs($0.value - (below[$0.key] ?? 0)) < 0.04 }
+                                }
+                                try check(below.keys.contains { abs($0 - edge) <= 1 } && isSame, "A \(kind) on \(ground) with the tint \(tint) and \(line) lines has these between its columns \(when), and an edge at \(edge): \(lines).")
+                                host.apply([0] + list.row(30, high: 24))
+                                // The lines go with the edge of a column that a person makes wider.
+                                try list.table.tableColumns[0].width += 16
+                                host.primaryWindow.window.display()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func level(_ color: NSColor) -> CGFloat {
+        func linear(_ part: CGFloat) -> CGFloat { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        let red: CGFloat = linear(color.redComponent) * 0.2126
+        let green: CGFloat = linear(color.greenComponent) * 0.7152
+        let blue: CGFloat = linear(color.blueComponent) * 0.0722
+        return red + green + blue + 0.05
+    }
+
+    /// With Increase Contrast a line has a contrast of 3 to 1, and one that has it stays as it is.
+    private static func linesGetStronger() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try require(NSAppearance(named: name), "No appearance.")
+            for ground in ["adaptive:FFFFFF:1B2036", "adaptive:808080:808080", "clear"] {
+                for tint in ["adaptive:C9D6EF:36405E", "separator", "yellow"] {
+                    let shown = GridLine.color(ColorWords.color(tint), on: ColorWords.color(ground), in: appearance, contrast: 3)
+                    let behind = GridLine.color(.clear, on: ColorWords.color(ground), in: appearance, contrast: 1)
+                    let levels = [level(shown), level(behind)].sorted(), contrast = levels[1] / levels[0]
+                    try check(contrast >= 3, "A \(tint) line on \(ground) has a contrast of \(contrast) in \(name.rawValue).")
+                }
+            }
+        }
+        let aqua = try require(NSAppearance(named: .aqua), "No appearance.")
+        let kept = GridLine.color(ColorWords.color("adaptive:004000:004000"), on: .white, in: aqua, contrast: 3)
+        try check(abs(kept.greenComponent - 64 / 255) < 0.001 && kept.redComponent == 0, "A strong line became \(kept).")
     }
 
     /// Lines between columns need columns.

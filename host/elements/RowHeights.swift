@@ -178,6 +178,7 @@ extension NSScrollView {
         table.backgroundColor = backgroundColor
         joinPane(table, showing: word)
         table.colorHeader(over: word)
+        table.colorLines()
     }
 
     /// The rows of a sidebar lie on the pane itself, without a frame of their own, and
@@ -221,6 +222,8 @@ protocol RowTable: NSTableView {
     var heights: RowHeights { get }
     /// The colour that the app gave the selected rows.
     var rowTint: NSColor? { get }
+    /// The colour that the app gave the lines.
+    var lineTint: NSColor? { get set }
     /// Whether this would be a source list if its selection had no colour of the app's.
     var isTintedSidebar: Bool { get set }
     /// What the cells of a row need, or the height of a row without cells.
@@ -264,12 +267,19 @@ extension RowTable {
         default: fatal("\(name): unknown grid")
         }
         gridStyleMask = lines
+        lineTint = Host.tint(owner.attrs["grid-tint"])
+        colorLines()
         heights.least = owner.attrs["min-row-height"].map { Host.points($0, "min-row-height") } ?? RowHeights.usualLeast
         switch owner.attrs["stripes"] ?? "plain" {
         case "plain": break
         case "striped": usesAlternatingRowBackgroundColors = true
         default: fatal("\(name): unknown stripes")
         }
+    }
+
+    /// The colour of the lines goes with the background, which can change by itself.
+    func colorLines() {
+        gridColor = lineTint.map { GridLine.color($0, on: backgroundColor) } ?? GridLine.usual
     }
 
     var hasRowLines: Bool { !gridStyleMask.isDisjoint(with: [.solidHorizontalGridLineMask, .dashedHorizontalGridLineMask]) }

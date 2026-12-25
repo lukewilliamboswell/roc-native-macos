@@ -34,7 +34,7 @@ final class ListKind: ElementHandler, ElementKind {
         guard let host else { return false }
         guard let box = n.view as? ListBox else { return false }
         switch name {
-        case "columns", "column-order", "remember", "style", "stripes", "section-headers", "grid", "min-row-height", "tint", "selection-shape":
+        case "columns", "column-order", "remember", "style", "stripes", "section-headers", "grid", "grid-tint", "min-row-height", "tint", "selection-shape":
             host.markChildren(n)
         case "opening-height":
             box.openingHeight = value.map { Double(Host.points($0, name)) } ?? ListBox.usualOpeningHeight

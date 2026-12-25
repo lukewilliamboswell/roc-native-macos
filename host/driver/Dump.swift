@@ -267,7 +267,7 @@ extension WindowHost {
                 head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
                 head += filling(outline.table, outline.widths)
             }
-            head += looks(n, ["border": "bezel", "background": "control-background", "grid": "none none", "min-row-height": "16", "tint": "standard", "selection-shape": "automatic"])
+            head += looks(n, ["border": "bezel", "background": "control-background", "grid": "none none", "grid-tint": "standard", "min-row-height": "16", "tint": "standard", "selection-shape": "automatic"])
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {
                 if let c = box.rowModel.node(at: i) { items.append(.node(c)) } else { items.append(.form("(placeholder)")) }

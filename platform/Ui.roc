@@ -948,10 +948,12 @@ Ui := [].{
 	Columns : [OneColumn, Columns(List(Column))]
 
 	## The lines of a list or an outline: under each row, and between named columns.
-	## Without named columns there are no lines between columns.
+	## Without named columns there are no lines between columns. The usual colour is AppKit's.
+	## Another one gets stronger with Increase Contrast.
 	GridLines := {
 		rows : [NoLine, Solid, Dashed] ?? NoLine,
 		columns : [NoLine, Solid] ?? NoLine,
+		tint : Tint ?? Standard,
 	}
 
 	## The frame around a list, an outline, tiles or a text area. `Bezel` is
@@ -5589,11 +5591,11 @@ expect {
 	usual_ones = [batch_of(|| Ui.list({ label: "Rows" }, Ui.empty())), batch_of(|| Ui.outline({ label: "Tree" }, Ui.empty())), batch_of(|| Ui.tiles({ label: "Tiles", tile_size: { width: 40, height: 20 } }, Ui.empty()))]
 	own_tiles = batch_of(|| Ui.tiles({ label: "Tiles", tile_size: { width: 40, height: 20 }, tint: Tinted(Purple), selection_shape: Rounded(6) }, Ui.empty()))
 	others = [
-		batch_of(|| Ui.list({ label: "Rows", grid: { rows: Solid, columns: Solid }, min_row_height: 40, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
-		batch_of(|| Ui.outline({ label: "Tree", grid: { rows: Solid, columns: Solid }, min_row_height: 40, stripes: Striped, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
+		batch_of(|| Ui.list({ label: "Rows", grid: { rows: Solid, columns: Solid, tint: Tinted(Teal) }, min_row_height: 40, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
+		batch_of(|| Ui.outline({ label: "Tree", grid: { rows: Solid, columns: Solid, tint: Tinted(Teal) }, min_row_height: 40, stripes: Striped, tint: Tinted(Purple), selection_shape: Pill }, Ui.empty())),
 	]
 	usual_ones.all(|batch| !batch.contains("grid") and !batch.contains("row-height") and !batch.contains("tint") and !batch.contains("selection-shape") and !batch.contains("stripes"))
-		and others.all(|batch| batch.contains("grid") and batch.contains("solid solid") and batch.contains("min-row-height") and batch.contains("40") and batch.contains("tint") and batch.contains("purple") and batch.contains("selection-shape") and batch.contains("pill"))
+		and others.all(|batch| batch.contains("grid") and batch.contains("solid solid") and batch.contains("grid-tint") and batch.contains("teal") and batch.contains("min-row-height") and batch.contains("40") and batch.contains("tint") and batch.contains("purple") and batch.contains("selection-shape") and batch.contains("pill"))
 		and own_tiles.contains("selection-shape") and own_tiles.contains("rounded:6")
 }
 
@@ -5644,6 +5646,7 @@ expect {
 add_rows : List(Engine.Attr(ctx)), Ui.GridLines, U32, Ui.Tint, Ui.SelectionShape -> List(Engine.Attr(ctx))
 add_rows = |attrs, grid, min_row_height, tint, selection_shape|
 	add_set(attrs, "grid", ListWords.grid_word(grid.rows, grid.columns), usual.grid)
+		|> add_set("grid-tint", tint_word(grid.tint), usual.tint)
 		|> add_set("min-row-height", min_row_height.to_str(), usual.min_row_height)
 		|> add_set("tint", tint_word(tint), usual.tint)
 		|> add_set("selection-shape", ListWords.selection_shape_word(selection_shape), usual.selection_shape)

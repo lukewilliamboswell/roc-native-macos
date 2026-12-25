@@ -76,7 +76,7 @@
                          (text "To-Do" :color adaptive:1f2650:e6eaf9 :text-style large-title :weight bold))
                        (vstack :views 5
                          (form :views 1
-                           (box :border "sides:0 0 1 0:separator" :fill clear
+                           (box :border "sides:0 0 1 0:adaptive:c9d6ef:36405e" :fill clear
                              (hstack :views 2
                                (text-field "" :border none :color adaptive:1f2650:e6eaf9)
                                (button "Add" :tint adaptive:5a62e0:6f78f0))))
@@ -84,7 +84,7 @@
                            (vstack :views 2
                              (segmented :items ("All" "Active" "Done") :selected "Done" :tint adaptive:5a62e0:6f78f0)
                              (checkbox "Mark all as done" :checked mixed :tint adaptive:5a62e0:6f78f0))
-                           (list :rows 2 :with-views 2 :height 414 :visible-from 0 :visible-to 1 :background adaptive:fcfdff:181c2c :border none :grid "solid none" :tint adaptive:5a62e0:6f78f0
+                           (list :rows 2 :with-views 2 :height 414 :visible-from 0 :visible-to 1 :background adaptive:fcfdff:181c2c :border none :grid "solid none" :grid-tint adaptive:c9d6ef:36405e :tint adaptive:5a62e0:6f78f0
                              (row :views 4
                                (checkbox "Buy milk" :checked #t :tint adaptive:5a62e0:6f78f0)
                                (editable-text "Buy milk")
@@ -99,7 +99,7 @@
                                  (button "Remove Read a chapter"))
                                (popover :presentation dismissed
                                  (button "Details for Read a chapter")))))
-                         (box :border "sides:1 0 0 0:separator" :fill clear
+                         (box :border "sides:1 0 0 0:adaptive:c9d6ef:36405e" :fill clear
                            (hstack :views 8
                              (text "3 of 5 left" :color adaptive:59627f:a6b0ce :design monospaced-digits :text-style subheadline)
                              (status-text "" :color adaptive:b3202c:ff9296)

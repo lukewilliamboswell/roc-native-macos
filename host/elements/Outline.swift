@@ -6,6 +6,7 @@ final class OutlineTable: NSOutlineView, RowTable {
     weak var outline: OutlineBox?
     let heights = RowHeights()
     var isTintedSidebar = false
+    var lineTint: NSColor?
     var rowTint: NSColor? { outline?.rowViews.tint }
 
     override func layout() {

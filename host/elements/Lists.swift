@@ -244,6 +244,7 @@ final class ListTable: NSTableView, RowTable {
     weak var list: ListBox?
     let heights = RowHeights()
     var isTintedSidebar = false
+    var lineTint: NSColor?
     var rowTint: NSColor? { list?.rowViews.tint }
 
     override func layout() {
