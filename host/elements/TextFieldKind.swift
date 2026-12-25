@@ -193,8 +193,8 @@ extension Host {
             field.drawsBackground = background != "clear" && !(field is NSSearchField)
             field.backgroundColor = Self.color(background)
             let own = n.attrs["color"].map(Self.color)
-            // AppKit fades its own colour itself, but not that of tokens.
-            field.textColor = !field.isEnabled && (own != nil || field is TokenField) ? Self.faded(own ?? .controlTextColor, in: field) : own ?? .controlTextColor
+            // AppKit fades its own colour itself, and the cell of tokens fades both.
+            field.textColor = own.map { field.isEnabled || field is TokenField ? $0 : Self.faded($0, in: field) } ?? .controlTextColor
         }
     }
 
@@ -213,13 +213,9 @@ extension Host {
 
     /// The colour that shows the text of a field that can't be used as faint as `fadedTitle` shows a title.
     /// Without a bezel AppKit draws a text twice, over itself, but that of a combo box once. It halves a
-    /// colour in a field that can't be used, but not in tokens.
+    /// colour in a field that can't be used.
     private static func faded(_ color: NSColor, in field: NSTextField) -> NSColor {
-        switch field {
-        case is NSComboBox: faint(color) { CGFloat(ButtonFace.disabledOpacity * 2) }
-        case is TokenField: faint(color) { twice / 2 }
-        default: fadedTwice(color)
-        }
+        field is NSComboBox ? faint(color) { CGFloat(ButtonFace.disabledOpacity * 2) } : fadedTwice(color)
     }
 
     private nonisolated static let twice = CGFloat(2 * (1 - (1 - ButtonFace.disabledOpacity).squareRoot()))

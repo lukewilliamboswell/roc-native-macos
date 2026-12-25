@@ -241,6 +241,30 @@ enum TintTests {
                 try check(!picker.isEnabled && picker.cell?.isEnabled == false && !picker.isAccessibilityEnabled(), "A picture of the disabled \(style) enables it.")
             } }
         },
+        Case("TintTests.aDisabledTokenFadesWithItsFill") {
+            for (border, style) in [("bezel", "standard"), ("none", "standard"), ("none", "squared"), ("none", "plain-squared")] { try withControl("token-field") { host, node in
+                let field = try require(node.view as? TokenField, "Expected a token field.")
+                for (name, value) in [("border", border), ("style", style), ("tokens", "HHHH")] { host.setAttr(node, name, value) }
+                field.appearance = NSAppearance(named: .aqua)
+                field.frame = NSRect(x: 0, y: 0, width: 120, height: 24)
+                // The least bright part of a pixel, on white.
+                @MainActor func dark() throws -> [Double] { try pixels(field).map { 1 - $0.alpha * (1 - min($0.red, $0.green, $0.blue)) } }
+                let usual = try dark()
+                host.setAttr(node, "enabled", "false")
+                let shown = try dark(), wide = shown.count / 24 / (shown.count == 120 * 24 ? 1 : 2)
+                // Inside the bezel, which AppKit fades itself.
+                let inside = usual.indices.filter { at in
+                    let (x, y) = (at % wide, at / wide), edge = shown.count == 120 * 24 ? 3 : 6
+                    return x >= edge && x < wide - edge && y >= edge && y < shown.count / wide - edge
+                }
+                try check(inside.contains { usual[$0] < 0.4 }, "The \(style) token shows nothing.")
+                for at in inside {
+                    try check(abs((1 - shown[at]) - (1 - usual[at]) * ButtonFace.disabledOpacity) < 0.05,
+                              "A pixel of the disabled \(style) token (\(border)) is \(shown[at]) in the place of \(usual[at]).")
+                }
+                try check(!field.isEnabled && field.cell?.isEnabled == false && !field.isAccessibilityEnabled(), "A picture of the field enables it.")
+            } }
+        },
         Case("TintTests.aProgressBarHasItsTintInTheShapeOfAppKit") {
             for front in [true, false] { for (size, progress) in [("regular", "2/5"), ("small", "2/5"), ("regular", "1/50"), ("regular", "5/5"), ("regular", "0/5")] {
                 let host = HostSplitTests.makeHost(nativeKeys: true)

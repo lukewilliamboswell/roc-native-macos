@@ -189,8 +189,24 @@ private final class SearchCell: NSSearchFieldCell {
     }
 }
 
-/// The cell of `TokenField`.
+/// The cell of `TokenField`. AppKit fades the text of a token that can't be used and not its fill, and without a
+/// bezel it fades neither the colour of the app's own. So it draws the tokens like ones that can be used,
+/// and the cell fades them. Plain tokens in a bezel stay as faint as the text of the other fields in one.
 final class TokenFieldCell: NSTokenFieldCell {
+    private var drawsEnabled = false
+
+    override var isEnabled: Bool {
+        get { drawsEnabled || super.isEnabled }
+        set { super.isEnabled = newValue }
+    }
+
+    override func drawInterior(withFrame frame: NSRect, in view: NSView) {
+        guard !isEnabled, !(isBezeled && tokenStyle == .plainSquared) else { return super.drawInterior(withFrame: frame, in: view) }
+        drawsEnabled = true
+        defer { drawsEnabled = false }
+        Self.faded { super.drawInterior(withFrame: frame, in: view) }
+    }
+
     override func edit(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
         super.edit(withFrame: frame, in: view, editor: editor, delegate: delegate, event: event)
         lend(editor, view)
