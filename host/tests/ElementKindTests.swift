@@ -761,7 +761,7 @@ enum ElementKindTests {
             case let scroll as ScrollBox: words.append("\(scroll.axis) \(String(describing: node.item?.children.first?.stack))")
             case let tiles as TilesBox:
                 let flow = tiles.collection.collectionViewLayout as? NSCollectionViewFlowLayout
-                words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset))")
+                words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset)) \(String(describing: tiles.tint))")
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
                 words.append(rows(list.table, list.rowViews))
@@ -1018,11 +1018,11 @@ enum ElementKindTests {
                 && view.table.gridStyleMask == .solidHorizontalGridLineMask && view.table.heights.least == 40
         },
         Fixture("tiles", TilesBox.self, layout: [("opening-height", "91"), ("window-start", "0"), ("view-rows", "3"), ("border", "none")],
-                paint: [("label", "Tiles"), ("background", "teal")],
+                paint: [("label", "Tiles"), ("background", "teal"), ("tint", "purple")],
                 model: [("tile-size", "80 48"), ("spacing", "10"), ("line-spacing", "11"), ("padding", "1 2 3 4")]) { host, node, view in
             host.refresh(node)
             let layout = view.collection.collectionViewLayout as? NSCollectionViewFlowLayout
-            return layout?.itemSize == NSSize(width: 80, height: 48) && layout?.minimumLineSpacing == 11
+            return layout?.itemSize == NSSize(width: 80, height: 48) && layout?.minimumLineSpacing == 11 && view.tint == .systemPurple
                 && view.collection.accessibilityLabel() == "Tiles" && view.borderType == .noBorder
                 && view.collection.backgroundColors == [.systemTeal]
         },

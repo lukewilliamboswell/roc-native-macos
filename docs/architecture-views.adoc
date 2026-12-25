@@ -792,6 +792,9 @@ the least height of a row that is no section header, in points; `16` if it is mi
 `tint` (list, `ui-outline`)::
 the colour of the selected rows while the list has the focus: a colour, or `standard` if it is missing. The host recolours what `NSTableRowView.drawSelection(in:)` draws.
 
+`tint` (`ui-tiles`)::
+the colour of the ring around the selected tile while the grid has the focus: a colour, or `standard` if it is missing. The host draws the selection, because `NSCollectionView` has none of its own.
+
 `stripes` (list, `ui-outline`)::
 `plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
 

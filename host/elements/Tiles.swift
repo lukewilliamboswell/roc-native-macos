@@ -2,6 +2,37 @@ import AppKit
 import HostCore
 import HostObserve
 
+/// The selection of a tile, behind its content. It reaches into the gaps around the
+/// tile, which stay empty space for a click.
+@MainActor
+private final class TileSelection: NSView {
+    weak var tiles: TilesBox?
+
+    init() {
+        super.init(frame: .zero)
+        autoresizingMask = [.width, .height]
+    }
+
+    required init?(coder: NSCoder) { fatal("TileSelection is not archived") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    // AppKit draws no selection in a collection. As in Finder and Photos, the content keeps
+    // its colours on a grey ground, and a ring shows that the grid has the keyboard.
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = min(8, bounds.width / 4, bounds.height / 4)
+        NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        guard let tiles, tiles.hasFocus else { return }
+        let line: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 2
+        let inner = max(0, radius - line / 2)
+        let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2), xRadius: inner, yRadius: inner)
+        ring.lineWidth = line
+        (tiles.tint ?? .controlAccentColor).setStroke()
+        ring.stroke()
+    }
+}
+
 @MainActor
 private final class TileView: RegionView {
     override var isFixed: Bool { true }
@@ -10,10 +41,28 @@ private final class TileView: RegionView {
     var selected = false {
         didSet {
             if selected != oldValue {
-                needsDisplay = true
+                showSelection()
                 setAccessibilitySelected(selected)
             }
         }
+    }
+    private let selection = TileSelection()
+    /// What the app put in the tile.
+    var content: NSView? { subviews.first { $0 !== selection } }
+
+    func hold(_ view: NSView, _ item: LayoutItem, in tiles: TilesBox) {
+        // What doesn't fit in the tile doesn't reach out of it.
+        view.clipsToBounds = true
+        hold(view, item)
+        selection.tiles = tiles
+        showSelection()
+    }
+
+    func showSelection() {
+        guard selected, let tiles = selection.tiles else { return selection.removeFromSuperview() }
+        selection.frame = bounds.insetBy(dx: -tiles.selectionRoom.width, dy: -tiles.selectionRoom.height)
+        selection.needsDisplay = true
+        if selection.superview !== self { addSubview(selection, positioned: .below, relativeTo: content) }
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -36,14 +85,6 @@ private final class TileView: RegionView {
         tiles.select(tile)
         return true
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        if selected {
-            NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
-            NSBezierPath(rect: bounds).fill()
-        }
-    }
 }
 
 @MainActor
@@ -52,7 +93,8 @@ private final class TileItem: NSCollectionViewItem {
 
     override func loadView() {
         let tile = TileView()
-        tile.clipsToBounds = true
+        // The selection reaches out of the tile.
+        tile.clipsToBounds = false
         tile.setAccessibilityElement(true)
         tile.setAccessibilityRole(.cell)
         view = tile
@@ -76,6 +118,18 @@ private final class TileClip: NSClipView {
 private final class TileCollection: NSCollectionView {
     weak var tiles: TilesBox?
     nonisolated override var isFlipped: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        tiles?.showFocus()
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        tiles?.showFocus()
+        return true
+    }
 
     override func accessibilityChildren() -> [Any]? {
         // AppKit's own list children omit the views supplied by tile items.
@@ -118,6 +172,11 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     private let clip = TileClip()
     private let flow = NSCollectionViewFlowLayout()
     var collection: NSCollectionView { tiles }
+    /// The colour of the ring around the selected tile, or nil for the accent colour.
+    var tint: NSColor? { didSet { showFocus() } }
+    /// The most room that a selected tile has around its content.
+    private static let mostRoom: CGFloat = 4
+    fileprivate private(set) var selectionRoom = NSSize.zero
     lazy var rowModel = RowModel(presenter: self, rebuildOnStructure: true, post: { [weak host] job in
         host?.post(job)
     }, isActive: { [weak self, weak host] owner in
@@ -204,6 +263,8 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         flow.minimumInteritemSpacing = Host.points(owner.attrs["spacing"] ?? "8", "tile spacing")
         flow.minimumLineSpacing = Host.points(owner.attrs["line-spacing"] ?? "8", "tile line spacing")
         flow.sectionInset = padding
+        selectionRoom = NSSize(width: min(Self.mostRoom, flow.minimumInteritemSpacing / 2, padding.left, padding.right),
+                               height: min(Self.mostRoom, flow.minimumLineSpacing / 2, padding.top, padding.bottom))
         configured = true
         updateWidth()
     }
@@ -260,6 +321,19 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { rowModel.endWait() }
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.removeObserver(self, name: name, object: nil)
+            if let window { center.addObserver(self, selector: #selector(windowKeyChanged), name: name, object: window) }
+        }
+    }
+
+    @objc private func windowKeyChanged() { showFocus() }
+
+    fileprivate var hasFocus: Bool { window?.isKeyWindow == true && window?.firstResponder === collection }
+
+    fileprivate func showFocus() {
+        for path in collection.selectionIndexPaths { (collection.item(at: path)?.view as? TileView)?.showSelection() }
     }
 
     var rowCount: Int { rowModel.total }
@@ -291,7 +365,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool {
         guard let item = collection.item(at: path(index)) as? TileItem else { return false }
-        return item.row !== expected || (expected != nil && item.view.subviews.first !== expected.flatMap { host?.shownView($0) })
+        return item.row !== expected || (expected != nil && (item.view as? TileView)?.content !== expected.flatMap { host?.shownView($0) })
     }
 
     private func path(_ index: Int) -> IndexPath { IndexPath(item: index, section: 0) }
@@ -361,7 +435,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         }
         item.row = nil
         (item.view as? TileView)?.tile = nil
-        for view in item.view.subviews {
+        if let view = (item.view as? TileView)?.content {
             rememberFocus(whenRemoving: view)
             view.removeFromSuperview()
             refreshFocusLoop()
@@ -396,13 +470,13 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
             cell.tiles = self
         }
         hosts[id] = item
-        (item.view as? TileView)?.hold(view, content)
+        (item.view as? TileView)?.hold(view, content, in: self)
         refreshFocusLoop()
     }
 
     func refreshCell(_ row: Node) {
         guard !reloadDeferred, let item = hosts[ObjectIdentifier(row)],
-              host?.shownView(row) !== item.view.subviews.first, !deferReload(in: item.view) else { return }
+              host?.shownView(row) !== (item.view as? TileView)?.content, !deferReload(in: item.view) else { return }
         attach(row, to: item)
     }
 

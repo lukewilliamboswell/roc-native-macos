@@ -2610,6 +2610,7 @@ When the grid narrows it keeps at least one tile per line.
 | `padding` | `Zero` | Insets around the whole grid
 | `border` | `Bezel` | `NoBorder` leaves out <<frameless,AppKit's frame>>
 | `background` | `ControlBackground` | Colour behind the tiles
+| `tint` | `Standard` | `Tinted(color)` gives the ring around the selected tile this colour in place of the accent colour
 | `opening_height` | `320` | Preferred opening height in points
 | `height` | `AtLeast(120)` | Bounds of the height
 | `width` | `FillAtLeast(240)` | Bounds of the width
@@ -2618,7 +2619,11 @@ When the grid narrows it keeps at least one tile per line.
 
 `Ui.tile(props, children)` stacks its children vertically. In
 `Ui.TileProps`, supply a `selected` signal (`Selected` or `Unselected`)
-and an `on_select` handler. Only one tile can be selected. The highlight
+and an `on_select` handler. Only one tile can be selected. It has a grey
+ground, which leaves the colours of its content as they are, and a ring while
+the grid has the keyboard focus in the active window. Both reach up to 4 points
+into the gaps and the `padding`, so give a grid a `padding` of 4 or more.
+Without it they end where the tile does. The highlight
 follows the signal, so the app can refuse a change. The arrow keys move
 across and between lines. Set `on_activate` to `Handled(handler)` for
 Return or a double-click. It defaults to `Ignored`.

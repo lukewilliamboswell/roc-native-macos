@@ -1426,6 +1426,8 @@ Ui := [].{
 		)
 
 	## The accessible name, tile dimensions and layout of a scrolling grid.
+	## `tint` is the colour of the ring around the selected tile while the grid has
+	## the keyboard focus. The selection reaches up to 4 points into the gaps and `padding`.
 	TilesProps(ctx) := {
 		label : Signal(ctx, Str),
 		tile_size : TileSize,
@@ -1434,6 +1436,7 @@ Ui := [].{
 		padding : Insets ?? Zero,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? ControlBackground,
+		tint : Tint ?? Standard,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		opening_height : U32 ?? 320,
 		height : Length ?? AtLeast(120),
@@ -1449,6 +1452,7 @@ Ui := [].{
 				.append(Engine.attr_s("label", props.label.map(label_attr_word)))
 				|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
 				|> add_area(props.border, props.background, usual.list_background)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_handler("deselect", props.on_deselect),
 			[items],
 		)
@@ -1480,6 +1484,7 @@ Ui := [].{
 						.append(Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_tiles: invalid window \"${asked}\"")))
 						|> add_tile_layout(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height)
 						|> add_area(props.border, props.background, usual.list_background)
+						|> add_set("tint", tint_word(props.tint), usual.tint)
 						|> add_handler(
 							"deselect",
 							match props.on_deselect {

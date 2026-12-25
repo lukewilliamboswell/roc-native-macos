@@ -2127,7 +2127,7 @@ frameless = || {
 					),
 					framed(
 						Ui.tiles(
-							{ label: "Leaves", tile_size: { width: 70, height: 40 }, padding: All(12), border: NoBorder, background: Clear, width: Fill, height: Fixed(150) },
+							{ label: "Leaves", tile_size: { width: 70, height: 40 }, padding: All(12), border: NoBorder, background: Clear, tint: Tinted(Purple), width: Fill, height: Fixed(150) },
 							rows(["Oak", "Elm", "Ash"], |name| name, |name, { selected, on_select }| Ui.tile({ selected, on_select }, [Ui.text(name, {})])),
 						),
 					),

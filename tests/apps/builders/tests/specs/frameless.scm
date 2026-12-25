@@ -19,6 +19,7 @@
     (press "Tab")
     (press "ArrowRight")
     (expect-selected (within (tiles "Leaves") (tile "Elm")) true)
+    (screenshot "frameless-tiles")
     (fill (text-area "Note") "Elms have oval leaves.")
     (expect-text (text-area "Note") "Elms have oval leaves.")
     (screenshot "frameless")
@@ -45,7 +46,7 @@
                            (outline-row :depth 1 :disclosure leaf :selected #t
                              (text "Elm"))))
                        (box :border line:1:separator :fill adaptive:dcebfa:1d3a57 :frame (12 174 262 150)
-                         (tiles :tiles 3 :with-views 3 :per-line 3 :selected 1 :height 150 :visible-from 0 :visible-to 2 :background clear :border none
+                         (tiles :tiles 3 :with-views 3 :per-line 3 :selected 1 :height 150 :visible-from 0 :visible-to 2 :background clear :border none :tint purple
                            (tile
                              (text "Oak"))
                            (tile :selected #t

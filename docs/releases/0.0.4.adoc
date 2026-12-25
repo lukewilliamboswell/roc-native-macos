@@ -1271,3 +1271,6 @@ out AppKit's frame, and a `background` colour.
 The list builders and `Ui.outline` take `grid` for lines between rows and columns, and `min_row_height`. `Ui.outline` takes `stripes`.
 
 Lists and outlines take `tint` for the colour of their selected rows.
+
+A selected tile has round corners, room around its content, and a ring while the grid has the keyboard focus. `Ui.tiles` and
+`Ui.table_tiles` take `tint` for the colour of the ring.

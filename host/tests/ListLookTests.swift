@@ -10,6 +10,7 @@ enum ListLookTests {
         Case("ListLookTests.contentReachesTheEdges") { try contentReachesTheEdges() },
         Case("ListLookTests.rowsKeepInsideTheCornersOfTheirBox") { try rowsKeepInsideTheCornersOfTheirBox() },
         Case("ListLookTests.rowsHaveALeastHeight") { try rowsHaveALeastHeight() },
+        Case("ListLookTests.aSelectedTileHasRoomAndARing") { try aSelectedTileHasRoomAndARing() },
         Case("ListLookTests.linesDivideNamedColumns") { try linesDivideNamedColumns() },
     ]
 
@@ -74,6 +75,40 @@ enum ListLookTests {
                 let (right, bottom) = (picture.pixelsWide - 1, picture.pixelsHigh - 1)
                 let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)].map { picture.colorAt(x: $0.0, y: $0.1)?.alphaComponent ?? -1 }
                 try check(corners == [0, 0, 0, 0] && picture.colorAt(x: right / 2, y: 2)?.alphaComponent == 1, "With the shadow \(shadow), the corners of a \(kind) have the opacity \(corners).")
+            }
+        }
+    }
+
+    /// The selection reaches into the padding and the gaps, and the content stays where the
+    /// app put it. The ring is there only while the tiles have the keyboard.
+    private static func aSelectedTileHasRoomAndARing() throws {
+        for (padding, room) in [("12 12 12 12", 4), ("0 0 0 0", 0)] as [(String, CGFloat)] {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                host.apply(batch("ui-tiles", [("border", "none"), ("padding", padding), ("background", "adaptive:ffffff:ffffff"), ("tint", "adaptive:008000:008000")]))
+                host.sync()
+                let window = try require(host.primaryWindow.window as? HostWindow, "Missing window."), tiles = try require(host.node(2).view as? TilesBox, "Missing tiles.")
+                window.contentView?.layoutSubtreeIfNeeded()
+                let tile = try require(tiles.visibleCells().first, "Missing tile."), content = try require(tile.subviews.last, "Missing content.")
+                let selection = try require(tile.subviews.first { $0 !== content }, "Missing selection.")
+                let edge: CGFloat = padding == "0 0 0 0" ? 0 : 12
+                let around = NSRect(x: edge, y: edge, width: 40, height: 20).insetBy(dx: -room, dy: -room)
+                try check(content.convert(content.bounds, to: tiles.collection) == NSRect(x: edge, y: edge, width: 40, height: 20),
+                          "The content is at \(content.convert(content.bounds, to: tiles.collection)).")
+                try check(selection.convert(selection.bounds, to: tiles.collection) == around, "The selection is at \(selection.frame) of its tile.")
+                /// The green and the red at the middle of the upper edge, and the red at the corner.
+                @MainActor func look(isKey: Bool) throws -> (green: CGFloat, red: CGFloat, corner: CGFloat) {
+                    window.pictured = (isKey, isKey)
+                    defer { window.pictured = nil }
+                    let picture = try require(selection.bitmapImageRepForCachingDisplay(in: selection.bounds), "No picture.")
+                    selection.cacheDisplay(in: selection.bounds, to: picture)
+                    let top = try require(picture.colorAt(x: picture.pixelsWide / 2, y: 1)?.usingColorSpace(.sRGB), "No colour.")
+                    return (top.greenComponent, top.redComponent, picture.colorAt(x: 0, y: 0)?.alphaComponent ?? 1)
+                }
+                let away = try look(isKey: true)
+                _ = window.makeFirstResponder(tiles.collection)
+                let focused = try look(isKey: true), behind = try look(isKey: false)
+                try check(focused.green - focused.red > 0.2 && focused.corner < 0.5, "With the focus the edge is \(focused).")
+                try check(abs(away.green - away.red) < 0.02 && abs(behind.green - behind.red) < 0.02, "Without the focus the edge is \(away), and \(behind) in a window behind.")
             }
         }
     }
