@@ -80,6 +80,7 @@ Samples := [].{
 			GroupBox => Ui.group_box({ title: Engine.const(title), width: Fill }, parts)
 			Titled(box) => Ui.vstack({ spacing: theme.space.title, align: Fill, width: Fill }, [heading, Ui.box(box, parts)])
 			Card(box) => Ui.box(box, Ui.vstack({ spacing: theme.space.parts, align: Fill, width: Fill }, [heading, parts]))
+			Barred({ box, bar, inside }) => Ui.box(box, Ui.vstack({ spacing: 0, align: Fill, width: Fill }, [Ui.box(bar, heading), Ui.box(inside, parts)]))
 		}
 	}
 

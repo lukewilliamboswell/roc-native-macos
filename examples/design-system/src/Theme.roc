@@ -62,7 +62,8 @@ Theme := {
 
 	## How samples that belong together are held: by AppKit’s group box, by a box of the
 	## theme under their title, or by one around both. The box can be no more than a line.
-	group : [GroupBox, Titled(Ui.BoxProps), Card(Ui.BoxProps)],
+	## With `Barred`, the title is on a bar across the top of the box.
+	group : [GroupBox, Titled(Ui.BoxProps), Card(Ui.BoxProps), Barred({ box : Ui.BoxProps, bar : Ui.BoxProps, inside : Ui.BoxProps })],
 
 	## A framed item, and a word in a frame.
 	card : Ui.BoxProps,
@@ -87,11 +88,11 @@ Theme := {
 	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, button : Ui.Bezel, main : Ui.Bezel, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
 }.{
 
-	Name : [System, Studio, Paper, Playful, Sorbet]
+	Name : [System, Studio, Paper, Playful, Sorbet, Retro]
 
 	## In the order of the menu.
 	names : List(Name)
-	names = [System, Studio, Paper, Playful, Sorbet]
+	names = [System, Studio, Paper, Playful, Sorbet, Retro]
 
 	named : Name -> Theme
 	named = |name| match name {
@@ -100,6 +101,7 @@ Theme := {
 		Paper => paper
 		Playful => playful
 		Sorbet => sorbet
+		Retro => retro
 	}
 
 	word : Name -> Str
@@ -109,6 +111,7 @@ Theme := {
 		Paper => "Paper"
 		Playful => "Playful"
 		Sorbet => "Sorbet"
+		Retro => "Retro"
 	}
 
 	## The theme as one group or one category has it: the colours of the theme go round
@@ -457,6 +460,66 @@ main_capsule = |fill, while_held| capsule(fill, white, while_held)
 white : Ui.Color
 white = Adaptive({ light: 0xFFFFFF, dark: 0xFFFFFF })
 
+## A desktop of the nineties: square silver panels on teal, each with a bar for its title, and edges
+## that catch the light from the top left. In the dark it is the same decade at night, with neon on deep purple.
+retro : Theme
+retro = {
+	{ light, shade, .. } = retro_shades
+	edges = |above, below, width| Sides({ colors: Each({ top: of(above), leading: of(above), bottom: of(below), trailing: of(below) }), widths: { top: width, leading: width, bottom: width, trailing: width } })
+	raised = Ui.BoxProps.{ fill: Solid(of(retro_shades.panel)), border: edges(light, shade, 2), radius: 0 }
+	sunken = Ui.BoxProps.{ fill: Solid(of(retro_shades.field)), border: edges(shade, light, 2), radius: 0 }
+	face = |fill, title| Ui.ButtonFace.{ fill: Solid(of(fill)), border: edges(light, shade, 2), radius: 0, color: of(title), pressed: Look({ fill: Solid(of(fill)), border: edges(shade, light, 2), color: of(title) }) }
+	plain = Ui.TextProps.{ color: of(retro_shades.label) }
+	quiet = { ..plain, color: of(retro_shades.secondary) }
+	{
+		palette: { secondary: of(retro_shades.secondary), line: of(shade), raised: of(retro_shades.raised), brand: of(retro_shades.brand), brand_bezel: of(retro_shades.bezel), danger: of(retro_shades.danger), symbol: of(retro_shades.brand), board: { one: of(retro_shades.field), other: of(retro_shades.raised) } },
+		colours: [],
+		design: Inherited,
+		type: {
+			title: { style: Title1, weight: Heavy, color: of(retro_shades.on_bar) },
+			summary: { weight: Medium, color: of(retro_shades.on_bar), overflow: Wrap, width: Fill },
+			heading: { size: Fixed(12), weight: Bold, color: of(retro_shades.on_bar) },
+			subheading: { ..plain, style: Title3, weight: Bold },
+			sample: { ..plain, style: Title3 },
+			name: { ..plain, weight: Bold },
+			body: plain,
+			quiet,
+			note: { ..quiet, overflow: Wrap, width: Fill },
+			said: quiet,
+			caption: { ..quiet, style: Subheadline },
+			number: { size: Fixed(12), weight: Bold, design: Monospaced, color: of(retro_shades.brand) },
+			code: { ..quiet, style: Subheadline, design: Monospaced },
+		},
+		window: Solid(of(retro_shades.panel)),
+		sidebar: Solid(of(retro_shades.panel)),
+		divider: Tinted(of(shade)),
+		space: { page: { top: 14, sides: 14, bottom: 18 }, groups: 14, title: 0, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
+		header: { fill: Gradient({ colors: [of(retro_shades.dawn), of(retro_shades.dusk)], direction: ToTrailing }), border: edges(light, shade, 2), radius: 0, padding: Axes({ horizontal: 14, vertical: 10 }), width: Fill },
+		banner: NoBanner,
+		desk: { fill: Gradient({ colors: [of(retro_shades.desk), of(retro_shades.desk_below)] }), border: edges(shade, light, 2), radius: 0, padding: All(2), width: Fill, height: Fill },
+		sheet: { ..raised, padding: All(12), width: Fill, height: Fill },
+		group: Barred({
+			box: { ..raised, shadow: DropShadow({ blur: 0, down: 4, across: 4, opacity: 0.35 }), padding: All(4), width: Fill },
+			bar: { fill: Solid(of(retro_shades.bar)), radius: 0, padding: Axes({ horizontal: 8, vertical: 3 }), width: Fill },
+			inside: { fill: Clear, radius: 0, padding: All(10), width: Fill },
+		}),
+		card: { ..raised, padding: Axes({ horizontal: 10, vertical: 6 }) },
+		tag: { fill: Solid(of(retro_shades.tag)), border: Line({ color: of(retro_shades.shade), width: 1 }), radius: 0, padding: Axes({ horizontal: 8, vertical: 3 }) },
+		field: { border: NoBorder({ color: of(retro_shades.label) }), box: { ..sunken, padding: Axes({ horizontal: 8, vertical: 5 }) }, every: Bool.True },
+		rows: {
+			selection: Square,
+			frame: Framed({ ..sunken, padding: All(2), width: Fill, height: Fill }),
+			border: NoBorder,
+			background: of(retro_shades.field),
+			grid: {},
+			tint: Tinted(of(retro_shades.bezel)),
+			least_height: 22,
+			padding: Axes({ horizontal: 4, vertical: 2 }),
+		},
+		control: { size: Regular, tint: Tinted(of(retro_shades.brand)), bezel: Tinted(of(retro_shades.bezel)), button: Face(face(retro_shades.panel, retro_shades.label)), main: Face(face(retro_shades.bezel, retro_shades.on_bar)), menu: Face(face(retro_shades.panel, retro_shades.label)), tokens: PlainSquared, setting: Checkbox },
+	}
+}
+
 ## One colour for a light window and one for a dark one.
 Shade : { light : U32, dark : U32 }
 
@@ -509,6 +572,29 @@ playful_shades = {
 	label: { light: 0x241C45, dark: 0xF3EFFF },
 	secondary: { light: 0x5D5480, dark: 0xBDB3E0 },
 	danger: { light: 0xC4281C, dark: 0xFF8A80 },
+}
+
+## Silver, teal and navy, with purple for values. At night the panels are deep purple on a dark teal, the bars violet,
+## and cyan and magenta glow. `light` and `shade` are the two edges of a panel, and what stands on a bar has the colour `on_bar`.
+retro_shades : { desk : Shade, desk_below : Shade, panel : Shade, raised : Shade, field : Shade, light : Shade, shade : Shade, bar : Shade, on_bar : Shade, dawn : Shade, dusk : Shade, tag : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
+retro_shades = {
+	desk: { light: 0x008080, dark: 0x0A3A46 },
+	desk_below: { light: 0x005C6E, dark: 0x071C2C },
+	panel: { light: 0xC6C6C6, dark: 0x261A40 },
+	raised: { light: 0xF0F0F0, dark: 0x34245A },
+	field: { light: 0xFFFFFF, dark: 0x120A22 },
+	light: { light: 0xFFFFFF, dark: 0x6E57A8 },
+	shade: { light: 0x6E6E6E, dark: 0x05020C },
+	bar: { light: 0x000080, dark: 0x5A1FA8 },
+	on_bar: { light: 0xFFFFFF, dark: 0xFFFFFF },
+	dawn: { light: 0x000080, dark: 0x5A1FA8 },
+	dusk: { light: 0x800080, dark: 0xA8187E },
+	tag: { light: 0xFFF7A8, dark: 0x3F2A70 },
+	label: { light: 0x101018, dark: 0xF0EAFF },
+	secondary: { light: 0x44444E, dark: 0xB9ABDC },
+	brand: { light: 0x800080, dark: 0x3DE8F5 },
+	bezel: { light: 0x000080, dark: 0xCC2498 },
+	danger: { light: 0x960000, dark: 0xFF7C9C },
 }
 
 ## `bezel` is for white titles, so in the dark it is deeper than `brand`, which is for text and signs.
@@ -579,11 +665,16 @@ expect {
 	)
 }
 
+expect {
+	{ panel, raised, field, bar, on_bar, dawn, dusk, tag, label, secondary, brand, danger, .. } = retro_shades
+	can_read([label, secondary], [panel, raised, field, tag]) and can_read([brand, danger], [panel, field]) and can_read([on_bar], [bar, dawn, dusk])
+}
+
 ## AppKit writes a white title on the bezel in both looks, and the bezel stands out from what it is on.
 expect {
 	{ violet, raspberry, blue, green } = playful_colours
 	{ peach, mint, sky, butter, lilac } = sorbet_scoops
-	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].concat([violet, raspberry, blue, green].map(|ink| (ink.bezel, playful_shades.card))).concat([peach, mint, sky, butter, lilac].map(|scoop| (scoop.bezel, scoop.card)))
+	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground), (retro_shades.bezel, retro_shades.panel)].concat([violet, raspberry, blue, green].map(|ink| (ink.bezel, playful_shades.card))).concat([peach, mint, sky, butter, lilac].map(|scoop| (scoop.bezel, scoop.card)))
 	bezels.all(
 		|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
 	)
