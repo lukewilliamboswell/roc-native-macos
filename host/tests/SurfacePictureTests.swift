@@ -58,34 +58,95 @@ enum SurfacePictureTests {
     }
 
     static let cases: [Case] = [
-        Case("SurfacePictureTests.aPictureMovesBeforeTheExactOneIsThere") {
+        Case("SurfacePictureTests.aPictureStaysUntilItHasAllOfTheNewView") {
             let pen = Pen(), (surface, window) = shown(pen)
             try shows(surface, 50, red, "The first picture was not drawn at once")
             try check(surface.picturesHeld == 1 && pen.views.isEmpty, "The first picture was not drawn on the main thread.")
             look(surface, at: -30)
-            try shows(surface, 80, red, "The picture did not move")
-            try shows(surface, 50, none, "An old mark stayed where it was")
-            // The blue part was not in the old picture.
-            try shows(surface, 10, none, "The new part shows something before it is drawn")
+            // The blue part is not in the old picture, so its place must not be uncovered.
+            try shows(surface, 50, red, "The picture moved away from a part that is not drawn")
             try check(surface.picturesHeld == 2 && !FrameClock.shared.isSettled, "No picture is being drawn.")
             pen.gate.signal()
             try MainLoop.wait { FrameClock.shared.isSettled }
             try shows(surface, 10, blue, "The exact picture is not shown")
             try shows(surface, 80, red, "The exact picture is in the wrong place")
             try check(surface.picturesHeld == 1, "\(surface.picturesHeld) pictures are held at rest.")
+            // A picture of a moved view reaches an eighth of the surface further on each side.
+            look(surface, at: -40)
+            try shows(surface, 90, red, "The picture did not move within its margin")
+            try shows(surface, 1, blue, "The margin has no marks")
+            pen.gate.signal()
+            try MainLoop.wait { FrameClock.shared.isSettled }
+            try shows(surface, 90, red, "The exact picture is in the wrong place")
             withExtendedLifetime(window) {}
         },
         Case("SurfacePictureTests.theNewestViewIsDrawnNext") {
             let pen = Pen(), (surface, window) = shown(pen)
             for x in 1...20 { look(surface, at: Double(-x)) }
-            try shows(surface, 70, red, "The picture is not at the newest view")
             try check(surface.picturesHeld == 2, "\(surface.picturesHeld) pictures are held.")
             pen.gate.signal()
+            // A long movement shows each picture that is ready, also one of an older view.
+            try MainLoop.wait { surface.probe(41.5, 50) == red && surface.probe(40.5, 50) == none }
+            try check(!FrameClock.shared.isSettled, "The newest view is not being drawn.")
             pen.gate.signal()
             try MainLoop.wait { FrameClock.shared.isSettled }
             try shows(surface, 70, red, "A picture of an older view took the place of the newest")
             try shows(surface, 10, blue, "The newest view was not drawn")
             try check(pen.views == [-1, -20], "The views drawn were \(pen.views).")
+            withExtendedLifetime(window) {}
+        },
+        Case("SurfacePictureTests.surfacesOnEachOtherMoveInOneFrame") {
+            // The even and the odd bands of one picture, and a surface beside them.
+            let pens = [Pen(), Pen(), Pen()], window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let surfaces = pens.map { DrawingSurface(picture: SurfacePicture(make: $0.make)) }
+            for (n, surface) in surfaces.enumerated() {
+                surface.frame = NSRect(x: n == 2 ? 100 : 0, y: 0, width: 100, height: 100)
+                window.contentView?.addSubview(surface)
+                surface.apply("scene", (0..<5).map { "fill adaptive:ff0000:ff0000 rect 0 \($0 * 20 + (n == 1 ? 10 : 0)) 100 10" }.joined(separator: "\n"))
+            }
+            @MainActor func look(_ x: Double) {
+                for surface in surfaces { surface.apply("space", "fit \(x) 0 100 100") }
+                for surface in surfaces { surface.updateLayer() }
+            }
+            /// The colours at the left edge of an even band, an odd one and one of the surface beside them.
+            @MainActor func edges() -> [[Int]] { [surfaces[0].probe(2, 45), surfaces[1].probe(2, 55), surfaces[2].probe(2, 45)] }
+            look(0)
+            look(50)
+            for pen in pens { pen.gate.signal() }
+            try MainLoop.wait { FrameClock.shared.isSettled }
+            try check(edges() == [red, red, red], "The dragged pictures show \(edges()).")
+            look(-20)
+            look(0)
+            // The first layer and the surface beside it are ready, and the second layer is late.
+            pens[0].gate.signal()
+            pens[2].gate.signal()
+            try MainLoop.wait { surfaces[2].probe(2, 45) == none }
+            try MainLoop.wait { PictureJobs.shared.count == 2 }
+            try check(edges() == [red, red, none], "One layer is ahead of the other: \(edges()).")
+            for pen in pens { for _ in 1...2 { pen.gate.signal() } }
+            try MainLoop.wait { FrameClock.shared.isSettled }
+            try check(edges() == [red, red, red], "The newest view is not shown: \(edges()).")
+            withExtendedLifetime(window) {}
+        },
+        Case("SurfacePictureTests.aLayerThatGoesIsNotWaitedFor") {
+            let pens = [Pen(), Pen()], window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let surfaces = pens.map { DrawingSurface(picture: SurfacePicture(make: $0.make)) }
+            for surface in surfaces {
+                surface.frame = NSRect(x: 0, y: 0, width: 100, height: 100)
+                window.contentView?.addSubview(surface)
+                surface.apply("scene", scene)
+            }
+            for surface in surfaces { surface.updateLayer() }
+            for surface in surfaces { surface.apply("space", "fit -30 0 100 100") }
+            surfaces[0].updateLayer()
+            pens[0].gate.signal()
+            try MainLoop.wait { surfaces[0].picturesHeld == 2 && PictureJobs.shared.count == 1 }
+            surfaces[1].removeFromSuperview()
+            try shows(surfaces[0], 10, blue, "A layer waits for one that has gone")
+            pens[1].gate.signal()
+            try allEnded()
             withExtendedLifetime(window) {}
         },
         Case("SurfacePictureTests.aViewThatComesBackIsNotDrawnAgain") {
@@ -149,10 +210,10 @@ enum SurfacePictureTests {
                 let seen = found.map { $0.alphaComponent < 0.5 ? none : $0.redComponent > $0.blueComponent ? red : blue }
                 try check(seen == colour, "\(why): \(seen ?? []) at \(x),\(y).")
             }
-            @MainActor func look(_ space: String, _ places: [(Double, Double, [Int])]) throws {
+            @MainActor func look(_ space: String, movesAtOnce: Bool, _ places: [(Double, Double, [Int])]) throws {
                 surface.apply("space", space)
                 surface.updateLayer()
-                for (x, y, colour) in places { try shows(x, y, colour, "The moved picture for \(space) is in the wrong place") }
+                if movesAtOnce { for (x, y, colour) in places { try shows(x, y, colour, "The moved picture for \(space) is in the wrong place") } }
                 pen.gate.signal()
                 try MainLoop.wait { FrameClock.shared.isSettled }
                 for (x, y, colour) in places { try shows(x, y, colour, "The exact picture for \(space) is in the wrong place") }
@@ -160,9 +221,9 @@ enum SurfacePictureTests {
             try shows(10, 10, red, "The first picture is in the wrong place")
             try shows(90, 90, blue, "The first picture is in the wrong place")
             // Both marks go down by 30 points.
-            try look("fit 0 -30 100 100", [(10, 10, none), (10, 70, red), (90, 70, none), (90, 90, blue)])
+            try look("fit 0 -30 100 100", movesAtOnce: false, [(10, 10, none), (10, 70, red), (90, 70, none), (90, 90, blue)])
             // Twice as large, about a place near the top left.
-            try look("fit 10 5 50 50", [(10, 10, red), (70, 80, red), (90, 80, none), (90, 95, blue), (10, 95, none)])
+            try look("fit 10 5 50 50", movesAtOnce: true, [(10, 10, red), (70, 80, red), (90, 80, none), (90, 95, blue), (10, 95, none)])
             withExtendedLifetime(window) {}
         },
         Case("SurfacePictureTests.aNewLabelDrawsNothing") {
@@ -181,18 +242,17 @@ enum SurfacePictureTests {
             try check(surface.wantsUpdateLayer, "A surface that fits has no picture.")
             withExtendedLifetime(window) {}
         },
-        Case("SurfacePictureTests.aPictureOfAnotherPlaceIsHidden") {
+        Case("SurfacePictureTests.aPictureOfAnotherPlaceIsNotShown") {
             let pen = Pen(), (surface, window) = shown(pen)
-            look(surface, at: 50, width: 0.001)
-            try shows(surface, 50, none, "A picture enlarged a hundred thousand times is shown")
-            look(surface, at: 500)
-            try shows(surface, 50, none, "A picture of another place is shown")
+            look(surface, at: -30, width: 0.001)
+            try shows(surface, 50, red, "The picture left before another was there")
+            try shows(surface, 10, none, "A picture is enlarged a hundred thousand times")
             look(surface, at: 0)
-            try shows(surface, 50, red, "The picture did not come back")
-            pen.gate.signal()
             pen.gate.signal()
             try MainLoop.wait { FrameClock.shared.isSettled }
-            try shows(surface, 50, red, "The picture at rest is not of the newest view")
+            try shows(surface, 50, red, "The view that came back is not shown")
+            try shows(surface, 10, none, "A picture of another place is shown")
+            try check(surface.picturesHeld == 1, "\(surface.picturesHeld) pictures are held at rest.")
             withExtendedLifetime(window) {}
         },
     ]

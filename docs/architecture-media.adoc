@@ -171,21 +171,28 @@ because one picture could not show them sharply. The view's layer has only the
 `background`. A new scene, size or look is drawn into it on the main thread, in the
 view's `updateLayer`.
 
-A change of `space` alone draws nothing there. It places the layer where the marks
-belong in the new view, so its cost doesn't follow their number. One picture for the new
-view is then drawn on a queue of its own:
+A change of `space` alone draws nothing there. If the picture has all of the new view, its layer moves
+there at once, so the cost doesn't follow the number of marks. If not, the picture stays where it is until another
+is ready, so the `background` never shows where a mark belongs. In both cases one picture for the new
+view is drawn on a queue of its own:
 
 * It is drawn from a `SceneDrawing`, whose steps, colours and mapping never change. The
   main thread resolves the colours, once for each scene and appearance.
-* One is drawn at a time for each surface. When it is ready it replaces the older one,
-  even if the view has moved on, because it covers more of what is in sight.
-  Then the newest view is drawn, if it is another one.
+* It reaches past the surface by an eighth of its width and height on each side, so the next
+  small movements need no wait. That is at most 1.6 times the pixels, and only for a surface whose view moves.
 * A new scene, size or look, or a surface that leaves its window, stops the drawing before
   its next mark, and nothing waits for its end. It holds nothing of the surface, so a
   reload or a quit can go on.
-* A picture that would be enlarged or shrunk more than 64 times is hidden.
+* A picture is never enlarged or shrunk more than 64 times. The view then waits for its own.
 
-A surface so holds two pictures while its view moves, and one at rest. The next step of
+Surfaces that overlap and changed in the same turn are a `PictureStack`, because the person sees them as
+one picture. They move only when each has all of its view, and show the pictures of one round of drawing in one Core Animation
+transaction. A round draws the newest views, one picture for each surface. When it ends, its pictures show even if
+the view has moved on, and the next round starts, so a long drag goes on. A slow surface holds up only those that
+overlap it. When its scene changes in the turn of a movement, the new picture waits for the others too.
+
+A surface so holds up to three pictures while its view moves: the one shown, one that waits for the rest of its stack, and
+the one being drawn. At rest it holds one. The next step of
 a spec waits for the exact picture. A capture counts the marks drawn on the main
 thread as `mark-draw`, and has a span `picture-draw` for each drawing away from it.
 

@@ -575,6 +575,9 @@ package final class DrawingSurface: NSView {
     private var pictureDue = true
     /// Whether the picture only has another view to show.
     private var pictureMoves = false
+    /// Whether another surface of this turn has brought the picture up to date.
+    private var pictureIsNew = false
+    private static var changed = ChangedSurfaces()
     /// The colours that the picture was drawn with.
     private var colours: [String: NSColor] = [:]
     /// How many times the frame of the last change was lost.
@@ -677,6 +680,7 @@ package final class DrawingSurface: NSView {
                 // The frame stays, and its picture moves.
                 pictureMoves = true
                 needsDisplay = true
+                Self.changed.insert(self)
                 return
             }
         case "background":
@@ -787,6 +791,7 @@ package final class DrawingSurface: NSView {
         due = true
         pictureDue = true
         needsDisplay = true
+        if window != nil, showsPicture { Self.changed.insert(self) }
     }
 
     /// Without ticks nothing but the next change would draw a frame that was
@@ -1295,17 +1300,32 @@ package final class DrawingSurface: NSView {
         !displayPaced && trail == nil && metal == nil && !usesMetalOnDemand && Double(max(bounds.width, bounds.height)) * drawingScale <= SceneDrawing.maxSide
     }
 
-    /// Bring the picture up to date: drawn now for a new frame, size or look,
-    /// and moved for a new view.
+    /// Bring the picture up to date, with those of all surfaces that changed in the same
+    /// turn, so that the ones that overlap change in one frame.
     private func updatePicture() {
+        let isNew = pictureIsNew
+        pictureIsNew = false
+        if isNew, !pictureDue, !pictureMoves { return }
+        // AppKit asks by itself too, as when the system's colours change.
+        if !pictureMoves { pictureDue = true }
+        let others = Self.changed.take(in: window).filter {
+            $0 !== self && $0.showsPicture && ($0.pictureDue || $0.pictureMoves) && !$0.isHiddenOrHasHiddenAncestor && !$0.visibleRect.isEmpty
+        }
+        for surface in others { surface.pictureIsNew = true }
+        for group in ChangedSurfaces.overlapping([self] + others) {
+            for surface in group { surface.givePicture() }
+            PictureStack.changed(group.map(\.picture))
+        }
+    }
+
+    /// Draw the picture for a new frame, size or look, and only say where it goes for a new view.
+    private func givePicture() {
         guard let layer else { return }
         produceIfDue()
-        let width = Double(bounds.width), height = Double(bounds.height)
-        // AppKit asks by itself too, as when the system's colours change.
-        let draws = pictureDue || !pictureMoves
+        let draws = pictureDue
         (pictureDue, pictureMoves) = (false, false)
         if draws { effectiveAppearance.performAsCurrentDrawingAppearance { colours = DrawingSurface.colours(of: last) } }
-        let drawing = SceneDrawing(steps: last, colours: colours, mapping: mapping(), width: width, height: height, scale: drawingScale)
+        let drawing = SceneDrawing(steps: last, colours: colours, mapping: mapping(), width: Double(bounds.width), height: Double(bounds.height), scale: drawingScale)
         if draws {
             picture.draw(drawing)
             host?.countMarks(last.count, drawnIn: self)
@@ -1464,6 +1484,7 @@ package final class DrawingSurface: NSView {
             // Removed: let go of the pictures and stop the frames.
             releaseHistory()
             releasePicture()
+            Self.changed.remove(self)
             layer?.contents = nil
             lastTime = nil
             interruptPress()

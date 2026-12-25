@@ -1165,7 +1165,8 @@ app wrote it, or that belongs to the connection, as `Host` and `Content-Length` 
 
 Breaking: `Fit` of `Ui.Space` takes the rectangle of the scene to show, as `Fit({ x: 0, y: 0, width: 320, height: 160 })`.
 Change it to pan or zoom. A surface that draws `OnDemand` then moves its picture at once and draws the exact one
-away from the main thread, so the cost of the turn doesn't follow the number of marks. Mandelbrot keeps the old
+away from the main thread, so the cost of the turn doesn't follow the number of marks. The background never shows in
+place of a part that is not drawn yet, and surfaces that overlap move together. Mandelbrot keeps the old
 picture in sight while the new view is drawn. A capture counts the marks drawn on the main thread as `mark-draw`.
 In a dump, `:fit` of a surface has these four numbers, so an `expect-dump` of one with `Fit` has to change too.
 

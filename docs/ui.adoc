@@ -598,10 +598,11 @@ Whatever falls outside the surface is clipped.
 *Pan and zoom.* Leave the scene and change the `area` of `Fit`. A smaller `area`
 zooms in, and one further to the right pans right. The turn sends a few
 numbers, however many marks there are. On a surface that draws `OnDemand`, the
-picture moves at once and is drawn again for the new view away from the main thread.
-Until that is ready, a picture that grows is blurred, and a part that
-comes into sight shows the `background` and never old marks. For that moment the surface
-holds a second picture of its own size, 4 bytes a pixel, and lets it go at rest.
+picture is drawn again for the new view away from the main thread. A small movement or a zoom in
+shows at once, and a picture that grows is blurred until the new one is ready. When the old picture lacks a part
+that comes into sight, it stays until the new one is there, so the `background` never shows in place of
+a mark. Surfaces that overlap, as in a `Ui.overlay`, move together when they change in one turn. While the view moves, a surface
+holds up to three pictures of 4 bytes a pixel, each up to 1.6 times its own size, and one at rest.
 A surface longer than 16,384 pixels, which is 8,192 points on a Retina screen, has no such picture:
 each new view draws all of its marks on the main thread.
 
