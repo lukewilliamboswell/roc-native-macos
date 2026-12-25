@@ -29,6 +29,13 @@ enum LayoutPlacementTests {
         Case("LayoutPlacementTests.onlyAnotherEnvironmentMeasuresAgain") { try onlyAnotherEnvironmentMeasuresAgain() },
         Case("LayoutPlacementTests.barsStandBesideTheirLabels") { try barsStandBesideTheirLabels() },
         Case("LayoutPlacementTests.textAreaStartsBesideItsLabel") { try textAreaStartsBesideItsLabel() },
+        Case("LayoutPlacementTests.titleHasTheFontOfItsControl") {
+            try AlertTests.withHost { host in
+                host.apply(commandBatch(elem("ui-text", 1, in: 0), text("Snap", 2, in: 1), attr("size", "small", at: 1), elem("ui-checkbox", 3, in: 0), attr("size", "small", at: 3)))
+                let title = host.node(1).view as? NSTextField, control = host.node(3).view as? NSControl
+                try check(title?.font != nil && title?.font == control?.font, "The title has \(String(describing: title?.font)) and its control \(String(describing: control?.font)).")
+            }
+        },
         Case("LayoutPlacementTests.newControlSizeMovesOnlyTheControl") { try newControlSizeMovesOnlyTheControl() },
         Case("LayoutPlacementTests.barThatComesAndGoesSettles") { try barThatComesAndGoesSettles() },
         Case("LayoutPlacementTests.firstWindowAsksOnlyWhatDiffers") { try firstWindowAsksOnlyWhatDiffers() },

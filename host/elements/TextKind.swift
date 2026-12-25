@@ -250,7 +250,7 @@ final class TextKind: ElementHandler, ElementKind {
 extension Host {
     func applyTextLook(_ label: NSTextField, _ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
-        case "text-style", "font-size", "weight", "design":
+        case "size", "text-style", "font-size", "weight", "design":
             label.font = Host.textFont(n.attrs)
         case "color":
             label.textColor = Host.color(value ?? "label")

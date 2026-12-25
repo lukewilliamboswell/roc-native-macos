@@ -696,7 +696,8 @@ also gives the placeholder that colour, with the alpha of `secondaryLabelColor`.
 `visible, hidden`. AppKit: `imagePosition` (`.imageOnly`). A hidden title is only the accessibility label and not the button's title, because AppKit lays out a title also where it doesn't draw it. Reapplied after a title, bezel or size change, since attributes arrive in any order.
 
 `size`::
-`mini, small, regular, large`. AppKit: `NSControl.controlSize`, with the font `NSFont.systemFontSize(for:)`.
+`mini, small, regular, large`. AppKit: `NSControl.controlSize`, with the font `NSFont.systemFontSize(for:)`. The title
+beside a control and that of a disclosure group have only the font.
 
 `enabled`::
 `true, false`. AppKit: `NSControl.isEnabled`.
