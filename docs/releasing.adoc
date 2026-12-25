@@ -25,8 +25,8 @@ run under `0.0.1-dryrun`, which publishes nothing.
 | Validate | reports the pinned compiler for the cross-build jobs, finds the latest final release, and refuses a version that is not SemVer, a dispatch off `main`, an existing tag, or a missing `docs/releases/<version>.adoc`
 | Build (`macos-15`) | selects the pinned Xcode and Zig, checks the version against the latest final release (`release -- bump`, below), runs `blueprint run check` (the whole gate, which builds the host and runs every spec against it), bundles that same `libhost.a` (`bundle -- --prebuilt`), bundles the app tool naming it (`release -- tool`), stages the examples and archives the fixtures (`release -- archive`), records and writes the examples ZIP (`release -- record`), replays it with `release-suite`, builds every archived app against the bundle served on localhost with an empty package cache and runs every spec, then installs the served tool and creates, builds, tests and packages an app (`release -- test`), binds the SBOM sidecars of the bundle, the examples archive and the tool (`actions/sbom-sidecars`, from `sbom/composition.json`, `sbom/examples.json` and `sbom/tool.json`) and renders the notes (`release -- notes`)
 | Intel (`macos-15-intel`) | the same candidate on an Intel Mac: replays the same examples ZIP with the pinned Intel `release-package`, builds every archived app natively against the served bundle and runs every spec, then installs the served tool and creates, builds, tests and packages a universal app (`release -- test`)
-| Cross-compile (`ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`) | with only Roc installed and no checkout, serves the candidate on localhost, builds every archived app with `--target=arm64mac` and `--target=x64mac`, and installs the tool in a temporary store with an empty cache, creates the starter, builds `starter.app` and packages it; each program must be a Mach-O executable for its CPU, and each `.app`'s a universal one. It also records what `roc build` without `--target` does there.
-| Run the cross-compiled apps (`macos-15`, `macos-15-intel`) | on each Mac, runs every spec against each system's programs for that Mac and the universal `.app`s, the starter's against the `starter.app` `init` made (`release -- cross-run DIR CROSS TARGET`)
+| Cross-compile (`ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`) | with only Roc installed and no checkout, serves the candidate on localhost, builds every archived app with `--target=arm64mac` and `--target=x64mac`, and installs the tool in a temporary store with an empty cache, creates the starter as `media-player`, builds `media-player.app` and packages it; each program must be a Mach-O executable for its CPU, and each `.app`'s a universal one. It also records what `roc build` without `--target` does there.
+| Run the cross-compiled apps (`macos-15`, `macos-15-intel`) | on each Mac, runs every spec against each system's programs for that Mac and the universal `.app`s, media-player's against the `media-player.app` `init` made (`release -- cross-run DIR CROSS TARGET`)
 | Attest | build-provenance attestations for every file, and SBOM attestations for the bundle, the examples archive, the tool bundle, exported as `<file>.intoto.jsonl`
 | Publish (`release` environment) | checks out nothing and runs no repository code: `actions/publish-release` stages a draft at the tested commit, downloads every asset back and compares it with the tested file, then publishes
 |===
@@ -259,7 +259,7 @@ Turn on Keyboard navigation in System Settings, and VoiceOver with Command-F5. V
 stands for Control-Option. Each step says what to hear.
 
 First run `blueprint run build -- --platform --native`. Then build Music in
-`examples/starter`, Contacts in `examples/contacts` and To-Do in `examples/todos`, and open
+`examples/media-player`, Contacts in `examples/contacts` and To-Do in `examples/todos`, and open
 the `.app` that each directory has from the Finder. On an Intel Mac the target is `x64mac`.
 
 [source,shell]
@@ -336,7 +336,7 @@ a camera can say, so before a release a maintainer checks it by eye, on an
 Apple silicon Mac with its built-in speakers and, where there is one, a
 Bluetooth speaker or headphones:
 
-. Build the starter (`blueprint run build -- starter`), open it, set the
+. Build Music (`blueprint run build -- media-player`), open it, set the
   system volume to about half, and open the EQ panel. Under Picture sync,
   note the output named and set the offset to 0 ms.
 . Press Sync Test: the queue gains the click track and the Sync Test preset

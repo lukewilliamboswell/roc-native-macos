@@ -25,7 +25,7 @@ require the choice. The description of `Ui.file_image` is a signal, so it can na
 :label "Email")` and check that decorative graphics are absent with
 `expect-accessibility`.
 
-[specs="tests/apps/builders/tests/specs/accessibility.scm, examples/starter/tests/specs/default.scm, examples/starter/tests/specs/transport.scm"]
+[specs="tests/apps/builders/tests/specs/accessibility.scm, examples/media-player/tests/specs/default.scm, examples/media-player/tests/specs/transport.scm"]
 Give controls without a title a `label` signal that names their purpose.
 Music names the seek and volume sliders “Position” and “Volume”.
 The position is in milliseconds, so its `spoken` text says “21 seconds” instead of 21000. Its equalizer sliders count tenths of a decibel, so they
@@ -34,7 +34,7 @@ placeholder to suggest a format or give an example. A label that evaluates
 to empty or whitespace leaves the control unnamed. Check a field's name
 both before and after entering text.
 
-[specs="tests/apps/builders/tests/specs/visible-labels.scm, examples/starter/tests/specs/eq.scm"]
+[specs="tests/apps/builders/tests/specs/visible-labels.scm, examples/media-player/tests/specs/eq.scm"]
 Use `label_placement: Leading` for a caption beside a control or `Above`
 for one over it. Leave `Hidden`, the default, when the purpose is clear
 on screen. A separate `Ui.text` would give VoiceOver a second stop.
@@ -42,14 +42,14 @@ Music gives each equalizer slider a single title.
 
 [source,roc]
 ----
-include::../examples/starter/src/Widgets.roc[tag=band-title]
+include::../examples/media-player/src/Widgets.roc[tag=band-title]
 ----
 
 Find the slider with `(slider "250 Hz")` and check that the recorded
 accessibility tree includes the frequency only once.
 See xref:ui.adoc#ui-looks[Label placement].
 
-[specs="examples/starter/tests/specs/lyrics.scm"]
+[specs="examples/media-player/tests/specs/lyrics.scm"]
 [#describe-a-picture]
 == Describe a picture
 
@@ -164,7 +164,7 @@ of both the light and dark values against the surrounding content. Pair
 colour with a second cue, such as a text label for an error. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
-[specs="examples/starter/tests/specs/reduced-motion.scm"]
+[specs="examples/media-player/tests/specs/reduced-motion.scm"]
 Declare `media: SystemFacts.queries` when you call `Engine.program_store`.
 In the store initializer, set the initial value of a cell from
 `SystemFacts.at_boot(boot) ?? SystemFacts.usual`. Put an `Engine.watch`
@@ -179,7 +179,7 @@ motion setting changes. Test both paths with
 `(initial-media "(prefers-reduced-motion: reduce)" true)` in setup
 and `(set-media "(prefers-reduced-motion: reduce)" false)` during playback.
 
-[specs="examples/starter/tests/specs/lyric-contrast.scm"]
+[specs="examples/media-player/tests/specs/lyric-contrast.scm"]
 When `facts.contrast` is `Increased` or `facts.transparency` is `Reduced`,
 Music puts a solid `WindowBackground` behind lyrics and uses `Label`
 for the words. Both colours already follow the light or dark appearance.

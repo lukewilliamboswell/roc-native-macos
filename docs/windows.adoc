@@ -105,7 +105,7 @@ use `title_bar: Transparent` with `background: Material(UnderWindowBackground)`.
 The xref:ui.adoc#window-appearance[window appearance reference] lists
 the available materials.
 
-[specs="examples/starter/tests/specs/full-screen.scm"]
+[specs="examples/media-player/tests/specs/full-screen.scm"]
 [#full-screen-layout]
 == Change the layout in full screen
 
@@ -123,12 +123,12 @@ as wide. Use the state reported by the window to tell the two apart.
 
 [source,roc]
 ----
-include::../examples/starter/src/Player.roc[tag=preset-close-window]
+include::../examples/media-player/src/Player.roc[tag=preset-close-window]
 ----
 
 [source,roc]
 ----
-include::../examples/starter/logic/Presentation.roc[]
+include::../examples/media-player/logic/Presentation.roc[]
 ----
 
 . Start a track with lyrics on. Enter full screen and check that the
@@ -219,7 +219,7 @@ Make the window narrow and the panes hide. What was typed there is still in
 the field when it comes back. See xref:ui.adoc#window-panes[A sidebar and an inspector]
 for the rules.
 
-[specs="examples/starter/tests/specs/clear-queue.scm"]
+[specs="examples/media-player/tests/specs/clear-queue.scm"]
 [#ask-before-a-destructive-action]
 == Ask before a destructive action
 
@@ -231,7 +231,7 @@ in the same stack as the button.
 
 [source,roc]
 ----
-include::../examples/starter/src/Panels.roc[tag=clear-alert]
+include::../examples/media-player/src/Panels.roc[tag=clear-alert]
 ----
 
 Cancel moves the cell back to `Idle` and keeps the queue. Clear reads
@@ -242,7 +242,7 @@ Return and Escape keep the queue.
 Run the `clear-queue` spec to exercise both answers. See
 xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.
 
-[specs="examples/starter/tests/specs/close-discard.scm, examples/starter/tests/specs/quit-save.scm"]
+[specs="examples/media-player/tests/specs/close-discard.scm, examples/media-player/tests/specs/quit-save.scm"]
 [#ask-before-closing-with-unsaved-work]
 == Ask before closing with unsaved work
 
@@ -257,7 +257,7 @@ Music keeps tracking the draft when the Editor panel is hidden.
 
 [source,roc]
 ----
-include::../examples/starter/src/Player.roc[tag=preset-close-window]
+include::../examples/media-player/src/Player.roc[tag=preset-close-window]
 ----
 
 With a close handler, remove `Ui.window` to accept a close. Doing so
@@ -267,7 +267,7 @@ handler records the request and presents an alert.
 
 [source,roc]
 ----
-include::../examples/starter/src/Editor.roc[tag=preset-close-alert]
+include::../examples/media-player/src/Editor.roc[tag=preset-close-alert]
 ----
 
 * *Save* validates the draft, writes the preset and chosen preset ID to

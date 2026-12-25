@@ -643,7 +643,7 @@ Repo := [].{
 
 	## Where an example or a bench keeps its specs, relative to its
 	## directory; the files they use are in `tests/fixtures/`, and the
-	## starter's roc-star suites in `tests/star/`.
+	## media-player example's roc-star suites in `tests/star/`.
 	specs : Str
 	specs = "tests/specs"
 
@@ -657,7 +657,7 @@ Repo := [].{
 
 	## Scaffolds get metadata from init and from the release archive.
 	scaffold_examples : List(Str)
-	scaffold_examples = ["counter", "starter"]
+	scaffold_examples = ["counter", "media-player"]
 
 	## Existing apps awaiting their polish. Remove an entry when it meets the bar.
 	examples_below_bar : List(Str)

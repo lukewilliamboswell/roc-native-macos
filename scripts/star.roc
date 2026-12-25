@@ -317,4 +317,4 @@ expect case_args("parse") == Ok(["--target=parse", "check", "--profile=fixed-exa
 expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=max-growth"))
 
 ## Roc is given a suite's path from the checkout's root.
-expect entry({ name: "starter", cwd: "examples/starter", dir: "tests/star", files: [] }, "perf.roc") == "examples/starter/tests/star/perf.roc" and entry({ name: "spec", cwd: ".", dir: "tests/star/spec", files: [] }, "perf.roc") == "tests/star/spec/perf.roc"
+expect entry({ name: "media-player", cwd: "examples/media-player", dir: "tests/star", files: [] }, "perf.roc") == "examples/media-player/tests/star/perf.roc" and entry({ name: "spec", cwd: ".", dir: "tests/star/spec", files: [] }, "perf.roc") == "tests/star/spec/perf.roc"

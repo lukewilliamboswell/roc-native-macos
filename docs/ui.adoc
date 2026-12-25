@@ -378,7 +378,7 @@ user sends something:
 
 [source,roc]
 ----
-include::../examples/starter/src/Player.roc[tag=position-slider]
+include::../examples/media-player/src/Player.roc[tag=position-slider]
 ----
 
 The tabs of `tabs` stay as they are. For choices that change, put a `segmented`
@@ -888,7 +888,7 @@ and a trail that look reasonable alone: they are its simpler picture.
 A drawing that needs both shaders and words keeps the words in views over it, in the foreground of a
 xref:ui.adoc#drawing[`Ui.overlay`].
 
-In `examples/starter`, `src/Visual.roc` draws the selected preset and
+In `examples/media-player`, `src/Visual.roc` draws the selected preset and
 `src/Editor.roc` lets you change its parameters and shader text while the
 music plays. See `logic/Gallery.roc` for the twelve shaded presets, their
 parameter ranges and the layers they draw with Core Graphics.
@@ -1399,7 +1399,7 @@ moves to another screen or the screens change. Content that needs more
 than that scrolls within the page, above the status bar when present.
 The window can be made no smaller than its content needs or its screen
 has room for. Give tall content a scroll area of its own to scroll
-just that part of the layout, as the starter's panels do.
+just that part of the layout, as Music's panels do.
 
 [#several-windows]
 == Several windows

@@ -210,7 +210,7 @@ a pull request.
   least one non-demo spec. Run `blueprint run check -- fixtures`. A
   new example needs at least one test spec accepted by `Spec.portable`, recorded with
   `blueprint run examples -- --update` and its diff reviewed.
-- `roc run macos init` uses every tracked file of `examples/starter`.
+- `roc run macos init` uses every tracked file of `examples/media-player`.
   `init --simple` uses `examples/counter`. Change the appropriate example,
   then regenerate `cli/Bundle.roc`.
 - Each chapter is a file directly under `docs/`. Declare one form and one

@@ -44,7 +44,7 @@ import src/TcpServer
 ## there naming the served URLs (`scripts/release.roc -- tool`), and then,
 ## with an empty Roc package cache, takes an author's first steps outside
 ## the checkout: `roc run macos init my-app`, which writes the starter app
-## (`examples/starter`, with `src/main.roc`), then `test --check`, `build`, `test` (its
+## (`examples/media-player`, with `src/main.roc`), then `test --check`, `build`, `test` (its
 ## `expect`s and specs) and `star --check` (its declared examples) in
 ## `my-app/`. It writes the counter with `init --simple my-counter` and runs
 ## its specs with `test`. It packages the starter twice with `roc run macos ci package`, and
@@ -217,7 +217,7 @@ first_steps! = |root, dir, base_url, bundle| {
 		.args(["run", "macos"].concat(first.args).map(OsStr.from_str))
 		.cwd(Path.utf8("${dir}/${first.cwd}"))
 	step!(init, "roc run macos init my-app") ? |_| "the installed tool could not initialize the starter"
-	starter_readme = Path.read_utf8!(Path.utf8("${root}/examples/starter/README.md")) ? |_| "the checkout has no readable Music README"
+	starter_readme = Path.read_utf8!(Path.utf8("${root}/examples/media-player/README.md")) ? |_| "the checkout has no readable Music README"
 	app_readme = Path.read_utf8!(Path.utf8("${dir}/my-app/README.md")) ? |_| "init wrote no readable Music README"
 	if app_readme != starter_readme {
 		return Err("init wrote a Music README that differs from the scaffold")

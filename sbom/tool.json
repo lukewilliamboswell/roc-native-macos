@@ -44,8 +44,8 @@
       "origin": "reviewed"
     },
     {
-      "id": "starter-default-song",
-      "name": "Polymorphic Defunctionalization Through Lambda Set Specialization (the starter's default song and its timed lyrics)",
+      "id": "media-player-default-song",
+      "name": "Polymorphic Defunctionalization Through Lambda Set Specialization (the media-player example's default song and its timed lyrics)",
       "version": "NOASSERTION",
       "producer": "Person: Luke Boswell",
       "license": "CC-BY-4.0",
@@ -64,7 +64,7 @@
       "to": "roc-native-macos-tool",
       "relation": "contains",
       "scope": "",
-      "basis": "macos-<version>-<hash>.tar.zst is the standalone app bundle: the modules of cli/, a Bundle.roc that scripts/release.roc generates naming the release, the project templates copied from every tracked file of examples/starter and examples/counter (the starter's tests/star/ suites name roc-star 0.10.0's platform by URL; it is fetched only when an app builds its suites, and is not in the package), LICENSE and THIRD_PARTY_LICENSES.md."
+      "basis": "macos-<version>-<hash>.tar.zst is the standalone app bundle: the modules of cli/, a Bundle.roc that scripts/release.roc generates naming the release, the project templates copied from every tracked file of examples/media-player and examples/counter (the starter's tests/star/ suites name roc-star 0.10.0's platform by URL; it is fetched only when an app builds its suites, and is not in the package), LICENSE and THIRD_PARTY_LICENSES.md."
     },
     {
       "from": "Subject",
@@ -82,7 +82,7 @@
     },
     {
       "from": "Subject",
-      "to": "starter-default-song",
+      "to": "media-player-default-song",
       "relation": "contains",
       "scope": "",
       "basis": "The starter scaffold in the tool bundle carries the default song, assets/polymorphic-defunctionalization.mp3, and its timed lyrics, under CC BY 4.0, not the UPL; `init` copies them, with assets/CREDITS.md attributing them, into each new Music app."

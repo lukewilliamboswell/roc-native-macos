@@ -101,13 +101,13 @@ CaptureRun := [].{
 			# roc-star checks the sources on Intel Macs without measuring.
 			return Ok([])
 		}
-		match runs.find_first(|item| item.example == "examples/starter" and item.spec == "tests/specs/lyrics.scm") {
+		match runs.find_first(|item| item.example == "examples/media-player" and item.spec == "tests/specs/lyrics.scm") {
 			Err(_) => Ok([])
 			Ok(run) => {
 				sql =
 					\\WITH suite AS (
 					\\    SELECT json_extract(value, '$.cases[0].metrics.allocs.median') AS allocations
-					\\    FROM json_each(CAST(readfile('build/star/starter/.roc-star/bench/bench.json') AS TEXT), '$.workloads')
+					\\    FROM json_each(CAST(readfile('build/star/media-player/.roc-star/bench/bench.json') AS TEXT), '$.workloads')
 					\\    WHERE json_extract(value, '$.name')='lrc parse'
 					\\)
 					\\SELECT s.allocations, t.alloc_calls FROM suite s, turns t

@@ -356,18 +356,18 @@ jobs:
           export ROC_CACHE_DIR="$tmp/roc-cache"
           export ROC_INSTALL_DIR="$tmp/roc-install"
           roc install macos "http://localhost:8765/$tool"
-          # Check and package the starter made by init. cross-run runs the
-          # starter's cases on the universal .app.
+          # Check and package the starter made by init, under the name of the
+          # example it comes from. cross-run runs that example's cases on the universal .app.
           beginner="$tmp/beginner"
           mkdir -p "$beginner"
-          (cd "$beginner" && roc run macos init starter)
-          test ! -e "$beginner/starter/macos.roc"
-          sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$beginner/starter/src/main.roc"
-          grep -q "platform \"$url\"" "$beginner/starter/src/main.roc" || { echo "::error::init wrote a src/main.roc that does not name the release URL of $bundle"; exit 1; }
+          (cd "$beginner" && roc run macos init media-player)
+          test ! -e "$beginner/media-player/macos.roc"
+          sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$beginner/media-player/src/main.roc"
+          grep -q "platform \"$url\"" "$beginner/media-player/src/main.roc" || { echo "::error::init wrote a src/main.roc that does not name the release URL of $bundle"; exit 1; }
           (
-            cd "$beginner/starter"
+            cd "$beginner/media-player"
             roc run macos test --check
-            cp macos.json "$tmp/starter-macos.json"
+            cp macos.json "$tmp/media-player-macos.json"
             printf '%s\n' '{"id":"invalid"}' > macos.json
             status=0
             roc run macos test --check > "$tmp/check.log" 2>&1 || status=$?
@@ -381,19 +381,19 @@ jobs:
             status=0
             roc run macos build --id invalid > "$tmp/check.log" 2>&1 || status=$?
             rmdir macos.json
-            mv "$tmp/starter-macos.json" macos.json
+            mv "$tmp/media-player-macos.json" macos.json
             cat "$tmp/check.log"
             test "$status" -eq 2
             grep -Fq -- '--id, "invalid", is not a bundle identifier' "$tmp/check.log"
             test ! -e .macos
           )
-          (cd "$beginner/starter" && roc run macos build)
-          (cd "$beginner/starter" && roc run macos ci package --version 1.0.0)
-          test -f "$beginner/starter/dist/starter-1.0.0.zip"
-          test -f "$beginner/starter/starter.app/Contents/Info.plist"
-          test "$(magic "$beginner/starter/starter.app/Contents/MacOS/starter")" = "$universal" \
+          (cd "$beginner/media-player" && roc run macos build)
+          (cd "$beginner/media-player" && roc run macos ci package --version 1.0.0)
+          test -f "$beginner/media-player/dist/media-player-1.0.0.zip"
+          test -f "$beginner/media-player/media-player.app/Contents/Info.plist"
+          test "$(magic "$beginner/media-player/media-player.app/Contents/MacOS/media-player")" = "$universal" \
             || { echo "::error::roc run macos build wrote no universal Mach-O executable"; exit 1; }
-          cp -R "$beginner/starter/starter.app" "$apps/starter.app"
+          cp -R "$beginner/media-player/media-player.app" "$apps/media-player.app"
           # Build each archived app with assets/ through the installed tool.
           # It copies the assets into <name>.app and makes its
           # icon from assets/icon.png with no Apple tool. cross-run runs its

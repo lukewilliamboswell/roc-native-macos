@@ -1,4 +1,4 @@
-## A small JSON reader for release metadata, adapted from the starter.
+## A small JSON reader for release metadata, adapted from media-player.
 ## Number tokens retain their spelling so a release ID never loses digits
 ## to a signed or floating-point conversion. The schema checks its range.
 JsonValue := [Null, Bool(Bool), Number(Str), Text(Str), Array(List(JsonValue)), Object(List((Str, JsonValue)))].{

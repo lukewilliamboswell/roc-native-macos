@@ -11,7 +11,7 @@ import time
 
 
 def check_diagnostic(app, stderr):
-    # The Music starter announces its release config before commands
+    # Music announces its release config before commands
     # that reach variant selection. Earlier argument errors skip it.
     if (app / "config/release").is_dir():
         stderr = stderr.removeprefix("Using config release\n")

@@ -378,6 +378,10 @@ The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays
 audio and draws on a surface.
 
+The `starter` example is now `examples/media-player`; the app is still called
+Music. Its identifier changes with the directory, so Music does not find what
+it saved under the old one.
+
 The engine uses wire protocol 28. To migrate an app, pass `Engine.Rows`
 to `Engine.each` and replace `Engine.sort_by` with a `{ keep, sort }` plan.
 Interval periods use `Engine.Milliseconds`. For storage writes use

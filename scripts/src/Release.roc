@@ -219,7 +219,7 @@ Release := [].{
 	scaffold_metadata : Str -> { name : Str, id : Str }
 	scaffold_metadata = |name| {
 		display_name = match name {
-			"starter" => "Music"
+			"media-player" => "Music"
 			"counter" => "Counter"
 			_ => name
 		}
@@ -241,8 +241,8 @@ Release := [].{
 	}
 
 	## The examples among tracked paths: each example's name and its app's
-	## entry, `src/main.roc` (with a logic package beside `src/` in the
-	## starter), in order.
+	## entry, `src/main.roc` (with a logic package beside `src/` in
+	## media-player), in order.
 	examples : List(Str) -> List({ name : Str, entry : Str })
 	examples = |paths| {
 		found = paths.keep_oks(
@@ -269,12 +269,12 @@ Release := [].{
 	}
 
 	## The templates `roc run macos init` writes, each an example of this
-	## repository. Plain `init` uses the starter and `init --simple` uses the counter.
+	## repository. Plain `init` uses media-player and `init --simple` uses the counter.
 	## Each template's name identifies its file list in `Bundle.roc`, and `about`
 	## is that list's doc comment.
 	templates : List({ name : Str, example : Str, about : List(Str) })
 	templates = [
-		{ name: "starter", example: "examples/starter", about: ["The files `init` writes: the starter example (`examples/starter`),", "with its logic package, assets and tests."] },
+		{ name: "starter", example: "examples/media-player", about: ["The files `init` writes: the media-player example (`examples/media-player`),", "with its logic package, assets and tests."] },
 		{ name: "simple", example: "examples/counter", about: ["The files `init --simple` writes: the counter example", "(`examples/counter`), with its specs."] },
 	]
 
@@ -297,10 +297,10 @@ Release := [].{
 		}
 	}
 
-	## The cross jobs build a universal starter and a bundle for each app
+	## The cross jobs build a universal media-player and a bundle for each app
 	## with assets. Fixture outputs include their `fixtures/` prefix.
 	cross_bundle_required : Str, Bool -> Bool
-	cross_bundle_required = |output, has_assets| output == "starter" or has_assets
+	cross_bundle_required = |output, has_assets| output == "media-player" or has_assets
 
 	## The scaffold `roc run macos init` writes, from tracked paths of the
 	## checkout: every file of each template's example, by its template, its
@@ -650,8 +650,8 @@ expect {
 ## An example's entry is its src/main.roc; a top-level main.roc, a logic
 ## package's or a roc-star suite is not one.
 expect
-	Release.examples(["examples/todos/src/main.roc", "examples/old/main.roc", "examples/starter/logic/main.roc", "examples/starter/src/main.roc", "examples/starter/tests/star/correctness.roc", "tests/apps/assets/src/main.roc"])
-		== [{ name: "starter", entry: "src/main.roc" }, { name: "todos", entry: "src/main.roc" }]
+	Release.examples(["examples/todos/src/main.roc", "examples/old/main.roc", "examples/media-player/logic/main.roc", "examples/media-player/src/main.roc", "examples/media-player/tests/star/correctness.roc", "tests/apps/assets/src/main.roc"])
+		== [{ name: "media-player", entry: "src/main.roc" }, { name: "todos", entry: "src/main.roc" }]
 
 expect
 	Release.fixtures(["tests/apps/surface/src/main.roc", "examples/counter/src/main.roc", "tests/apps/audio/tests/star/correctness.roc", "tests/matrix/arith/src/main.roc", "tests/apps/assets/src/main.roc"])
@@ -661,11 +661,11 @@ expect Release.fixtures_name("0.0.4") == "roc-native-macos-fixtures-0.0.4"
 expect Release.is_fixtures_zip("roc-native-macos-fixtures-0.0.4.zip") and !Release.is_fixtures_zip("roc-native-macos-examples-0.0.4.zip")
 
 expect
-	Release.cross_bundle_required("starter", Bool.False)
+	Release.cross_bundle_required("media-player", Bool.False)
 		and Release.cross_bundle_required("fixtures/assets", Bool.True)
 		and Release.cross_bundle_required("counter", Bool.True)
 		and !Release.cross_bundle_required("counter", Bool.False)
-		and !Release.cross_bundle_required("fixtures/starter", Bool.False)
+		and !Release.cross_bundle_required("fixtures/media-player", Bool.False)
 
 expect {
 	fixture = "app [main] { pf: platform \"../../../../platform/main.roc\" }\n"
@@ -676,17 +676,17 @@ expect {
 ## The scaffold is every file of each template's example, the starter's
 ## first, each sorted by path.
 expect
-	Release.scaffold(["examples/counter/src/main.roc", "examples/starter/src/main.roc", "examples/starter/assets/icon.png", "examples/about/src/main.roc", "examples/counter/tests/specs/reset.scm", "examples/starter/tests/specs/presets.scm"])
+	Release.scaffold(["examples/counter/src/main.roc", "examples/media-player/src/main.roc", "examples/media-player/assets/icon.png", "examples/about/src/main.roc", "examples/counter/tests/specs/reset.scm", "examples/media-player/tests/specs/presets.scm"])
 		== [
-			{ template: "starter", path: "assets/icon.png", source: "examples/starter/assets/icon.png" },
-			{ template: "starter", path: "src/main.roc", source: "examples/starter/src/main.roc" },
-			{ template: "starter", path: "tests/specs/presets.scm", source: "examples/starter/tests/specs/presets.scm" },
+			{ template: "starter", path: "assets/icon.png", source: "examples/media-player/assets/icon.png" },
+			{ template: "starter", path: "src/main.roc", source: "examples/media-player/src/main.roc" },
+			{ template: "starter", path: "tests/specs/presets.scm", source: "examples/media-player/tests/specs/presets.scm" },
 			{ template: "simple", path: "src/main.roc", source: "examples/counter/src/main.roc" },
 			{ template: "simple", path: "tests/specs/reset.scm", source: "examples/counter/tests/specs/reset.scm" },
 		]
 
 ## `init` writes the starter, `init --simple` the counter.
-expect Release.template_dirs == ["examples/starter", "examples/counter"]
+expect Release.template_dirs == ["examples/media-player", "examples/counter"]
 
 ## A template's spec leaves the app's name open.
 expect
@@ -702,10 +702,10 @@ expect
 ## copies. Each template has its own list, and an image is imported as
 ## bytes.
 expect {
-	dev = Release.development_bundle(["examples/starter/tests/specs/a.scm", "examples/starter/assets/icon.png", "examples/counter/src/main.roc"])
-	rel = Release.release_bundle({ version: "0.0.1", platform_url: "https://u/B.tar.zst", roc_version: "r" }, ["examples/starter/src/main.roc", "examples/counter/src/main.roc"])
-	dev.contains("import \"../examples/starter/tests/specs/a.scm\" as starter_tests_specs_a_scm : Str\n")
-		and dev.contains("import \"../examples/starter/assets/icon.png\" as starter_assets_icon_png : List(U8)\n")
+	dev = Release.development_bundle(["examples/media-player/tests/specs/a.scm", "examples/media-player/assets/icon.png", "examples/counter/src/main.roc"])
+	rel = Release.release_bundle({ version: "0.0.1", platform_url: "https://u/B.tar.zst", roc_version: "r" }, ["examples/media-player/src/main.roc", "examples/counter/src/main.roc"])
+	dev.contains("import \"../examples/media-player/tests/specs/a.scm\" as starter_tests_specs_a_scm : Str\n")
+		and dev.contains("import \"../examples/media-player/assets/icon.png\" as starter_assets_icon_png : List(U8)\n")
 		and dev.contains("import \"../examples/counter/src/main.roc\" as simple_src_main_roc : Str\n")
 		and dev.contains("\tstarter = [\n\t\t{ path: \"assets/icon.png\", contents: Bytes(starter_assets_icon_png) },\n")
 		and dev.contains("\tsimple = [\n\t\t{ path: \"src/main.roc\", contents: Text(Scaffold.source(simple_src_main_roc, \"#\")) },\n\t]\n}\n")
@@ -716,7 +716,7 @@ expect {
 		and rel.contains("\t\t{ path: \"src/main.roc\", contents: Text(Scaffold.source(starter_src_main_roc, \"#\")) },\n")
 }
 
-expect Release.tool_files(["MacOS.roc", "main.roc", "Bundle.roc", "App.roc", "test.roc", "development.roc"], ["examples/counter/src/main.roc", "examples/starter/src/main.roc", "examples/starter/assets/icon.png"]) == ["main.roc", "App.roc", "MacOS.roc", "Bundle.roc", "scaffold/starter/assets/icon.png", "scaffold/starter/src/main.roc", "scaffold/simple/src/main.roc", "LICENSE", "THIRD_PARTY_LICENSES.md"]
+expect Release.tool_files(["MacOS.roc", "main.roc", "Bundle.roc", "App.roc", "test.roc", "development.roc"], ["examples/counter/src/main.roc", "examples/media-player/src/main.roc", "examples/media-player/assets/icon.png"]) == ["main.roc", "App.roc", "MacOS.roc", "Bundle.roc", "scaffold/starter/assets/icon.png", "scaffold/starter/src/main.roc", "scaffold/simple/src/main.roc", "LICENSE", "THIRD_PARTY_LICENSES.md"]
 
 expect Release.platform_of("package\n\t[MacOS]\n\t{\n\t\tcli: platform \"https://b/c.tar.zst\",\n\t}\n") == Ok("https://b/c.tar.zst")
 
@@ -738,10 +738,10 @@ expect Release.example_row("counter", "Count by hand. Reset as needed.") == "| [
 
 ## A scaffold uses its app name in the archive and its directory for the bundle ID.
 expect {
-	music = Release.example_metadata("starter", "0.0.1")
+	music = Release.example_metadata("media-player", "0.0.1")
 	counter = Release.example_metadata("counter", "0.0.1")
 	music.contains("\"name\": \"Music\"")
-		and music.contains("\"id\": \"dev.roc.native.starter\"")
+		and music.contains("\"id\": \"dev.roc.native.media-player\"")
 		and counter.contains("\"name\": \"Counter\"")
 }
 

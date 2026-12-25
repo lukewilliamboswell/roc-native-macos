@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Give a job's handles kinds, caps and a close when the job ends", "Open a packaged asset as a `File`", "Split Workers.swift so a hosted effect family is one file", "Move about, gallery, player and visualizer to tests/apps as fixtures", "Check pure Roc with roc-star correctness and performance suites", "Stop a job that outgrows its `memory_limit`"]
 needs_roc_signals_release: no
-touches: [platform/Audio.roc, platform/AudioDecodeHost.roc (new), platform/main.roc, glue/SwiftGlue.roc, host/RocGlueCore.swift, host/RocGlueAudioDecode.swift, host/roc_swift_abi.h, host/audio/AudioDecode.swift (new), host/audio/Audio.swift, host/workers/HostedAudioDecode.swift (new), host/tests/, tests/star/audio/, docs/services.adoc, docs/media.adoc, docs/get-started.adoc, docs/architecture-services.adoc, docs/architecture-media.adoc, docs/wire-numbers.adoc, docs/examples.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/starter, cli/Bundle.roc]
+touches: [platform/Audio.roc, platform/AudioDecodeHost.roc (new), platform/main.roc, glue/SwiftGlue.roc, host/RocGlueCore.swift, host/RocGlueAudioDecode.swift, host/roc_swift_abi.h, host/audio/AudioDecode.swift (new), host/audio/Audio.swift, host/workers/HostedAudioDecode.swift (new), host/tests/, tests/star/audio/, docs/services.adoc, docs/media.adoc, docs/get-started.adoc, docs/architecture-services.adoc, docs/architecture-media.adoc, docs/wire-numbers.adoc, docs/examples.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/media-player, cli/Bundle.roc]
 ---
 
 A worker job can open a sound file it was given and read its samples a chunk at a time, so an app can draw a track's waveform or measure its loudness without holding the whole track in memory. Today nothing gives Roc decoded sound: `Audio` plays files inside the host (`host/audio/Audio.swift`), the measuring tap sees only live playback (`docs/architecture-media.adoc`, "Audio"), and `file.read!` yields raw encoded bytes rather than PCM samples.
@@ -110,7 +110,7 @@ Samples are `F32` at the source rate, matching `write_samples!`. Non-finite (`Na
 
 ## Examples
 
-Music (`examples/starter`) replaces `src/Export.roc` (presets save directly from the page via `Files.save_file` with `Text(...)`) with `src/Scan.roc` + `logic/Wave.roc`, scanning each queued song into 1,000 peak/mean buckets drawn behind the scrubber slider. `examples/starter/tests/star/correctness.roc` verifies chunk-splitting invariance, `mean <= peak`, and bucket count; `perf.roc` folds `1,024..1,048,576` samples with `max_growth: Linear`. Music gets `waveform.scm`; `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`.
+Music (`examples/media-player`) replaces `src/Export.roc` (presets save directly from the page via `Files.save_file` with `Text(...)`) with `src/Scan.roc` + `logic/Wave.roc`, scanning each queued song into 1,000 peak/mean buckets drawn behind the scrubber slider. `examples/media-player/tests/star/correctness.roc` verifies chunk-splitting invariance, `mean <= peak`, and bucket count; `perf.roc` folds `1,024..1,048,576` samples with `max_growth: Linear`. Music gets `waveform.scm`; `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`.
 
 ## Decisions
 
@@ -132,14 +132,14 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `platform/Audio.roc` and `platform/AudioDecodeHost.roc` expose `DecodeProps`, `DecoderError`, `ReadError`, `Decoder`, `open_decoder!`, `format`, `read_frames!`, `chunks` (`Stream.custom` validating `1..65_536`, stopping on EOF, yielding errors as final item), and `to_inspect`, with `AudioDecodeHost` (`open!`, `boxed!`, `read!`, `status!`); `glue/SwiftGlue.roc` supports `List(F32)` returns with `RocF32`/`RocList(F32)` `_Static_assert` layout checks, `releaseFloats` in `host/RocGlueCore.swift`, and `AudioDecodeHost` glue in `host/RocGlueAudioDecode.swift` (`blueprint run build -- glue`); `roc_audio_decode_*` and `HandleKind` `81` are recorded in `docs/wire-numbers.adoc`.
 - [ ] `host/audio/AudioDecode.swift` and `host/workers/HostedAudioDecode.swift` validate whole files, `1..65_536` frame bounds, `4`/`16` caps, non-finite float sanitization (`NaN`/`Inf -> 0`), truncated-stream `DecodeFailed` latching, `WrongContext` (`254`), and allocate-before-lookup unwind safety.
-- [ ] `host/tests/` (`decoderReadFromOtherThreads`, multi-executor migration, truncated container, drop/stop cleanup), `tests/star/audio/correctness.roc`, `tests/apps/audio` scan specs, and `examples/starter` `waveform.scm` + `roc-star` suites pass (`cli/Bundle.roc` regenerated).
+- [ ] `host/tests/` (`decoderReadFromOtherThreads`, multi-executor migration, truncated container, drop/stop cleanup), `tests/star/audio/correctness.roc`, `tests/apps/audio` scan specs, and `examples/media-player` `waveform.scm` + `roc-star` suites pass (`cli/Bundle.roc` regenerated).
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/get-started.adoc`, `docs/architecture-services.adoc`, `docs/architecture-media.adoc`, `docs/wire-numbers.adoc`, `docs/examples.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 
 - Windows precedent: none for worker decoded samples (`Audio.watch_waveform` at `platform/Audio.roc:130-143` and `examples/media-player/src/main.roc:389`, `:492` in `roc-native-windows`; `roc-native-windows/docs/allocations.adoc`).
-- `examples/starter/src/Export.roc:17-34`, `examples/starter/src/Player.roc`, `examples/starter/tests/fixtures/clicks.wav`.
+- `examples/media-player/src/Export.roc:17-34`, `examples/media-player/src/Player.roc`, `examples/media-player/tests/fixtures/clicks.wav`.
 - https://developer.apple.com/documentation/avfaudio/avaudiofile
 - https://developer.apple.com/documentation/avfaudio/avaudiofile/init(forreading:commonformat:interleaved:)
 - https://developer.apple.com/documentation/avfaudio/avaudiofile/read(into:framecount:)

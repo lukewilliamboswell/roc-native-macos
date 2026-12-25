@@ -3,7 +3,7 @@
 `polymorphic-defunctionalization.mp3` is *Polymorphic Defunctionalization
 Through Lambda Set Specialization* by Luke Boswell, licensed under
 [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
-This is an unchanged copy of the starter's recording.
+This is an unchanged copy of the media-player example's recording.
 
 The song is a prog-metal setting of the `twice` example from William
 Brandon, Benjamin Driscoll, Frank Dai, Wilson Berkow and Mae Milano,

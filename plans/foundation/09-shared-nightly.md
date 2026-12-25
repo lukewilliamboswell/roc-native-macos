@@ -73,7 +73,7 @@ The SHA is the one that the other workflows pin when this lands. The other input
 
 ### The tool in the suite
 
-The archive gets one more application, `examples/starter/macos.roc`, with one case: `init my-app`. `scripts/release.roc archive` writes it, so the repository's `examples/starter/` does not change. It is the last application in `spec.json`.
+The archive gets one more application, `examples/media-player/macos.roc`, with one case: `init my-app`. `scripts/release.roc archive` writes it, so the repository's `examples/media-player/` does not change. It is the last application in `spec.json`.
 
 Find out first whether the archive's rules admit it. Each application must name, in its header, a bundle that the suite declares, and an installed tool names none today. If they don't admit it, leave the tool out, and add it to "What it loses".
 

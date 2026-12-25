@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Audio.roc, host/audio/Audio.swift, host/audio/AudioOutput.swift, host/audio/AudioAnalysis.swift, host/driver/AudioScript.swift, host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/AudioSessionModelTests.swift (new), models/audio_session.qnt, tests/star/audio/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/starter, cli/Bundle.roc]
+touches: [platform/Audio.roc, host/audio/Audio.swift, host/audio/AudioOutput.swift, host/audio/AudioAnalysis.swift, host/driver/AudioScript.swift, host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/AudioSessionModelTests.swift (new), models/audio_session.qnt, tests/star/audio/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/media-player, cli/Bundle.roc]
 ---
 
 A player can show the Mac's output devices, play to the one the user picks, and recover when that device is unplugged. Today the session plays to the system's default output, and the only way to choose another is `Settings.current.audioDevice` (`ROC_AUDIO_DEVICE`), read once when the engine starts (`AudioOutput.choose` in `host/audio/AudioOutput.swift`). An app can see which device is playing (`Audio.Status.output`), but cannot list outputs or switch routes. When macOS stops the engine because the output changed, the session pauses and `Play` starts a new engine (`AudioService.pauseIfStopped`), but the app is not told that an output has gone, and playback does not follow the system default by itself.
@@ -95,7 +95,7 @@ Spec steps use a simulated device list on the manual clock:
 - `(audio-output-lost "Headphones")` and `(audio-output-found "Headphones")` drive the same paths as Core Audio listeners.
 - `(expect-audio-status … :route "Headphones" :output "Headphones")` inspects `route` and `output`.
 
-`tests/apps/audio` tests choosing an output, losing it mid-play (expecting `Paused` at the same position and `OutputLost`), re-plugging and resuming, switching `SystemDefault`, and `PlayTo` for a missing UID (`Failed` with unchanged route). `examples/starter` gets one spec picking the second output from its menu. `cli/Spec.roc` and `scripts/src/Spec.roc` add the steps.
+`tests/apps/audio` tests choosing an output, losing it mid-play (expecting `Paused` at the same position and `OutputLost`), re-plugging and resuming, switching `SystemDefault`, and `PlayTo` for a missing UID (`Failed` with unchanged route). `examples/media-player` gets one spec picking the second output from its menu. `cli/Spec.roc` and `scripts/src/Spec.roc` add the steps.
 
 ## Documentation
 
@@ -110,9 +110,9 @@ Spec steps use a simulated device list on the manual clock:
 
 ## Examples
 
-Music (`examples/starter`) is the home. Its player panel adds an output menu beside volume listing devices with system default first. Selection persists by UID in saved preferences; on unplug mid-song, the player pauses, names the lost device, and offers to resume on the default. `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`.
+Music (`examples/media-player`) is the home. Its player panel adds an output menu beside volume listing devices with system default first. Selection persists by UID in saved preferences; on unplug mid-song, the player pauses, names the lost device, and offers to resume on the default. `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`.
 
-Music's `logic/` package gains `Outputs.choose` and route persistence in `Prefs`. `examples/starter/tests/star/correctness.roc` verifies `Outputs.choose` always picks an available device or none, prefers the remembered UID when present, and round-trips `Prefs` with `Route`.
+Music's `logic/` package gains `Outputs.choose` and route persistence in `Prefs`. `examples/media-player/tests/star/correctness.roc` verifies `Outputs.choose` always picks an available device or none, prefers the remembered UID when present, and round-trips `Prefs` with `Route`.
 
 ## Decisions
 
@@ -136,7 +136,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `platform/Audio.roc` adds `Route`, `PlayTo(Route)`, `Outputs`, `outputs : () -> Engine.Ask(Outputs, WatchError)`, `OutputLost`, and `Status.route`, with binary `ServiceWire` codecs (`SERVICE_FX` `344` in `docs/wire-numbers.adoc`) and `.grant(.audio, denied: .stop)` in `ServiceTable`.
 - [ ] `host/audio/AudioOutput.swift`, `host/audio/Audio.swift`, and `host/audio/AudioAnalysis.swift` use `Settings.current.audioDevice`, register/unregister `AudioObjectAddPropertyListenerBlock` / `AudioObjectRemovePropertyListenerBlock` (cataloged in `host/interfaces.json`), rebuild/re-measure on `PlayTo` and `SystemDefault` switches, handle `AVAudioEngineConfigurationChange` off the callback thread without deadlocks or duplicate `OutputLost` events, keep `AURenderCallback` strictly RT-safe (no `@MainActor` thunk, no ARC retain/release, no allocations or spinning locks on Core Audio render threads), and cleanly release all observers, listeners, worker threads, and raw buffers on teardown.
 - [ ] `models/audio_session.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/AudioSessionModelTests.swift` and `blueprint run check -- models` (capture validation on Music and `tests/apps/audio`) pass.
-- [ ] `tests/star/audio/{correctness,perf}.roc` and `examples/starter/tests/star/correctness.roc` pass; `tests/apps/audio` and `examples/starter` specs pass (with `cli/Bundle.roc` regenerated).
+- [ ] `tests/star/audio/{correctness,perf}.roc` and `examples/media-player/tests/star/correctness.roc` pass; `tests/apps/audio` and `examples/media-player` specs pass (with `cli/Bundle.roc` regenerated).
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/tool.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

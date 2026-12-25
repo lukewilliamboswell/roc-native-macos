@@ -8,7 +8,7 @@ Control-click a queue entry for Play and Remove from Queue. In the preset
 editor, use Add Layer to choose a new layer kind. Music gets your files under
 [`Grants.files`](https://lukewilliamboswell.github.io/roc-native-macos/grants.html#select-grants).
 
-![Music running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png)
+![Music running](https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/media-player.png)
 
 Run these commands from your new app directory.
 

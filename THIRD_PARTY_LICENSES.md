@@ -7,12 +7,12 @@ applications link at run time.
 ## Media under other licences
 
 - *Polymorphic Defunctionalization Through Lambda Set Specialization*, by
-  Luke Boswell: the starter example's default song,
-  `examples/starter/assets/polymorphic-defunctionalization.mp3`, and its
+  Luke Boswell: the media-player example's default song,
+  `examples/media-player/assets/polymorphic-defunctionalization.mp3`, and its
   timed lyrics, `polymorphic-defunctionalization.lrc`, which `roc run macos
   init` copies into every new app. Copyright © 2026 Luke Boswell; licensed
   under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not the
-  UPL. `examples/starter/assets/CREDITS.md` carries the attribution into
+  UPL. `examples/media-player/assets/CREDITS.md` carries the attribution into
   each app. Lyrics and liner notes:
   <https://gist.github.com/lukewilliamboswell/be88b49154f602495f2821a01f995d1f>.
 

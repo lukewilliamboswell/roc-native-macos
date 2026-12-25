@@ -2,7 +2,7 @@
 :form: how-to
 :audience: author
 
-[specs="examples/starter/tests/specs/menus.scm, examples/todos/tests/specs/menu.scm"]
+[specs="examples/media-player/tests/specs/menus.scm, examples/todos/tests/specs/menu.scm"]
 [#declare-a-menu-bar]
 == Declare a menu bar
 
@@ -14,7 +14,7 @@ titles, checkmark and whether the queue can move.
 
 [source,roc]
 ----
-include::../examples/starter/src/Commands.roc[tag=music-menu]
+include::../examples/media-player/src/Commands.roc[tag=music-menu]
 ----
 
 File > Open… posts to an outbox, whose sender opens the panel. The songs then go
@@ -195,7 +195,7 @@ include::../examples/todos/logic/Todos.roc[tag=pasted-titles]
 The recording of a run has the length of what was pasted and not the text. In a spec, `(copy-other-text "text")` copies a text
 as another app does. For files and pictures see xref:files.adoc#paste-files[Take files that the user pastes].
 
-[specs="examples/starter/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm, examples/contacts/tests/specs/delete-question.scm"]
+[specs="examples/media-player/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm, examples/contacts/tests/specs/delete-question.scm"]
 [#attach-a-context-menu]
 == Attach a context menu
 
@@ -208,7 +208,7 @@ has a context menu.
 
 [source,roc]
 ----
-include::../examples/starter/src/Panels.roc[tag=queue-context-menu]
+include::../examples/media-player/src/Panels.roc[tag=queue-context-menu]
 ----
 
 Wrap a `Ui.row` to cover all of its cells. A `Ui.paged_list` and a `Ui.table_list` take a
@@ -235,7 +235,7 @@ first button, which is *Cancel* here:
 include::../examples/contacts/src/Directory.roc[tag=contact-question]
 ----
 
-[specs="examples/starter/tests/specs/add-layer-menu.scm"]
+[specs="examples/media-player/tests/specs/add-layer-menu.scm"]
 [#add-a-pull-down-menu]
 == Add a pull-down menu button
 
@@ -245,7 +245,7 @@ so the user can add another Ring right away.
 
 [source,roc]
 ----
-include::../examples/starter/src/Editor.roc[tag=add-layer-menu]
+include::../examples/media-player/src/Editor.roc[tag=add-layer-menu]
 ----
 
 Use `(menu-button (menu-button "Add Layer") "Ring")` to exercise the

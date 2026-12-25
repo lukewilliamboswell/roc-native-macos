@@ -36,8 +36,8 @@ CaptureChecks := [].{
 		var $stream_file = ""
 		var $line_file = ""
 		required_specs = [
-			("examples/starter", "plain"),
-			("examples/starter", "shaders"),
+			("examples/media-player", "plain"),
+			("examples/media-player", "shaders"),
 			("tests/apps/surface", "bands-metal"),
 			("tests/apps/http", "denied"),
 			("tests/apps/http", "after-denial"),

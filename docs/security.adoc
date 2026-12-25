@@ -54,7 +54,7 @@ The rows add up. A package that reads files and may send them to a server can se
 
 * *Your packages.* They have no smaller grants than the app. Before you add one, read what it asks
 the host for. A package that imports neither the platform nor the engine can only compute, so keep your logic in such packages, as
-link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/starter/logic[Music] does. Review each change to `grants` or `macos.json`
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/media-player/logic[Music] does. Review each change to `grants` or `macos.json`
 with this in mind.
 * *The process.* Grants limit Roc code. macOS gives the process all that the person may do, unless the app is in
 the <<the-app-sandbox,App Sandbox>>.

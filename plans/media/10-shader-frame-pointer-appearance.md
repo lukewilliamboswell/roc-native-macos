@@ -5,7 +5,7 @@ kind: feature
 size: S
 depends_on: ["Move about, gallery, player and visualizer to tests/apps as fixtures", "Give each element kind one file for its view, attributes and events"]
 needs_roc_signals_release: no
-touches: [host/drawing/SurfaceShaders.swift, host/drawing/Drawing.swift, host/window/Hover.swift, host/window/WindowHost.swift, host/elements/DrawingSurfaceKind.swift, host/driver/Spec.swift, host/driver/Script.swift, host/tests/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc]
+touches: [host/drawing/SurfaceShaders.swift, host/drawing/Drawing.swift, host/window/Hover.swift, host/window/WindowHost.swift, host/elements/DrawingSurfaceKind.swift, host/driver/Spec.swift, host/driver/Script.swift, host/tests/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/releases/, tests/apps/surface, examples/media-player, cli/Bundle.roc]
 ---
 
 A shader can light the spot under the pointer, switch its palette in dark mode and keep a one-point line one point wide on any display. Today a stage's `Frame` has the pixel, the surface's size, the time and the audio levels, and nothing else (`ShaderSource.header` in `host/drawing/SurfaceShaders.swift`). An app can't supply the missing facts as params either: it would need a turn of the engine for every pointer move, and a stage shouldn't depend on a media-query signal to read dark mode. Windows' shader views have `mouse_x`, `mouse_y`, `mouse_down`, `scale` and `dark`.
@@ -75,7 +75,7 @@ These stages are contrived, so they go in the surface fixture, `tests/apps/surfa
 
 ## Examples
 
-Music (`examples/starter`) is the home. Two of its built-in presets gain a pointer response: `Ripple Pool` starts its ripples where the pointer is (falling back to `(0.5, 0.5)` when `f.pointer.x < 0.0`), and `Liquid Drift` pulls toward it while `f.pointer_down > 0.5`. Presets that draw one-pixel lines use `f.scale`, so they look alike on a standard display and a Retina one. No screen is added for this, and the change reaches `init` through `cli/Bundle.roc` (`blueprint run check -- tool --update`).
+Music (`examples/media-player`) is the home. Two of its built-in presets gain a pointer response: `Ripple Pool` starts its ripples where the pointer is (falling back to `(0.5, 0.5)` when `f.pointer.x < 0.0`), and `Liquid Drift` pulls toward it while `f.pointer_down > 0.5`. Presets that draw one-pixel lines use `f.scale`, so they look alike on a standard display and a Retina one. No screen is added for this, and the change reaches `init` through `cli/Bundle.roc` (`blueprint run check -- tool --update`).
 
 What a reader learns from the new code: a shader can answer the pointer with no event, no handler and no turn of the app, because the host fills the value into each frame. The comments in `Ripple Pool` say what `f.pointer` holds when the pointer is off the surface and how the preset falls back to its centre.
 
@@ -101,7 +101,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `RocUniforms` and `Frame` in `host/drawing/SurfaceShaders.swift` expose `pointer`, `pointer_down`, `dark`, and `scale` with 72-byte Metal alignment (`18` `Float`s), and `ShaderFrame` populates them on `@MainActor` from the view's bounds, `effectiveAppearance`/`Settings.current`, and `drawingScale`.
 - [ ] Zero-size views, unmounted/hidden views, obscured surfaces, and off-surface pointer positions yield `pointer = (-1.0, -1.0)` and `pointer_down = 0.0` without `NaN`, `Inf`, or division by zero; inside coordinates clamp to `[0.0, 1.0]`.
 - [ ] `host/tests/` verifies the 72-byte `RocUniforms` struct layout against Metal compilation and boundary clamping; `tests/apps/surface` Metal specs verify `f.pointer`, `f.pointer_down`, `(appearance dark)`/`(appearance light)`, and `f.scale`.
-- [ ] `examples/starter` updates `Ripple Pool`, `Liquid Drift`, and scale-dependent presets, and `cli/Bundle.roc` is regenerated (`blueprint run check -- tool --update`).
+- [ ] `examples/media-player` updates `Ripple Pool`, `Liquid Drift`, and scale-dependent presets, and `cli/Bundle.roc` is regenerated (`blueprint run check -- tool --update`).
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

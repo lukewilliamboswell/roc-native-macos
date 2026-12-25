@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites, "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/drawing/SurfaceShaders.swift, host/drawing/SurfaceMetal.swift, host/drawing/Drawing.swift, host/elements/Assets.swift, host/elements/Pictures.swift, host/elements/FilePictures.swift, host/effects/Files.swift, host/elements/DrawingSurfaceKind.swift, host/tests/ShaderTexturesModelTests.swift, models/shader_textures.qnt, tests/star/surface/, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc]
+touches: [platform/Ui.roc, host/drawing/SurfaceShaders.swift, host/drawing/SurfaceMetal.swift, host/drawing/Drawing.swift, host/elements/Assets.swift, host/elements/Pictures.swift, host/elements/FilePictures.swift, host/effects/Files.swift, host/elements/DrawingSurfaceKind.swift, host/tests/ShaderTexturesModelTests.swift, models/shader_textures.qnt, tests/star/surface/, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/media-player, cli/Bundle.roc]
 ---
 
 A shader can filter a photo the user picked, or tile a noise image the app ships. Today a stage reads one image, the surface's own previous or current frame (`[[texture(0)]]` in `ShaderSource.entry`, `host/drawing/SurfaceShaders.swift`), and `docs/architecture-media.adoc` lists "textures of the app's own" as deferred. Windows' `Ui.shader_view` takes two textures, each a packaged asset or its own pixels.
@@ -85,7 +85,7 @@ Capture validation (`ROC_HOST_OBSERVE=lossless`):
 ## Tests
 
 - `tests/apps/surface` (Metal specs with a 2x2 four-colour PNG fixture and a BMP that a job wrote): `tex_nearest` probes each quadrant, `tex` probes linear blend, swapping one `File` for another keeps `:shader running` with zero recompile, 5 bindings report `Failed` at line `0`, duplicate/param-colliding names report `Failed` at line `0`, and `(renderer cg)` draws marks cleanly ignoring textures.
-- `examples/starter`'s `shaders.scm` probes the `Duotone` preset on Metal.
+- `examples/media-player`'s `shaders.scm` probes the `Duotone` preset on Metal.
 
 ## Documentation
 
@@ -96,7 +96,7 @@ Capture validation (`ROC_HOST_OBSERVE=lossless`):
 
 ## Examples
 
-Music (`examples/starter`) is the home. A preset can reference bundled textures (noise/grain) or the current song's cover, a `File`, adding a `Duotone` built-in preset and texture controls in the preset editor. `logic/Preset.roc` bumps its format version while still loading previous preset files. `examples/starter/tests/star/correctness.roc` checks round-trip serialization, backwards compatibility, and error reporting for a 5th or duplicate texture name. `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`. Music's README gains no section.
+Music (`examples/media-player`) is the home. A preset can reference bundled textures (noise/grain) or the current song's cover, a `File`, adding a `Duotone` built-in preset and texture controls in the preset editor. `logic/Preset.roc` bumps its format version while still loading previous preset files. `examples/media-player/tests/star/correctness.roc` checks round-trip serialization, backwards compatibility, and error reporting for a 5th or duplicate texture name. `cli/Bundle.roc` regenerates via `blueprint run check -- tool --update`. Music's README gains no section.
 
 ## Decisions
 
@@ -119,7 +119,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `platform/Ui.roc` defines `ShaderTexture`, `ShaderTextureBinding`, and `ShaderProps.textures`, escaping asset paths in `shader-textures` so newlines cannot forge bindings.
 - [ ] `host/drawing/SurfaceShaders.swift`, `host/drawing/SurfaceMetal.swift`, and `host/drawing/Drawing.swift` bind textures at `[[texture(1..4)]]`, enforce max 4 textures and shared param namespace, upload with mipmaps (`> 256` px) off `@MainActor`, bind a `1x1` transparent fallback until ready, discard stale generations, and cap/release cached `MTLTexture`s cleanly.
 - [ ] `models/shader_textures.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/ShaderTexturesModelTests.swift` and `blueprint run check -- models` pass.
-- [ ] `tests/star/surface/{correctness,perf}.roc`, `examples/starter/tests/star/correctness.roc`, `tests/apps/surface` texture specs, and `examples/starter` `shaders.scm` pass (`cli/Bundle.roc` regenerated).
+- [ ] `tests/star/surface/{correctness,perf}.roc`, `examples/media-player/tests/star/correctness.roc`, `tests/apps/surface` texture specs, and `examples/media-player` `shaders.scm` pass (`cli/Bundle.roc` regenerated).
 - [ ] The scenario of `bench/app` has one `texture-upload` for each distinct picture at every number of surfaces, and no `shader-compile` after a swap or a changed param.
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

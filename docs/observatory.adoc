@@ -313,7 +313,7 @@ remainder after subtracting the time covered by host ticks.
 [#check-frame-pacing]
 == Check frame pacing
 
-From Music's directory (`examples/starter` in the checkout), record while
+From Music's directory (`examples/media-player` in the checkout), record while
 the visualizer is visible.
 
 [source,shell]
@@ -345,7 +345,7 @@ timestamp. Missing Metal callbacks also leave the corresponding measurements
 blank. See xref:captures.adoc#capture-frames[Surface frames and audio clicks]
 for the clock and units.
 
-[specs="examples/starter/tests/specs/transport.scm"]
+[specs="examples/media-player/tests/specs/transport.scm"]
 [#profile-with-instruments]
 == Profile with Instruments
 
@@ -358,7 +358,7 @@ the SQLite file requires no Xcode.
 +
 [source,shell]
 ----
-cd examples/starter
+cd examples/media-player
 roc run macos dev --observe=signposts
 ----
 +
@@ -430,11 +430,11 @@ You can also record one version of the app twice, with a little data and
 with a lot. Every row then names a turn whose work grows with the data. A
 search that shows ten rows should not be among them.
 
-[specs="examples/starter/tests/specs/transport.scm"]
+[specs="examples/media-player/tests/specs/transport.scm"]
 [#find-allocating-handlers]
 == Find which handler allocates
 
-Open Music, the app from `examples/starter`, with capture enabled.
+Open Music, the app from `examples/media-player`, with capture enabled.
 Run `roc run macos dev --observe` in its directory, select the *Queue*
 panel, then drop a few audio files onto the window and quit. Read the
 allocation rows in the capture path printed at shutdown.
@@ -466,7 +466,7 @@ xref:captures.adoc#capture-allocations[Allocation totals].
 == Find the blocks that survive
 
 Use `full` for a session of a few minutes. In Music's directory
-(`examples/starter` in the checkout), start a fresh capture.
+(`examples/media-player` in the checkout), start a fresh capture.
 
 [source,shell]
 ----

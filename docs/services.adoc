@@ -880,7 +880,7 @@ Engine.watch(Engine.const({}), |_| [Audio.status({ every_ms: 200 })], Engine.rea
 Engine.watch_latest(cells.measuring.signal(), |on| if (on) [Audio.analysis({ every_ms: 100 })] else [], Engine.react(|_, answer| …))
 ----
 
-See `examples/starter/src/Media.roc` for a complete session. It sends the
+See `examples/media-player/src/Media.roc` for a complete session. It sends the
 player commands, receives playback events and watches the current track's
 status and measurements.
 
@@ -900,7 +900,7 @@ stays paused, stopped stays stopped. `Volume(v)` is the output volume, 0 to
 negative when it trails). The session already allows for the latency the
 output reports; the offset is for what an output does not report, such as
 a Bluetooth speaker or a TV, so keep one per `Status.output` and send it
-when the output changes (the starter's EQ panel does, under Picture sync).
+when the output changes (Music's EQ panel does, under Picture sync).
 `Close` lets go of the file and the audio engine. Commands take effect in
 the order they are sent: a seek after a load seeks the new source. While a
 source is `Loading`, `Play`, `Resume`, `Pause`, `Stop` and `Seek` wait for it.
@@ -918,7 +918,7 @@ the file then stays, `Stopped` where playback would have begun, and `Play`
 tries again.
 Status:: `Audio.status({ every_ms })` delivers `{ track, generation, state,
 position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output, eq }` when it subscribes, on
-every change, and every `every_ms` (16 to 60,000; the starter uses 200, five
+every change, and every `every_ms` (16 to 60,000; Music uses 200, five
 a second) while playing; only the newest waits. `state` is `Idle, Loading`,
 `Stopped, Playing, Paused` or `Ended`. It is `Loading` while the file opens and
 while the audio output starts. When macOS stops the output, as it does when

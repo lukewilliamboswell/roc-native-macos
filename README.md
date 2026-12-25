@@ -116,7 +116,7 @@ contributors.
 
 <table>
 <tr>
-<td width="33%" valign="top"><a href="examples/starter/README.md"><img src="docs/images/starter.gif" width="100%" alt="Music playing a song and switching visualizers"></a><br><a href="examples/starter/README.md">Music: what <code>init</code> writes</a>. Play local songs and follow the timed lyrics.</td>
+<td width="33%" valign="top"><a href="examples/media-player/README.md"><img src="docs/images/media-player.gif" width="100%" alt="Music playing a song and switching visualizers"></a><br><a href="examples/media-player/README.md">Music: what <code>init</code> writes</a>. Play local songs and follow the timed lyrics.</td>
 <td width="33%" valign="top"><a href="examples/counter/README.md"><img src="docs/images/counter.gif" width="100%" alt="Counter running"></a><br><a href="examples/counter/README.md">Counter</a>. Keep a tally of people, laps or stitches.</td>
 <td width="33%" valign="top"><a href="examples/todos/README.md"><img src="docs/images/todos.gif" width="100%" alt="To-Do running"></a><br><a href="examples/todos/README.md">To-Do</a>. Keep a short list and filter it by completion.</td>
 </tr>

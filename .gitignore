@@ -15,9 +15,9 @@ examples/*/*.app/
 !examples/*/assets/
 /.roc-star/
 /examples/*/.roc-star/
-# Each app's tests: tests/specs/, tests/fixtures/ and the starter's tests/star/
+# Each app's tests: tests/specs/, tests/fixtures/ and the examples' tests/star/
 !examples/*/tests/
-# The starter's app and logic package (examples/starter)
+# The media-player example's app and logic package (examples/media-player)
 !examples/*/src/
 !examples/*/logic/
 !examples/*/config/

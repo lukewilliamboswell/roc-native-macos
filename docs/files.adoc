@@ -139,7 +139,7 @@ include::../examples/checksum/src/Checks.roc[tag=file-sums]
 Handle each failure before you replace what the window shows. Checksum says
 which line of the list is wrong and keeps the digests that it computed.
 
-[specs="examples/starter/tests/specs/next-launch.scm"]
+[specs="examples/media-player/tests/specs/next-launch.scm"]
 [#open-a-file-again]
 === Open a file again in the next launch
 
@@ -152,7 +152,7 @@ the user adds. Removing the song posts a `Forget`, because the host keeps a reco
 
 [source,roc]
 ----
-include::../examples/starter/src/Player.roc[tag=remember-files]
+include::../examples/media-player/src/Player.roc[tag=remember-files]
 ----
 
 Open the file when the user wants it and not as the app starts, because macOS can ask them about the folder that it
@@ -160,7 +160,7 @@ is in. Music opens the song that is current when the user presses Play:
 
 [source,roc]
 ----
-include::../examples/starter/src/Player.roc[tag=remembered-song]
+include::../examples/media-player/src/Player.roc[tag=remembered-song]
 ----
 
 The file may be gone, or on a disk that is not connected. Say which, and keep what you have: nothing is
@@ -169,7 +169,7 @@ can't find the file, but it may still exist on another disk:
 
 [source,roc]
 ----
-include::../examples/starter/src/Store.roc[tag=not-opened]
+include::../examples/media-player/src/Store.roc[tag=not-opened]
 ----
 
 Save the list itself in local storage. `logic/SavedQueue.roc` writes the songs as JSON, and the app reads them in
@@ -458,7 +458,7 @@ No panel opens in a spec. `(expect-quick-look "Map.txt")` says which file it wou
 `(close-quick-look)` closes it as the person does. For the errors see
 xref:services.adoc#effects[Showing a file].
 
-[specs="examples/starter/tests/specs/plain.scm"]
+[specs="examples/media-player/tests/specs/plain.scm"]
 [#limit-a-panel]
 === Limit a panel to the files an app reads
 
@@ -467,7 +467,7 @@ everything else. Music reads lyrics from two formats:
 
 [source,roc]
 ----
-include::../examples/starter/src/Player.roc[tag=lyrics-button]
+include::../examples/media-player/src/Player.roc[tag=lyrics-button]
 ----
 
 Use an ending for a format of its own, such as `"vcf"` in Contacts, and `Audio`, `Image` or
@@ -550,7 +550,7 @@ terminals and web pages, doesn't. A drop zone of the app itself takes it too, un
 [#assets]
 == Ship assets and an icon with an app
 
-The Music example ships `examples/starter/assets/icon.png` with the app.
+The Music example ships `examples/media-player/assets/icon.png` with the app.
 In the checkout, the `tests/apps/assets` fixture shows how an app loads
 different shipped images.
 
@@ -574,7 +574,7 @@ image. The name may name a subdirectory (`"icons/star.pdf"`), but never leave
 image's natural size is its size in points (a PNG's pixels, unless it records
 a resolution). Set `width: Fixed(64)` and the height follows the aspect
 ratio. Bind both and `scaling` (`Fit`, `Fill`, `Stretch` or `Original`) fits
-it to the frame. Set `description` to `Described(text)` or `Decorative`. For a square PNG, see `examples/starter/assets/icon.png`.
+it to the frame. Set `description` to `Described(text)` or `Decorative`. For a square PNG, see `examples/media-player/assets/icon.png`.
 
 Missing assets:: An asset is read when
 it is first shown and kept for the rest of the run. A name that is not in

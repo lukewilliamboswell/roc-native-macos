@@ -132,7 +132,7 @@ The command exits successfully when all requested checks pass.
 To run one spec, give its file name without `.scm`. For example, from
 Counter run `roc run macos test increment`. Give several names to run
 those specs in order. Rename a spec whose file name starts with `-`
-before selecting it by name. From Music (`examples/starter` or the app
+before selecting it by name. From Music (`examples/media-player` or the app
 created by `init`), refresh the dumps in `tests/specs/presets.scm` with
 `roc run macos test --update presets`.
 
@@ -200,7 +200,7 @@ work report has count zero. To print the counts while tuning a bound,
 run the spec with `--metrics`. Run it again without `--metrics` to enforce
 the bound.
 
-[specs="examples/starter/tests/specs/demo.scm"]
+[specs="examples/media-player/tests/specs/demo.scm"]
 [#record-a-demo]
 == Record a demo
 
@@ -272,7 +272,7 @@ xref:specs.adoc#give-one-held-answer[Give one held answer].
 For a spec that calls a loopback server, set `(live-effects http)` to use
 real HTTP while keeping timers on the virtual clock.
 
-[specs="examples/starter/tests/specs/default.scm"]
+[specs="examples/media-player/tests/specs/default.scm"]
 [#take-a-screenshot]
 == Take a screenshot
 
@@ -332,7 +332,7 @@ exit status.
 [#fuzz-the-logic]
 == Check the logic with roc-star
 
-Run these commands from Music's directory, `examples/starter` in a checkout
+Run these commands from Music's directory, `examples/media-player` in a checkout
 or the app directory created by `roc run macos init`. The app and both suites
 import the same pure package, `logic/main.roc`. Put parsers and decisions
 there so a suite can call them without an AppKit window. Use a spec to
@@ -364,7 +364,7 @@ survive encoding and decoding again.
 
 [source,roc]
 ----
-include::../examples/starter/tests/star/correctness.roc[tag=json-round-trip]
+include::../examples/media-player/tests/star/correctness.roc[tag=json-round-trip]
 ----
 
 roc-star generates and mutates inputs using coverage feedback. The
@@ -449,7 +449,7 @@ for reporting, replay and profiling options.
 == Measure audio/visual sync
 
 A visualization should move with what the listener hears. The platform
-measures it end to end. The starter's Sync Test plays
+measures it end to end. Music's Sync Test plays
 `assets/sync-test.wav`, a 5 ms burst every 500 ms, through a preset that
 flashes with the level. The host times each click as it is heard and each
 flash as it reaches the screen.

@@ -25,7 +25,7 @@ no numbered release yet.
 - Seen with: 0.1.0
 - Marked in: `bench/app/src/main.roc`, `docs/ui.adoc`,
   `examples/counter/src/main.roc`, `examples/mandelbrot/src/main.roc`,
-  `examples/starter/src/Commands.roc`, `examples/todos/src/main.roc`,
+  `examples/media-player/src/Commands.roc`, `examples/todos/src/main.roc`,
   `platform/Ui.roc`, `tests/apps/builders/src/main.roc`,
   `tests/apps/builders/stops/list-column-count.roc`,
   `tests/apps/builders/stops/list-section-count.roc`,
@@ -272,7 +272,7 @@ A specialized speed build of `fuzz/structure` in roc-signals does not finish in
 a reasonable time with 0.1.0 either. We stopped it, and have not shown that its
 cause is the same.
 Compare the timings on a released compiler before changing the profile,
-then check the current starter and record allocation bounds again.
+then check the current media-player and record allocation bounds again.
 Both issues were closed after 0.1.0, so repeat this with the first release
 after it. See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
 [roc#13413](https://github.com/roc-lang/roc/issues/13413).
@@ -328,7 +328,7 @@ The workaround is in `platform/main.roc`: the first entry in the sorted order
 declares the `Store` alias, and `main` refers to it. When the formatted
 reproducer checks, declare the alias on `main`, which uses it. Then run
 `blueprint run build -- glue --check` and
-`roc check examples/starter/src/main.roc`.
+`roc check examples/media-player/src/main.roc`.
 
 ## Boxed derived record lists can copy the growing wire buffer
 
@@ -563,7 +563,7 @@ the encoder with this program, and `parser_for` only in a larger one.
 - Name: `single-field-builder`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
 - Marked in: `docs/conventions.adoc`, `docs/develop.adoc`,
-  `docs/first-app.adoc`, `examples/starter/src/Store.roc`
+  `docs/first-app.adoc`, `examples/media-player/src/Store.roc`
 - Upstream: none found.
 
 With one field, the compiler reports "This feature is not yet implemented:
@@ -603,7 +603,7 @@ one field may need a `map` method as well.
 Seen on Roc 0.1.0 and nightly-2026-12-17-47f9cd2, Apple silicon.
 
 A store therefore needs at least two cells, which `docs/develop.adoc` tells
-authors. Remove that advice, and the comment on the starter's store, when a
+authors. Remove that advice, and the comment on media-player's store, when a
 store with one cell checks and runs.
 
 ## The watcher writes its cache where it runs
@@ -2467,7 +2467,7 @@ print 0.
 
 The cost is a constant for each control, so there is no workaround. A turn that
 makes hundreds of controls still takes most of its time here. The limits of
-`bench/app/tests/specs/churn.scm` and `examples/starter/tests/specs/broken.scm`
+`bench/app/tests/specs/churn.scm` and `examples/media-player/tests/specs/broken.scm`
 name this section, because such a turn can be a freeze in a dev build on a slow
 Mac. Remove a limit when its spec says that it is unneeded.
 

@@ -6,7 +6,7 @@
 This tutorial takes app authors from Roc and a downloaded release to a
 running Music app made by `init`, with a change you can try and test.
 
-[specs="examples/starter/tests/specs/transport.scm, examples/starter/tests/specs/keyboard.scm"]
+[specs="examples/media-player/tests/specs/transport.scm, examples/media-player/tests/specs/keyboard.scm"]
 [#create-and-run-starter]
 == Create and run the starter
 
@@ -44,11 +44,11 @@ With VoiceOver on, clearing the queue speaks “Cleared the queue.” The
 startup hint stays silent.
 
 ifndef::backend-pdf[]
-image::images/starter-guide.png[Music playing the bundled song with timed lyrics visible]
+image::images/media-player-guide.png[Music playing the bundled song with timed lyrics visible]
 endif::[]
-link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/starter.png[See Music playing the bundled song with timed lyrics visible].
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/media-player.png[See Music playing the bundled song with timed lyrics visible].
 
-`init` creates Music from the repository's `starter` example. `run` builds
+`init` creates Music from the repository's `media-player` example. `run` builds
 `my-app.app` and starts it, with its output in the terminal. To work on
 the app, quit it and start `roc run macos dev`. Save a change, then press
 Command-R in the app to load it
@@ -141,7 +141,7 @@ below uses the platform's path instead of the release URL:
 
 [source,roc]
 ----
-include::../examples/starter/src/main.roc[tag=app-header]
+include::../examples/media-player/src/main.roc[tag=app-header]
 ----
 
 The header exports `main` and `grants`. Music declares `Grants.audio` for
@@ -157,11 +157,11 @@ tool reads the root module from `src/main.roc` alone. Each release's notes give 
 can also be written and built without the tool (see
 xref:ship.adoc#without-the-tool[Without the tool]).
 
-[specs="examples/starter/tests/specs/lyrics.scm"]
+[specs="examples/media-player/tests/specs/lyrics.scm"]
 [#work-on-the-starter]
 == Work on the starter
 
-[specs="examples/starter/tests/specs/lyrics.scm"]
+[specs="examples/media-player/tests/specs/lyrics.scm"]
 [#follow-the-lyrics-toggle]
 === Follow the lyrics toggle through the store
 
@@ -170,7 +170,7 @@ lyrics setting and clears Read all so the current line follows playback.
 
 [source,roc]
 ----
-include::../examples/starter/src/Store.roc[tag=lyrics-toggle]
+include::../examples/media-player/src/Store.roc[tag=lyrics-toggle]
 ----
 
 A view runs once when the window opens. An event runs a handler that returns
@@ -210,7 +210,7 @@ flashes on each click, to set it by (a flash before its click wants a
 positive offset). The queue holds at most 60 songs, because the panel draws a
 row for each.
 
-[specs="examples/starter/tests/specs/presets.scm"]
+[specs="examples/media-player/tests/specs/presets.scm"]
 [#edit-a-preset]
 === Edit a visualizer preset
 
@@ -236,7 +236,7 @@ built-in preset is a value in `logic/Library.roc` (or `logic/Gallery.roc`,
 which holds twelve shaded ones to read) added to `Library.builtins`;
 `Library.default` is the one a first launch shows.
 
-[specs="examples/starter/tests/specs/ember.scm"]
+[specs="examples/media-player/tests/specs/ember.scm"]
 [#export-a-preset]
 === Follow a preset export into a worker
 
@@ -247,10 +247,10 @@ and offers it for saving.
 
 [source,roc]
 ----
-include::../examples/starter/src/Export.roc[tag=export-task]
+include::../examples/media-player/src/Export.roc[tag=export-task]
 ----
 
-[specs="examples/starter/tests/specs/default.scm"]
+[specs="examples/media-player/tests/specs/default.scm"]
 [#change-the-default-song]
 === Change what Music plays on first launch
 
@@ -264,7 +264,7 @@ To ship without it, follow `Store.default`'s comment in `src/Store.roc`:
 delete the two `assets/polymorphic-defunctionalization.*` files, their
 credit, and `Store.default`, and start the queue empty.
 
-[specs="examples/starter/tests/specs/fallback.scm"]
+[specs="examples/media-player/tests/specs/fallback.scm"]
 [#change-and-test-starter]
 === Change and test the starter
 

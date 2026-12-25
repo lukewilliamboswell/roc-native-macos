@@ -1179,10 +1179,10 @@ app_specs! = |kind, tier, built, link_inputs, update, colour| {
 			}
 		}
 	}
-	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("starter")) {
+	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("media-player")) {
 		root = Env.cwd!()?.display()
-		dir = "${root}/examples/starter"
-		made = built_app!(place, "examples/starter")?
+		dir = "${root}/examples/media-player"
+		made = built_app!(place, "examples/media-player")?
 		skipped = command!(made).cwd(Path.utf8(dir)).timeout(Duration.seconds(10)).args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
 		if skipped.status != Exited(0) or Str.from_utf8_lossy(skipped.stdout_bytes) != "@1 skip ROC_AV_TIMING is not 1\n@done\n" {
 			$problems = $problems.append("a skipped spec did not flush @1 skip and @done and exit 0")
