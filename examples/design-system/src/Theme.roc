@@ -11,8 +11,9 @@ Theme := {
 	palette : { secondary : Ui.Color, line : Ui.Color, raised : Ui.Color, brand : Ui.Color, brand_bezel : Ui.Color, danger : Ui.Color, symbol : Ui.Color, board : { one : Ui.Color, other : Ui.Color } },
 
 	## The strong colours that the groups of a page and the categories take in turn, each as
-	## `brand` and `brand_bezel`. A theme without any has the one of its palette everywhere.
-	colours : List({ brand : Ui.Color, brand_bezel : Ui.Color }),
+	## `brand` and `brand_bezel`. A theme without any has the one of its palette everywhere. A group
+	## can have a surface of its own too, with the text that goes on it.
+	colours : List({ brand : Ui.Color, brand_bezel : Ui.Color, surface : [Shared, Own({ card : Ui.Color, raised : Ui.Color, label : Ui.Color, secondary : Ui.Color, held : Ui.Color })] }),
 
 	## The design of the system’s font in the whole window: in its texts and in its controls.
 	design : Ui.Design,
@@ -86,11 +87,11 @@ Theme := {
 	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, button : Ui.Bezel, main : Ui.Bezel, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
 }.{
 
-	Name : [System, Studio, Paper, Playful]
+	Name : [System, Studio, Paper, Playful, Sorbet]
 
 	## In the order of the menu.
 	names : List(Name)
-	names = [System, Studio, Paper, Playful]
+	names = [System, Studio, Paper, Playful, Sorbet]
 
 	named : Name -> Theme
 	named = |name| match name {
@@ -98,6 +99,7 @@ Theme := {
 		Studio => studio
 		Paper => paper
 		Playful => playful
+		Sorbet => sorbet
 	}
 
 	word : Name -> Str
@@ -106,6 +108,7 @@ Theme := {
 		Studio => "Studio"
 		Paper => "Paper"
 		Playful => "Playful"
+		Sorbet => "Sorbet"
 	}
 
 	## The theme as one group or one category has it: the colours of the theme go round
@@ -113,11 +116,49 @@ Theme := {
 	at : Theme, U64 -> Theme
 	at = |theme, place| match theme.colours.get(if (theme.colours.is_empty()) 0 else place % theme.colours.len()) {
 		Err(_) => theme
-		Ok({ brand, brand_bezel }) => {
+		Ok({ brand, brand_bezel, surface }) => {
+			coloured = {
+				..theme,
+				palette: { ..theme.palette, brand, brand_bezel, symbol: brand },
+				type: { ..theme.type, heading: { ..theme.type.heading, color: brand }, number: { ..theme.type.number, color: brand } },
+				control: { ..theme.control, tint: Tinted(brand), bezel: Tinted(brand_bezel) },
+			}
+			match surface {
+				Shared => coloured
+				Own(own) => Theme.on_surface(coloured, own)
+			}
+		}
+	}
+
+	## The theme on a surface in a colour: the panels, fields and texts are shades of it.
+	on_surface : Theme, { card : Ui.Color, raised : Ui.Color, label : Ui.Color, secondary : Ui.Color, held : Ui.Color } -> Theme
+	on_surface = |theme, { card, raised, label, secondary, held }| {
+		{ heading, subheading, sample, name, body, quiet, note, said, caption, code, .. } = theme.type
+		{
 			..theme,
-			palette: { ..theme.palette, brand, brand_bezel, symbol: brand },
-			type: { ..theme.type, heading: { ..theme.type.heading, color: brand }, number: { ..theme.type.number, color: brand } },
-			control: { ..theme.control, tint: Tinted(brand), bezel: Tinted(brand_bezel) },
+			palette: { ..theme.palette, secondary, raised, line: raised, board: { one: card, other: raised } },
+			divider: Tinted(raised),
+			type: {
+				..theme.type,
+				heading: { ..heading, color: label },
+				subheading: { ..subheading, color: label },
+				sample: { ..sample, color: label },
+				name: { ..name, color: label },
+				body: { ..body, color: label },
+				quiet: { ..quiet, color: secondary },
+				note: { ..note, color: secondary },
+				said: { ..said, color: secondary },
+				caption: { ..caption, color: secondary },
+				code: { ..code, color: secondary },
+			},
+			group: match theme.group {
+				Card(box) => Card({ ..box, fill: Solid(card) })
+				other => other
+			},
+			card: { ..theme.card, fill: Solid(raised) },
+			tag: { ..theme.tag, fill: Solid(raised) },
+			field: { ..theme.field, border: NoBorder({ color: label }), box: { ..theme.field.box, fill: Solid(raised) } },
+			control: { ..theme.control, button: capsule(raised, label, theme.palette.brand_bezel), main: main_capsule(theme.palette.brand_bezel, held), menu: capsule(raised, label, theme.palette.brand_bezel) },
 		}
 	}
 
@@ -300,7 +341,7 @@ playful = {
 	{ violet, .. } = playful_colours
 	{
 		palette: { secondary: of(playful_shades.secondary), line: of(playful_shades.line), raised: of(playful_shades.raised), brand: of(violet.brand), brand_bezel: of(violet.bezel), danger: of(playful_shades.danger), symbol: of(violet.brand), board: { one: of(playful_shades.card), other: of(playful_shades.raised) } },
-		colours: [playful_colours.violet, playful_colours.raspberry, playful_colours.blue, playful_colours.green].map(|{ brand, bezel }| { brand: of(brand), brand_bezel: of(bezel) }),
+		colours: [playful_colours.violet, playful_colours.raspberry, playful_colours.blue, playful_colours.green].map(|{ brand, bezel }| { brand: of(brand), brand_bezel: of(bezel), surface: Shared }),
 		design: Rounded,
 		type: {
 			title: { ..plain, size: Fixed(30), weight: Bold },
@@ -345,6 +386,76 @@ playful = {
 		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
+
+## A soft place for recipes or a diary: every group is a scoop in a pastel of its own on warm cream,
+## with text in a dark shade of the same hue. Everything is a pill or a big curve, and nothing has a line
+## or a shadow. In the dark the scoops are the same hues, deep and muted.
+sorbet : Theme
+sorbet = {
+	plain = Ui.TextProps.{ color: of(sorbet_shades.label) }
+	quiet = { ..plain, color: of(sorbet_shades.secondary) }
+	{ peach, mint, sky, butter, lilac } = sorbet_scoops
+	{
+		palette: { secondary: of(sorbet_shades.secondary), line: of(sorbet_shades.line), raised: of(sorbet_shades.plate), brand: of(peach.brand), brand_bezel: of(peach.bezel), danger: of(sorbet_shades.danger), symbol: of(peach.brand), board: { one: of(sorbet_shades.plate), other: of(sorbet_shades.line) } },
+		colours: [peach, mint, sky, butter, lilac].map(
+			|scoop| {
+				{ brand, bezel, card, raised, label, secondary } = scoop
+				{ brand: of(brand), brand_bezel: of(bezel), surface: Own({ card: of(card), raised: of(raised), label: of(label), secondary: of(secondary), held: of(held(scoop)) }) }
+			},
+		),
+		design: Rounded,
+		type: {
+			title: { ..plain, size: Fixed(34), weight: Medium },
+			summary: { ..quiet, size: Fixed(15), overflow: Wrap, width: Fill },
+			heading: { ..plain, style: Title3, weight: Medium },
+			subheading: { ..plain, style: Title3, weight: Medium },
+			sample: { ..plain, style: Title3 },
+			name: { ..plain, size: Fixed(14), weight: Medium },
+			body: plain,
+			quiet,
+			note: { ..quiet, overflow: Wrap, width: Fill },
+			said: quiet,
+			caption: { ..quiet, style: Subheadline },
+			number: { ..plain, size: Fixed(15), weight: Medium, digits: Monospaced },
+			code: { ..quiet, style: Subheadline, design: Monospaced },
+		},
+		window: Solid(of(sorbet_shades.ground)),
+		sidebar: Solid(of(sorbet_shades.sidebar)),
+		divider: Tinted(of(sorbet_shades.line)),
+		space: { page: { top: 24, sides: 32, bottom: 32 }, groups: 20, title: 8, parts: 16, rows: 14, details: 10, lines: 10, controls: 14, apart: 28 },
+		header: plain_header,
+		banner: NoBanner,
+		desk: plain_desk,
+		sheet: plain_desk,
+		group: Card({ fill: Solid(of(sorbet_shades.well)), radius: 30, padding: All(24), width: Fill }),
+		rows: {
+			selection: Pill,
+			frame: Framed({ fill: Solid(of(sorbet_shades.plate)), radius: 30, padding: All(14), width: Fill, height: Fill }),
+			border: NoBorder,
+			background: of(sorbet_shades.plate),
+			grid: {},
+			tint: Tinted(of(peach.bezel)),
+			least_height: 34,
+			padding: Axes({ horizontal: 6, vertical: 4 }),
+		},
+		card: { fill: Solid(of(sorbet_shades.plate)), radius: 18, padding: Axes({ horizontal: 18, vertical: 12 }) },
+		tag: { fill: Solid(of(sorbet_shades.plate)), radius: 15, padding: Axes({ horizontal: 16, vertical: 7 }) },
+		field: { border: NoBorder({ color: of(sorbet_shades.label) }), box: { fill: Solid(of(sorbet_shades.plate)), radius: 18, padding: Axes({ horizontal: 16, vertical: 8 }) }, every: Bool.True },
+		control: { size: Large, tint: Tinted(of(peach.brand)), bezel: Tinted(of(peach.bezel)), button: capsule(of(sorbet_shades.line), of(sorbet_shades.label), of(peach.bezel)), main: main_capsule(of(peach.bezel), of(held(peach))), menu: capsule(of(sorbet_shades.line), of(sorbet_shades.label), of(peach.bezel)), tokens: PlainSquared, setting: Switch },
+	}
+}
+
+## A push button with round ends. It fills with the strong colour of its group while it is held.
+capsule : Ui.Color, Ui.Color, Ui.Color -> Ui.Bezel
+capsule = |fill, color, strong| Face({ fill: Solid(fill), radius: 99, color, pressed: Look({ fill: Solid(strong), border: NoBorder, color: white }) })
+
+## The main button. AppKit's way to show a press makes it lighter in a dark window, where the white
+## title would lose contrast, so it gets deeper there too.
+main_capsule : Ui.Color, Ui.Color -> Ui.Bezel
+main_capsule = |fill, while_held| capsule(fill, white, while_held)
+
+white : Ui.Color
+white = Adaptive({ light: 0xFFFFFF, dark: 0xFFFFFF })
 
 ## One colour for a light window and one for a dark one.
 Shade : { light : U32, dark : U32 }
@@ -411,6 +522,33 @@ playful_colours = {
 
 Ink : { brand : Shade, bezel : Shade }
 
+## `plate` is under lists, which hold every colour, and `well` in fields that stand on no scoop.
+sorbet_shades : { ground : Shade, sidebar : Shade, plate : Shade, well : Shade, line : Shade, label : Shade, secondary : Shade, danger : Shade }
+sorbet_shades = {
+	ground: { light: 0xFFF8EC, dark: 0x1B1512 },
+	sidebar: { light: 0xFAEBD7, dark: 0x15100D },
+	plate: { light: 0xFFFDF8, dark: 0x2A211C },
+	well: { light: 0xF7E8D2, dark: 0x352A23 },
+	line: { light: 0xF0DFC6, dark: 0x4A3B31 },
+	label: { light: 0x47372C, dark: 0xF8EBDD },
+	secondary: { light: 0x74604F, dark: 0xCDB8A4 },
+	danger: { light: 0xB3261A, dark: 0xFFAFA2 },
+}
+
+sorbet_scoops : { peach : Scoop, mint : Scoop, sky : Scoop, butter : Scoop, lilac : Scoop }
+sorbet_scoops = {
+	peach: { card: { light: 0xFFDDCB, dark: 0x402619 }, raised: { light: 0xFFF0E7, dark: 0x5A3726 }, label: { light: 0x5E2A14, dark: 0xFFE6D9 }, secondary: { light: 0x84452B, dark: 0xE8BFA9 }, brand: { light: 0xA8401E, dark: 0xFFB596 }, bezel: { light: 0xB04A28, dark: 0xBF5732 } },
+	mint: { card: { light: 0xCDEFDC, dark: 0x163125 }, raised: { light: 0xE8F9F0, dark: 0x234A39 }, label: { light: 0x12412D, dark: 0xDBF6E7 }, secondary: { light: 0x2B6349, dark: 0xAAD6BF }, brand: { light: 0x17704E, dark: 0x93E2BC }, bezel: { light: 0x1C7551, dark: 0x24855D } },
+	sky: { card: { light: 0xD0E6FA, dark: 0x192E46 }, raised: { light: 0xEAF4FD, dark: 0x284463 }, label: { light: 0x15395C, dark: 0xDEEEFD }, secondary: { light: 0x335D85, dark: 0xAECCE9 }, brand: { light: 0x1F639F, dark: 0x9CCBF7 }, bezel: { light: 0x28699F, dark: 0x317ABA } },
+	butter: { card: { light: 0xFDEBB0, dark: 0x372B10 }, raised: { light: 0xFFF7DC, dark: 0x4D3E1B }, label: { light: 0x4D3A06, dark: 0xFFF2CC }, secondary: { light: 0x735710, dark: 0xDBC88F }, brand: { light: 0x8A5600, dark: 0xF1D070 }, bezel: { light: 0x964F00, dark: 0xB2620A } },
+	lilac: { card: { light: 0xE6DBF9, dark: 0x31264A }, raised: { light: 0xF4EFFD, dark: 0x453663 }, label: { light: 0x3E2A63, dark: 0xEDE5FC }, secondary: { light: 0x634C92, dark: 0xC8B8E8 }, brand: { light: 0x6D4BB0, dark: 0xCDB8F9 }, bezel: { light: 0x7352B5, dark: 0x8662CD } },
+}
+
+Scoop : { card : Shade, raised : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade }
+
+held : Scoop -> Shade
+held = |{ label, raised, .. }| { light: label.light, dark: raised.dark }
+
 ## Whether every text can be read on every ground in light and dark.
 can_read : List(Shade), List(Shade) -> Bool
 can_read = |texts, grounds| texts.all(
@@ -433,10 +571,19 @@ expect {
 	can_read([label, secondary], [ground, sidebar, card, raised, dawn, dusk, noon, sky]) and can_read([danger], [card]) and can_read([violet, raspberry, blue, green].map(|ink| ink.brand), [card, raised, ground])
 }
 
+expect {
+	{ ground, sidebar, plate, well, line, label, secondary, danger } = sorbet_shades
+	{ peach, mint, sky, butter, lilac } = sorbet_scoops
+	can_read([label], [line]) and can_read([label, secondary, danger], [ground, sidebar, plate, well]) and [peach, mint, sky, butter, lilac].all(
+		|scoop| can_read([scoop.label, scoop.secondary, scoop.brand], [scoop.card, scoop.raised]) and can_read([danger], [scoop.card]) and can_read([scoop.brand], [sidebar, plate]) and can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [held(scoop)]),
+	)
+}
+
 ## AppKit writes a white title on the bezel in both looks, and the bezel stands out from what it is on.
 expect {
 	{ violet, raspberry, blue, green } = playful_colours
-	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].concat([violet, raspberry, blue, green].map(|ink| (ink.bezel, playful_shades.card)))
+	{ peach, mint, sky, butter, lilac } = sorbet_scoops
+	bezels = [(studio_shades.bezel, studio_shades.panel), (paper_shades.bezel, paper_shades.ground)].concat([violet, raspberry, blue, green].map(|ink| (ink.bezel, playful_shades.card))).concat([peach, mint, sky, butter, lilac].map(|scoop| (scoop.bezel, scoop.card)))
 	bezels.all(
 		|(bezel, back)| can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, back.light) >= 3 and Palette.contrast(bezel.dark, back.dark) >= 3,
 	)

@@ -57,7 +57,7 @@ Buttons := [].{
 		Ui.wrap(
 			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
 			[
-				Ui.button("Publish", { tint: bezel_tint, size, on_press: did(sample, "Publish"), enabled: Samples.enabled() }),
+				Ui.button("Publish", { bezel: theme.control.main, tint: bezel_tint, size, on_press: did(sample, "Publish"), enabled: Samples.enabled() }),
 				Ui.button("Favourite", { tint, size, bezel: Borderless, icon: Symbol("star.fill"), on_press: did(sample, "Favourite"), enabled: Samples.enabled() }),
 				Ui.segmented(now.map(|{ span, .. }| span), { label: "Span", tint: bezel_tint, size, choices: Engine.const(Ui.choices(["Day", "Week", "Month"])), on_change: sample.set_value(|held, span| { ..held, span }), enabled: Samples.enabled() }),
 				Ui.slider(now.map(|{ volume, .. }| volume), { label: "Volume", tint, size, range: Engine.const({ min: 0, max: 100 }), on_input: sample.set_value(|held, volume| { ..held, volume }), enabled: Samples.enabled(), width: Fixed(140) }),

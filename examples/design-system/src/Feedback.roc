@@ -115,6 +115,7 @@ Feedback := [].{
 	## Return in the field adds the page, as the button does. The field has the focus
 	## when the sheet opens.
 	new_page : Engine.State(ctx, Sample) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	new_page = |sample| {
 		now = sample.signal()
 		close = sample.update(|held| { ..held, asks: Nothing })
@@ -124,14 +125,24 @@ Feedback := [].{
 				{ on_submit: sample.update(with_page), padding: All(20), spacing: 16, align: Fill, width: Fixed(340) },
 				[
 					Engine.watch(Engine.const({}), |_| [Engine.command(Focus("page-title"))], Engine.ignore({})),
-					Ui.text_field(now.map(|{ typed, .. }| typed), { label: "Page title", label_placement: Above, focus_name: Named("page-title"), on_input: sample.set_value(|held, typed| { ..held, typed }), width: Fill }),
-					Ui.hstack(
-						{ width: Fill },
-						[
-							Ui.spacer(),
-							Ui.button("Cancel", { role: Cancel, on_press: sample.update(|held| { ..held, asks: Nothing }) }),
-							Ui.submit_button("Add Page", { enabled: now.map(|{ typed, .. }| !typed.trim().is_empty()) }),
-						],
+					Samples.themed(
+						|theme| Ui.vstack(
+							{ spacing: 6, align: Fill, width: Fill },
+							[
+								Samples.label(theme, "Page title"),
+								Samples.field_on_ground(theme, |border| Ui.text_field(now.map(|{ typed, .. }| typed), { label: "Page title", size: theme.control.size, border, focus_name: Named("page-title"), on_input: sample.set_value(|held, typed| { ..held, typed }), width: Fill })),
+							],
+						),
+					),
+					Samples.themed(
+						|theme| Ui.hstack(
+							{ width: Fill },
+							[
+								Ui.spacer(),
+								Ui.button("Cancel", { role: Cancel, bezel: theme.control.button, size: theme.control.size, on_press: sample.update(|held| { ..held, asks: Nothing }) }),
+								Ui.submit_button("Add Page", { bezel: theme.control.main, tint: theme.control.bezel, size: theme.control.size, enabled: now.map(|{ typed, .. }| !typed.trim().is_empty()) }),
+							],
+						),
 					),
 				],
 			),
