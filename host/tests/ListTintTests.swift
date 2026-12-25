@@ -9,7 +9,7 @@ import AppKit
 enum ListTintTests {
     static let cases: [Case] = [
         Case("ListTintTests.theTintHasTheShapeOfAppKitsSelection") { try theTintHasTheShapeOfAppKitsSelection() },
-        Case("ListTintTests.withoutTheFocusTheSelectionIsAppKits") { try withoutTheFocusTheSelectionIsAppKits() },
+        Case("ListTintTests.withoutTheFocusTheSelectionGoesWithTheGround") { try withoutTheFocusTheSelectionGoesWithTheGround() },
         Case("ListTintTests.neighboursAreOneShape") { try neighboursAreOneShape() },
         Case("ListTintTests.textCanBeReadOnAnyTint") { try textCanBeReadOnAnyTint() },
         Case("ListTintTests.textOfAnyColourIsWhiteOnTheTint") { try textOfAnyColourIsWhiteOnTheTint() },
@@ -29,7 +29,7 @@ enum ListTintTests {
     }
 
     /// A picture of four rows. The second is selected, and the third too for `both`, which only a list can do.
-    private static func picture(_ kind: String, _ attrs: [(String, String)], _ appearance: NSAppearance.Name, focused: Bool, both: Bool = false, text: [(String, String)]? = nil, pill: String? = nil) throws -> NSBitmapImageRep {
+    private static func picture(_ kind: String, _ attrs: [(String, String)], _ appearance: NSAppearance.Name, focused: Bool, selected: Bool = true, both: Bool = false, text: [(String, String)]? = nil, pill: String? = nil) throws -> NSBitmapImageRep {
         var result: NSBitmapImageRep?
         try AlertTests.withHost { host in
             host.primaryWindow.window.appearance = NSAppearance(named: appearance)
@@ -39,7 +39,7 @@ enum ListTintTests {
                 let row = UInt32(10 * (index + 1))
                 batch += AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", row, in: 1)
                 if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
-                if index == 1 || index == 2 && both { batch += AlertTests.attr("selected", "true", at: row) }
+                if selected, index == 1 || index == 2 && both { batch += AlertTests.attr("selected", "true", at: row) }
                 if let text {
                     if let pill { batch += AlertTests.elem("ui-box", row + 3, in: row) + AlertTests.attr("fill", pill, at: row + 3) }
                     batch += AlertTests.elem("ui-text", row + 1, in: pill == nil ? row : row + 3) + AlertTests.text("MMMM", row + 2, in: row + 1)
@@ -54,7 +54,7 @@ enum ListTintTests {
             let scroll = try require(host.node(1).view as? NSScrollView, "Missing \(kind).")
             let table = try require(scroll.documentView as? NSTableView, "Missing table.")
             scroll.window?.contentView?.layoutSubtreeIfNeeded()
-            try check(table.selectedRowIndexes == (both ? [1, 2] : [1]), "The \(kind) selected \(Array(table.selectedRowIndexes)).")
+            try check(table.selectedRowIndexes == (!selected ? [] : both ? [1, 2] : [1]), "The \(kind) selected \(Array(table.selectedRowIndexes)).")
             table.enumerateAvailableRowViews { row, _ in row.isEmphasized = focused }
             // AppKit makes the layers of its own selection when it draws.
             host.primaryWindow.window.display()
@@ -91,11 +91,17 @@ enum ListTintTests {
         }
     }
 
-    private static func withoutTheFocusTheSelectionIsAppKits() throws {
-        for (kind, appearance) in [("ui-list", NSAppearance.Name.darkAqua), ("ui-outline", .aqua)] {
-            let own = try picture(kind, [("style", "inset")], appearance, focused: false), tinted = try picture(kind, [("style", "inset"), ("tint", "purple")], appearance, focused: false)
-            let different = changes(own, tinted).count { $0 }
-            try check(different <= 5, "Without the focus, \(different) pixels of a \(kind) with a tint look different in \(appearance.rawValue).")
+    /// On a ground in a colour, the selection has the shape of AppKit's and more of the ground's colour.
+    private static func withoutTheFocusTheSelectionGoesWithTheGround() throws {
+        for kind in kinds {
+            let ground = ("background", "adaptive:202080:202080")
+            let own = try picture(kind, [("style", "inset"), ground], .darkAqua, focused: false), none = try picture(kind, [("style", "inset"), ground], .darkAqua, focused: false, selected: false)
+            let shape = changes(own, none).count { $0 }
+            let blue = (0..<own.pixelsHigh).contains { y in
+                guard let color = own.colorAt(x: own.pixelsWide / 2, y: y), let before = none.colorAt(x: own.pixelsWide / 2, y: y) else { return false }
+                return color.redComponent > before.redComponent + 0.05 && color.blueComponent > color.redComponent + 0.2
+            }
+            try check(shape > 1_000 && blue, "Without the focus, \(shape) pixels of a \(kind) are selected, and \(blue ? "blue" : "none is blue").")
         }
     }
 

@@ -419,7 +419,7 @@ the table gives a different default. Sizes are in points.
 | `SidePane(ctx)` | `NoPane` or `Pane(SidePaneProps(ctx), Elem(ctx))`
 | `SidePaneProps(ctx)` | `opening : PaneState ?? Shown` (`Shown` or `Collapsed`), `width : PaneWidth ?? Standard` (`Standard` or `Between({ min : U32, max : U32 })`), and `background : Signal(ctx, PaneBackground) ?? Engine.const(Standard)` (`Standard` or `Solid(Color)`)
 | `SplitPanes(ctx)` | `primary : Elem(ctx)` and `secondary : Elem(ctx)` (both required)
-| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
+| `SplitProps(ctx)` | `axis : SplitAxis ?? SideBySide, opening_primary : U32 ?? 260, min_primary : U32 ?? 140, min_secondary : U32 ?? 180, divider : SplitDivider ?? Thin, divider_tint : Signal(ctx, Tint) ?? Engine.const(Standard), remember : [Forget, Remember(Str)] ?? Forget, collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded), on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored, width : Length ?? Fill, height : Length ?? Fill, focus_name : FocusName(ctx) ?? Unnamed`
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
 | `ListView(ctx, q, k, v, s)` | `query : Signal(ctx, q)` and `plan : (q -> Engine.QueryPlan(k, v, s))` (both required), `initial_rows : U64 ?? 40`
@@ -1151,7 +1151,7 @@ Ui.token_field(tags, { label: "Tags", on_change: save, style: PlainSquared })
 
 * A dropdown with the bezel `Push` has the accent colour behind its arrows. `FlexiblePush`, `Toolbar`,
   `AccessoryBar`, `Badge` and `SmallSquare` have grey arrows, and `Borderless` shows only the title and the
-  arrows, in the `tint` if it has one. `Badge` looks the same while it is disabled. `Circular` and `Help`
+  arrows, in the `tint` if it has one. `Circular` and `Help`
   have no room for the title.
 * `style: PlainSquared` draws tokens without a fill, with a comma between them. They are still tokens: the
   user selects, deletes and drags each one as a whole.
@@ -1982,7 +1982,8 @@ Ui.box({ width: Fill, height: Fill }, Engine.when(visible, || Ui.text("Details",
 
 * `SplitAxis` places the primary pane on the left (`SideBySide`) or
   above the secondary pane (`Stacked`). Distances are points along that axis.
-* `SplitDivider` selects the native `Thin, Thick` or `PaneSplitter` style.
+* `SplitDivider` selects the native `Thin, Thick` or `PaneSplitter` style. `divider_tint: Engine.const(Tinted(color))`
+  gives the divider a colour. AppKit's is black in a dark window, which is a hard line on a background of your own.
 * `opening_primary` sets the first size of the primary pane. A window that is too
   narrow for it shows it once there is room. The secondary
   pane takes changes in window size first. Both minimums yield if the window
@@ -2256,7 +2257,8 @@ smaller style.
 [specs="tests/apps/builders/tests/specs/list-lines.scm"]
 `tint: Tinted(Purple)` gives the selected rows of a list or an outline a colour of the app's own, in
 the shape that AppKit draws for the list's style. As with AppKit's colour, it shows while the list
-has the keyboard focus in the active window. Otherwise the rows are grey.
+has the keyboard focus in the active window. Otherwise the rows are grey. In a list, an outline or tiles
+with a `tint` or a `background`, that grey is a shade of what is behind the row.
 
 The text of a selected row is white. A light colour gets darker until the text has a contrast
 of 4.5 to 1, or 7 to 1 with Increase contrast. Text to which the app gave a colour is white there

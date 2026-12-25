@@ -41,6 +41,16 @@ enum TintTests {
                 try check(button.isBordered && button.bezelStyle == .push && button.contentTintColor == nil, "The bezel came back with a tint on the title.")
             } }
         },
+        Case("TintTests.aBadgeFadesWhenItCannotBeUsed") {
+            try withControl("button") { host, node in
+                let button = try require(node.view as? NSButton, "Expected a button.")
+                for (bezel, enabled, shown) in [("badge", "true", 1), ("badge", "false", 0.5), ("push", "false", 1), ("badge", "false", 0.5), ("badge", "true", 1)] as [(String, String, CGFloat)] {
+                    host.setAttr(node, "bezel", bezel)
+                    host.setAttr(node, "enabled", enabled)
+                    try check(button.alphaValue == shown, "A \(bezel) with enabled \(enabled) has the opacity \(button.alphaValue).")
+                }
+            }
+        },
         Case("TintTests.aSelectedSegmentHasTheColourForItsWindow") {
             try withControl("segmented") { host, node in
                 let control = try require(node.view as? InputSegments, "Expected segments.")
@@ -56,6 +66,11 @@ enum TintTests {
                     let shown = control.selectedSegmentBezelColor?.usingColorSpace(.sRGB)
                     try check(shown == wanted.usingColorSpace(.sRGB), "In \(name.rawValue) the segment has \(String(describing: shown)).")
                 }
+                host.setAttr(node, "enabled", "false")
+                let faded = try require(control.selectedSegmentBezelColor?.usingColorSpace(.sRGB), "No colour.")
+                try check(faded.redComponent > light.redComponent + 0.3, "A segment that can't be used is as strong as before.")
+                host.setAttr(node, "enabled", "true")
+                try check(control.selectedSegmentBezelColor?.usingColorSpace(.sRGB) == light.usingColorSpace(.sRGB), "The segment stayed faded.")
                 host.setAttr(node, "tint", nil)
                 window.appearance = NSAppearance(named: .darkAqua)
                 try check(control.selectedSegmentBezelColor == nil, "The tint stayed.")

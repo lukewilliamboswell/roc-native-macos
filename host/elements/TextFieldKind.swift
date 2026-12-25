@@ -148,7 +148,11 @@ extension Host {
         case "size":
             applyControlSize(field, n, value)
             showPlaceholder(field, n)
-        case "enabled": applyControlEnabled(field, n, value)
+        case "enabled":
+            applyControlEnabled(field, n, value)
+            guard !Self.hasBezel(n) else { break }
+            showBorder(field, n)
+            showPlaceholder(field, n)
         case "bezel":
             switch value ?? (field is NSSearchField ? "rounded" : "square") {
             case "square": field.bezelStyle = .squareBezel
@@ -187,7 +191,9 @@ extension Host {
             // AppKit draws none behind a search field, whatever it is told.
             field.drawsBackground = background != "clear" && !(field is NSSearchField)
             field.backgroundColor = Self.color(background)
-            field.textColor = n.attrs["color"].map(Self.color) ?? .controlTextColor
+            let color = n.attrs["color"].map(Self.color) ?? .controlTextColor
+            // AppKit dims the text of the other fields itself, but not tokens in a colour of the app's.
+            field.textColor = field is TokenField && !field.isEnabled ? Self.faded(color) : color
         }
     }
 
@@ -199,14 +205,19 @@ extension Host {
             field.placeholderString = text
             return
         }
-        field.placeholderAttributedString = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: Self.faint(color)])
+        field.placeholderAttributedString = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: field.isEnabled ? Self.faint(color) : Self.faded(color)])
     }
 
-    private static func faint(_ color: NSColor) -> NSColor {
+    private static func faint(_ color: NSColor) -> NSColor { asFaint(as: .secondaryLabelColor, color) }
+
+    /// The colour of a text that can't be used, as faint as AppKit makes it.
+    static func faded(_ color: NSColor) -> NSColor { asFaint(as: .disabledControlTextColor, color) }
+
+    private static func asFaint(as usual: NSColor, _ color: NSColor) -> NSColor {
         NSColor(name: nil) { appearance in
             var shown = color
             appearance.performAsCurrentDrawingAppearance {
-                guard let own = color.usingColorSpace(.sRGB), let usual = NSColor.secondaryLabelColor.usingColorSpace(.sRGB) else { return }
+                guard let own = color.usingColorSpace(.sRGB), let usual = usual.usingColorSpace(.sRGB) else { return }
                 shown = own.withAlphaComponent(own.alphaComponent * usual.alphaComponent)
             }
             return shown

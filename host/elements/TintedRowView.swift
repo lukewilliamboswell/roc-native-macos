@@ -1,15 +1,22 @@
 import AppKit
 import HostCore
 
-/// A row whose selection has the colour that the app gave the list. AppKit draws the
-/// shape, which differs between the styles and between neighbours that are selected
-/// too. Only its accent colour is replaced, so a list without the keyboard focus and
-/// one in an inactive window keep AppKit's grey.
+/// A row whose selection has the colour that the app gave the list, or that goes with the
+/// background that it gave. AppKit draws the shape, which differs between the styles and between
+/// neighbours that are selected too. Only the colour is replaced.
 @MainActor
 final class TintedRowView: NSTableRowView {
-    private let tint: NSColor
+    /// Without the keyboard focus, or in an inactive window, a selection is a shade of what is
+    /// behind it. AppKit's own is one grey, which stands out on a ground in a colour. The text on it
+    /// has as much contrast as on AppKit's, or nearly so.
+    static var quiet: NSColor {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            ? .unemphasizedSelectedContentBackgroundColor : .labelColor.withAlphaComponent(0.1)
+    }
 
-    init(tint: NSColor) {
+    private let tint: NSColor?
+
+    init(tint: NSColor?) {
         self.tint = tint
         super.init(frame: .zero)
     }
@@ -28,14 +35,15 @@ final class TintedRowView: NSTableRowView {
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        guard isEmphasized, let context = NSGraphicsContext.current else { return super.drawSelection(in: dirtyRect) }
+        guard let context = NSGraphicsContext.current, !isEmphasized || tint != nil else { return super.drawSelection(in: dirtyRect) }
+        let contrast: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 7 : 4.5
+        let color = isEmphasized ? tint.map { Self.shade(of: $0, in: effectiveAppearance, contrast: contrast) } ?? Self.quiet : Self.quiet
         context.saveGraphicsState()
         defer { context.restoreGraphicsState() }
         context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
         super.drawSelection(in: dirtyRect)
-        let contrast: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 7 : 4.5
         context.compositingOperation = .sourceIn
-        context.cgContext.setFillColor(Self.shade(of: tint, in: effectiveAppearance, contrast: contrast).cgColor)
+        context.cgContext.setFillColor(color.cgColor)
         context.cgContext.fill(bounds)
         context.cgContext.endTransparencyLayer()
     }

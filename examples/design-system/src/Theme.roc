@@ -45,6 +45,9 @@ Theme := {
 	## side by side, and between things side by side that have little to do with each other.
 	space : { page : { top : U32, sides : U32, bottom : U32 }, groups : U32, title : U32, parts : U32, rows : U32, details : U32, lines : U32, controls : U32, apart : U32 },
 
+	## The line between two panes that a person can move.
+	divider : Ui.Tint,
+
 	## What is around the title of the page.
 	header : Ui.BoxProps,
 
@@ -155,6 +158,7 @@ system = {
 	},
 	window: Opaque,
 	sidebar: Standard,
+	divider: Standard,
 	space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
 	header: plain_header,
 	group: GroupBox,
@@ -191,6 +195,7 @@ studio = {
 		},
 		window: Solid(of(studio_shades.ground)),
 		sidebar: Solid(of(studio_shades.sidebar)),
+		divider: Tinted(of(studio_shades.line)),
 		space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
 		header: plain_header,
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
@@ -237,6 +242,7 @@ paper = {
 		},
 		window: Solid(of(paper_shades.ground)),
 		sidebar: Solid(of(paper_shades.sidebar)),
+		divider: Tinted(of(paper_shades.line)),
 		space: { page: { top: 28, sides: 40, bottom: 28 }, groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
 		header: plain_header,
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
@@ -285,6 +291,7 @@ playful = {
 		},
 		window: Solid(of(playful_shades.ground)),
 		sidebar: Solid(of(playful_shades.sidebar)),
+		divider: Tinted(of(playful_shades.line)),
 		space: { page: { top: 16, sides: 24, bottom: 28 }, groups: 18, title: 8, parts: 14, rows: 14, details: 10, lines: 10, controls: 14, apart: 24 },
 		header: { fill: Gradient({ colors: [of(playful_shades.dawn), of(playful_shades.dusk)], direction: ToTrailing }), radius: 20, padding: Axes({ horizontal: 20, vertical: 16 }), width: Fill },
 		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),

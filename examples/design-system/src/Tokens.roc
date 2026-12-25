@@ -58,7 +58,7 @@ Tokens := [].{
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	view = || Ui.vstack_s(
-		State.cells.theme.signal().map(|name| Ui.VStackProps.{ spacing: Theme.named(name).space.groups, align: Fill, width: Fill, height: Fill }),
+		State.cells.theme.signal().map(|name| Ui.VStackProps.{ spacing: Theme.named(name).space.groups, align: Fill, width: Fill }),
 		[
 			finder(),
 			Samples.themed(|theme| Samples.group(theme, 0, "The font and the symbols of the system", |own| [looks(own)])),
@@ -78,7 +78,7 @@ Tokens := [].{
 			|{ rows, search, sort }| TokenRows.question(rows.to_list(), search, order_of(sort)),
 		)
 		Ui.vstack(
-			{ align: Fill, width: Fill, height: Fill },
+			{ align: Fill, width: Fill },
 			[
 				Ui.hstack(
 					{},
@@ -110,7 +110,7 @@ Tokens := [].{
 								on_sort: Handled(Engine.handle(|asked| [State.cells.token_sort.set(asked)])),
 								filter: State.cells.token_search.signal(),
 								width: Fill,
-								height: Fill,
+								height: Fixed(320),
 							},
 							SelectOne({ table: State.cells.tokens }),
 							{

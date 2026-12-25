@@ -230,6 +230,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         }
         // AppKit can ask for the row views as soon as it knows the style.
         rowViews.tint = Host.tint(owner.attrs["tint"])
+        rowViews.hasGround = owner.attrs["background"] != nil
         switch owner.attrs["style"] ?? "automatic" {
         case "automatic": table.style = .automatic
         case "inset": table.style = .inset

@@ -26,7 +26,7 @@ Layout := [].{
 	## Drag the line between the panes. Neither gets narrower than its content needs.
 	panes : Theme -> Elem(ctx)
 	panes = |theme| Ui.split(
-		{ opening_primary: 180, min_primary: 120, min_secondary: 200, height: Fixed(120), remember: Remember("sample-panes") },
+		{ divider_tint: Engine.const(theme.divider), opening_primary: 180, min_primary: 120, min_secondary: 200, height: Fixed(120), remember: Remember("sample-panes") },
 		{
 			primary: Ui.vstack({ padding: All(12), align: Leading }, ["Cover", "Contents", "Harbour map"].map(|title| Samples.label(theme, title))),
 			secondary: Ui.vstack({ padding: All(12), align: Fill, width: Fill }, [Ui.text("Cover", theme.type.subheading), Ui.text("The first page has the title and a picture of the harbour.", theme.type.note)]),

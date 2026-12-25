@@ -133,6 +133,7 @@ enum ElementKindTests {
         case (_, "width"), (_, "height"): "length"
         case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "align_across"
         case ("ui-vstack", "align"), ("ui-form", "align"), ("ui-wrap", "align"): "align_down"
+        case ("ui-split", "divider-tint"): "tint"
         case ("ui-wrap", "line-align"): "line_align"
         case ("ui-tile", _), ("ui-sheet", _), ("ui-status-item", _): nil
         case ("ui-labeled", "placement"): "placement"
@@ -752,20 +753,20 @@ enum ElementKindTests {
             case let radio as RadioGroup: words.append("\(radio.vertical)")
             case let search as NSSearchField:
                 words.append("\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue)")
-            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor)) \(field.tokenStyle.rawValue)")
+            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor?.usingColorSpace(.sRGB))) \(field.tokenStyle.rawValue)")
             case let field as NSTextField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor))")
             case let image as NSImageView: words.append("\(String(describing: image.symbolConfiguration).replacing(#/0x[0-9a-f]+/#, with: "")) \(String(describing: image.contentTintColor))")
             case let picture as RocHost.Picture: words.append(picture.scaling)
             case let flow as Flow: words.append("\(flow.metrics)")
             case is Overlay: words.append("\(String(describing: node.item?.content))")
             case let split as SplitBox:
-                words.append("\(split.isVertical) \(split.dividerStyle.rawValue) \(split.openingPrimary) \(split.minPrimary) \(split.minSecondary) \(split.wants)")
+                words.append("\(split.isVertical) \(split.dividerStyle.rawValue) \(split.openingPrimary) \(split.minPrimary) \(split.minSecondary) \(split.wants) \(split.dividerColor)")
             case let scroll as ScrollBox: words.append("\(scroll.axis) \(String(describing: node.item?.children.first?.stack))")
             case let tiles as TilesBox:
                 let flow = tiles.collection.collectionViewLayout as? NSCollectionViewFlowLayout
                 words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset)) \(String(describing: tiles.tint))")
             case let scroll as NSScrollView where node.name == "ui-text-area":
-                words.append(String(describing: (scroll.documentView as? NSTextView)?.textColor))
+                words.append(String(describing: (scroll.documentView as? NSTextView)?.textColor?.usingColorSpace(.sRGB)))
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
                 words.append(rows(list.table, list.rowViews))
@@ -994,9 +995,10 @@ enum ElementKindTests {
         },
         Fixture("split", SplitBox.self, layout: [("axis", "stacked"), ("divider", "thick"), ("opening-primary", "140"),
                                                 ("min-primary", "60"), ("min-secondary", "70"), ("remember", "forget"),
-                                                ("collapsed", "second")]) { _, _, view in
+                                                ("collapsed", "second")],
+                paint: [("divider-tint", "teal")]) { _, _, view in
             !view.isVertical && view.dividerStyle == .thick && view.openingPrimary == 140 && view.minPrimary == 60
-                && view.minSecondary == 70 && view.wants == .second
+                && view.minSecondary == 70 && view.wants == .second && view.dividerColor == .systemTeal
         },
         Fixture("scroll", ScrollBox.self, layout: [("axis", "both"), ("spacing", "17"), ("padding", "1 2 3 4"),
                                                   ("opening-width", "130"), ("opening-height", "90")]) { _, node, view in

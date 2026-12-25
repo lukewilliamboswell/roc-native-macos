@@ -110,7 +110,14 @@ extension Host {
             controlWindow(of: n).focusWillChange(in: control)
         }
         control.isEnabled = enabled
+        if let button = control as? NSButton { fadeBadge(button) }
         if !enabled { leavePopover(control, n) }
+    }
+
+    /// AppKit draws a badge that can't be used like one that can.
+    func fadeBadge(_ button: NSButton) {
+        let shown: CGFloat = button.bezelStyle == .badge && !button.isEnabled ? 0.5 : 1
+        if button.alphaValue != shown { button.alphaValue = shown }
     }
 
     /// The focus of a document's window goes on to its next control. A popover has a
@@ -141,7 +148,8 @@ extension Host {
     /// The text of a text area is in the colour that AppKit has for it, unless the app gives one.
     func showTextColor(_ text: NSTextView, _ n: Node) {
         let word = n.attrs["color"] ?? "label"
-        text.textColor = !text.isEditable ? .disabledControlTextColor : word == "label" ? .textColor : Self.color(word)
+        let color = word == "label" ? nil : Self.color(word)
+        text.textColor = text.isEditable ? color ?? .textColor : color.map(Self.faded) ?? .disabledControlTextColor
     }
 
     func applyControlLabel(_ control: NSControl, _ value: String?) {

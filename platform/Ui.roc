@@ -807,6 +807,7 @@ Ui := [].{
 		min_primary : U32 ?? 140,
 		min_secondary : U32 ?? 180,
 		divider : SplitDivider ?? Thin,
+		divider_tint : Signal(ctx, Tint) ?? Engine.const(Standard),
 		remember : [Forget, Remember(Str)] ?? Forget,
 		collapsed : Signal(ctx, SplitCollapse) ?? Engine.const(Expanded),
 		on_collapse : [Ignored, Handled(HandlerOf(ctx, SplitCollapse))] ?? Ignored,
@@ -822,6 +823,7 @@ Ui := [].{
 	split = |props, sides| {
 		var $attrs = add_set([], "axis", ListWords.split_axis_word(props.axis), usual.split_axis)
 			|> add_set("divider", ListWords.split_divider_word(props.divider), usual.divider)
+			|> add_set_s("divider-tint", props.divider_tint.map(tint_word), usual.tint)
 			|> add_set("opening-primary", props.opening_primary.to_str(), usual.opening_primary)
 			|> add_set("min-primary", props.min_primary.to_str(), usual.min_primary)
 			|> add_set("min-secondary", props.min_secondary.to_str(), usual.min_secondary)

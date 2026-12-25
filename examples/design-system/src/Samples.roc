@@ -23,6 +23,11 @@ Samples := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	text = |words, look| Ui.text_s(words, State.cells.theme.signal().map(|name| look(Theme.named(name))))
 
+	## The colour of the divider in a split view that stays while the theme changes.
+	divider : () -> Signal(ctx, Ui.Tint)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	divider = || State.cells.theme.signal().map(|name| Theme.named(name).divider)
+
 	## What stands at the edges of the page that the theme has.
 	at_edges : [Above, Flowing, Whole], List(Elem(ctx)) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]

@@ -804,6 +804,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         // AppKit can ask for the row views as soon as it knows the style.
         rowViews.tint = Host.tint(owner.attrs["tint"])
+        rowViews.hasGround = owner.attrs["background"] != nil
         switch owner.attrs["style"] ?? "inset" {
         case "automatic": table.style = .automatic
         case "inset": break

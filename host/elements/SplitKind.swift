@@ -37,10 +37,13 @@ final class SplitKind: ElementHandler, ElementKind {
         ))
     }
 
+    func isPaintOnly(_ attr: String) -> Bool { attr == "divider-tint" }
+
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
         guard let split = n.view as? SplitBox else { return false }
         switch name {
+        case "divider-tint": split.dividerTint = Host.tint(value)
         case "axis", "divider", "opening-primary", "min-primary", "min-secondary", "remember", "collapsed":
             if name == "collapsed", let state = SplitCollapse(rawValue: value ?? "expanded"), split.wants != state {
                 let owner = host.controlWindow(of: n)

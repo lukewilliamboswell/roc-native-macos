@@ -176,10 +176,12 @@ final class RowViewPool {
 
     /// The colour of the selected rows, or nil for AppKit's.
     var tint: NSColor?
+    /// Whether the app put a colour of its own behind the rows.
+    var hasGround = false
 
     func take(selected: Bool) -> NSTableRowView {
         guard let view = selected ? drawnSelected.popLast() ?? plain.popLast() : plain.popLast() ?? drawnSelected.popLast() else {
-            return tint.map(TintedRowView.init) ?? NSTableRowView()
+            return tint != nil || hasGround ? TintedRowView(tint: tint) : NSTableRowView()
         }
         view.prepareForReuse()
         return view

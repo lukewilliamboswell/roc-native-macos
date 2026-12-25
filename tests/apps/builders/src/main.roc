@@ -1212,7 +1212,7 @@ panes = ||
 				],
 			),
 			Ui.split(
-				{ divider: PaneSplitter, width: Fixed(180), height: Fixed(56) },
+				{ divider: PaneSplitter, divider_tint: Engine.const(Tinted(Teal)), width: Fixed(180), height: Fixed(56) },
 				{ primary: Ui.text("A", {}), secondary: Ui.text("B", {}) },
 			),
 		],

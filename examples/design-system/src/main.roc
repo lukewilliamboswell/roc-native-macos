@@ -191,7 +191,7 @@ content = || {
 					Collections => Samples.at_edges(Whole, [Collections.view()])
 					Layout => Layout.view()
 					Feedback => Feedback.view()
-					Tokens => Samples.at_edges(Whole, [Tokens.view()])
+					Tokens => Ui.scroll({ width: Fill, height: Fill }, Samples.at_edges(Flowing, [Tokens.view()]))
 				},
 			),
 		],

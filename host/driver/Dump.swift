@@ -218,7 +218,7 @@ extension WindowHost {
             }
             return ("\(name) \(geometry)", items)
         case let split as SplitBox:
-            return ("\(name) :axis \(split.axisWord) :primary \(split.primaryPoints) :collapsed \(split.actual.rawValue)", named)
+            return ("\(name) :axis \(split.axisWord) :primary \(split.primaryPoints) :collapsed \(split.actual.rawValue)\(looks(n, ["divider-tint": "standard"]))", named)
         case let box as ScrollBox:
             let size = box.document.bounds.size
             let visible = box.documentVisibleRect

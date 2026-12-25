@@ -124,6 +124,7 @@
     (expect-split (split 2) :collapsed second)
     (click (button "Show both"))
     (expect-split (split 2) :collapsed expanded)
+    (expect-tree (split 3) (split :axis side-by-side :primary 140 :collapsed expanded :divider-tint teal (text "A") (text "B")))
     (drag-divider (split 3) 60)
     (expect-split (split 3) :primary 60)
     (expect-split (split 3) :collapsed expanded)

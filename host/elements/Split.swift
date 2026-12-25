@@ -34,6 +34,10 @@ final class SplitBox: NSSplitView {
     var handlesCollapse: (() -> Bool)?
     var onCollapse: ((SplitCollapse) -> Void)?
 
+    /// The colour that the app gave the divider, or nil for AppKit's.
+    var dividerTint: NSColor? { didSet { needsDisplay = true } }
+    override var dividerColor: NSColor { dividerTint ?? super.dividerColor }
+
     init() {
         super.init(frame: .zero)
         isVertical = true

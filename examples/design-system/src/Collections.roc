@@ -13,7 +13,7 @@ Collections := [].{
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _), ctx.outside_rows : () -> Engine.OutsideRows(ctx)]
 	view = || Ui.split(
-		{ axis: Stacked, opening_primary: 300, min_primary: 200, min_secondary: 140, remember: Remember("collections") },
+		{ axis: Stacked, divider_tint: Samples.divider(), opening_primary: 300, min_primary: 200, min_secondary: 140, remember: Remember("collections") },
 		{
 			primary: Engine.selected_in_ordered(State.cells.colors, { query: Engine.const({}), keep: Collections.every_color }, |{ only, .. }| palette(only)),
 			secondary: Engine.state({ closed: [], chosen: "" }, controls),
@@ -49,7 +49,7 @@ Collections := [].{
 					),
 				),
 				Ui.split(
-					{ opening_primary: 420, min_primary: 240, min_secondary: 220, remember: Remember("palette") },
+					{ divider_tint: Samples.divider(), opening_primary: 420, min_primary: 240, min_secondary: 220, remember: Remember("palette") },
 					{
 						primary: Engine.when(colors.map(|table| table.len() == 0), nothing_yet, || Samples.themed(|theme| Samples.beside_divider(theme, Samples.framed(theme, Engine.when(State.cells.layout.signal().map(|layout| layout == AsList), || rows(theme), || tiles(theme, only)))))),
 						secondary: Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ top: 8, leading: 16 }) }, [Engine.when(only.map(|found| found != NotOne), || details(only), || Samples.text("Select a colour to change it.", |theme| { ..theme.type.quiet, overflow: Wrap, width: Fill }))]),

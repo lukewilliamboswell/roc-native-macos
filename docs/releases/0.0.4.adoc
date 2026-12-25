@@ -1242,6 +1242,12 @@ Breaking: `Design` has the new word `Inherited`, which is the default. Outside a
 
 `Ui.text_area` takes a `color` for its text.
 
+`Ui.split` takes a `divider_tint`.
+
+Without the keyboard focus, the selected rows and tiles of a list with a `tint` or a `background` are a shade of what is behind them.
+
+A disabled badge, a tinted segment, tokens in a colour of the app's own and a placeholder in one are faded, as other disabled controls are.
+
 The panes of a `Ui.split` no longer cut the shadow of a control at their edge.
 
 `Ui.wrap` aligns the children of a line with `line_align: Center`, `Bottom` or `FirstBaseline`. They hang from its top without it.

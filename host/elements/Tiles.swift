@@ -21,7 +21,8 @@ private final class TileSelection: NSView {
     // its colours on a grey ground, and a ring shows that the grid has the keyboard.
     override func draw(_ dirtyRect: NSRect) {
         let radius = min(8, bounds.width / 4, bounds.height / 4)
-        NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+        let isOwn = tiles.map { $0.hasGround || $0.tint != nil } ?? false
+        (isOwn ? TintedRowView.quiet : .unemphasizedSelectedContentBackgroundColor).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         guard let tiles, tiles.hasFocus else { return }
         let line: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 2
@@ -172,6 +173,8 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     private let clip = TileClip()
     private let flow = NSCollectionViewFlowLayout()
     var collection: NSCollectionView { tiles }
+    /// Whether the app put a colour of its own behind the tiles.
+    private(set) var hasGround = false { didSet { if hasGround != oldValue { showFocus() } } }
     /// The colour of the ring around the selected tile, or nil for the accent colour.
     var tint: NSColor? { didSet { showFocus() } }
     /// The most room that a selected tile has around its content.
@@ -270,6 +273,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     }
 
     func showBackground(_ word: String?) {
+        hasGround = word != nil
         collection.backgroundColors = [word.map(Host.color) ?? .controlBackgroundColor]
         // AppKit shows the colour in its next layout, and doesn't always ask for one.
         collection.needsLayout = true

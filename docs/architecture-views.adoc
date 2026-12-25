@@ -241,7 +241,7 @@ A grid's `columns` is `fixed:N` for a column count or `auto-fill:N` for
 a minimum column width in points, with positive decimal `N`.
 
 A split takes `axis` (`side-by-side` or `stacked`), `divider`
-(`thin, thick` or `pane-splitter`), and `opening-primary`,
+(`thin, thick` or `pane-splitter`), `divider-tint` (a colour, AppKit: `NSSplitView.dividerColor`), and `opening-primary`,
 `min-primary` and `min-secondary` as whole points. Its `collapsed`
 attribute and `collapse` event payload use `expanded, first` or
 `second`. An optional `remember` names the position that a person's last

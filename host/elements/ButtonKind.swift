@@ -145,6 +145,7 @@ extension Host {
         case "help": button.bezelStyle = .helpButton
         default: fatal("bezel \(word) is not in the grammar")
         }
+        fadeBadge(button)
     }
 
     /// AppKit tints the bezel of a button that has one, and otherwise the title and symbol.
