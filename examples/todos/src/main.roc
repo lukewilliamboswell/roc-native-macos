@@ -446,17 +446,24 @@ leave = |command| [cells.leaving.set(Dismissed), cells.commands.post(command)]
 
 # end::leave-with-changes[]
 
-## The tasks are being read, or can't be.
+## The tasks are being read, or can't be. This has the place of the list, so that
+## nothing moves when they come.
 not_here : Signal(ctx, Loading) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-not_here = |loading| problem_bar(
-	loading.map(
-		|at| match at {
-			Failed(why) => Trouble(why)
-			_ => NoTrouble
-		},
-	),
-	Engine.handle(|_| [cells.loading.set(Reading)]),
+not_here = |loading| Ui.vstack(
+	{ spacing: 0, align: Fill, width: Fill, height: FillAtLeast(220) },
+	[
+		problem_bar(
+			loading.map(
+				|at| match at {
+					Failed(why) => Trouble(why)
+					_ => NoTrouble
+				},
+			),
+			Engine.handle(|_| [cells.loading.set(Reading)]),
+		),
+		Ui.spacer(),
+	],
 )
 
 ## Say what went wrong, with a button to try again.
@@ -507,7 +514,7 @@ checklist = || {
 				],
 			),
 			# end::add-form[]
-			Engine.when(cells.loading.signal().map(|at| at == Here), task_list, || not_here(cells.loading.signal())),
+			task_list(),
 			problem_bar(cells.unsaved.signal().map(|unsaved| unsaved.trouble), Engine.handle(|_| [cells.unsaved.update(|unsaved| unsaved.next())])),
 			# The only selected task that the filter shows can move or be deleted.
 			Engine.selected_in_ordered(cells.todos, { query: cells.filter.signal(), keep }, |{ only, .. }| footer(only)),
@@ -1025,7 +1032,7 @@ task_list = || {
 					|key, todo| row(key, todo.signal()),
 				),
 				# end::ordered-list[]
-				|| empty(filter),
+				|| Engine.when(cells.loading.signal().map(|at| at == Here), || empty(filter), || not_here(cells.loading.signal())),
 			),
 		],
 	)
