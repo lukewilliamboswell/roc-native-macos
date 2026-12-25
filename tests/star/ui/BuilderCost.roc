@@ -229,7 +229,7 @@ BuilderCost := [].{
 	changes = [
 		change("vstack_s spacing", (3, 3030, 28), |n| Ui.vstack_s(n.map(|k| { spacing: k.to_u32_wrap() }), [])),
 		change("hstack_s spacing", (3, 3030, 28), |n| Ui.hstack_s(n.map(|k| { spacing: k.to_u32_wrap() }), [])),
-		change("box_s radius", (3, 4838, 27), |n| Ui.box_s(n.map(|k| { radius: k.to_u32_wrap() }), Ui.empty())),
+		change("box_s radius", (3, 4878, 27), |n| Ui.box_s(n.map(|k| { radius: k.to_u32_wrap() }), Ui.empty())),
 		change("text_s size", (3, 5142, 30), |n| Ui.text_s("Text", n.map(|k| { size: Fixed(k.to_u32_wrap()) }))),
 		change("image_s width", (3, 3009, 32), |n| Ui.image_s("star.fill", n.map(|k| { width: Fixed(k.to_u32_wrap()) }))),
 		change("asset_image_s width", (3, 2593, 32), |n| Ui.asset_image_s("a.png", n.map(|k| { description: Decorative, width: Fixed(k.to_u32_wrap()) }))),
