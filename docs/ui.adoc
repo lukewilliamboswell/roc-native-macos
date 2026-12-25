@@ -1210,6 +1210,8 @@ xref:ui.adoc#window-appearance[appearance of the window]:
 So use a light background in a light window and a dark one in a dark window. A `background` stands only behind the text of a combo
 box, not behind its arrows, and a search field has none, so give those two a box instead.
 
+While a field is disabled its `color` fades, by the same share in each of the others and in a `text_area`.
+
 VoiceOver does not say a colour, so say with a title, a symbol or a value what a tint stands for.
 
 [specs="tests/apps/builders/tests/specs/panels.scm"]

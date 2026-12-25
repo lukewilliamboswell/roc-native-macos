@@ -1304,6 +1304,8 @@ could hide it.
 
 A `Ui.search_field` with `border: NoBorder(…)` no longer shows the typed text over its symbol.
 
+Text in a colour of the app's own fades by the same share in each text field that is disabled. It hardly faded in a text and a password field.
+
 A `Ui.box` with a `radius` of more than half its height has round ends. They were pointed.
 
 The list builders and `Ui.outline` take `grid` for lines between rows and columns, and `min_row_height`. `Ui.outline` takes `stripes`.

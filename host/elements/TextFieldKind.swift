@@ -213,9 +213,9 @@ extension Host {
             // AppKit draws none behind a search field, whatever it is told.
             field.drawsBackground = background != "clear" && !(field is NSSearchField)
             field.backgroundColor = Self.color(background)
-            let color = n.attrs["color"].map(Self.color) ?? .controlTextColor
-            // AppKit dims the text of the other fields itself, but not tokens in a colour of the app's.
-            field.textColor = field is TokenField && !field.isEnabled ? Self.faded(color) : color
+            let own = n.attrs["color"].map(Self.color)
+            // AppKit fades its own colour itself, but not that of tokens.
+            field.textColor = !field.isEnabled && (own != nil || field is TokenField) ? Self.faded(own ?? .controlTextColor, in: field) : own ?? .controlTextColor
         }
     }
 
@@ -232,11 +232,20 @@ extension Host {
 
     private static func faint(_ color: NSColor) -> NSColor { asFaint(as: .secondaryLabelColor, color) }
 
-    /// The colour of a text that can't be used, as faint as AppKit makes it.
-    static func faded(_ color: NSColor) -> NSColor { asFaint(as: .disabledControlTextColor, color) }
+    /// The colour that shows the text of a field that can't be used as faint as `fadedTitle` shows a title.
+    /// Without a bezel AppKit draws a text twice, over itself, but that of a combo box once. It halves a
+    /// colour in a field that can't be used, but not in tokens.
+    private static func faded(_ color: NSColor, in field: NSTextField) -> NSColor {
+        let shown = ButtonFace.disabledOpacity
+        let drawn = field is NSComboBox ? shown : 1 - (1 - shown).squareRoot()
+        return faint(color) { CGFloat(field is TokenField ? drawn : drawn * 2) }
+    }
+
+    /// The colour of a placeholder in a field that can't be used, as faint as AppKit makes a text.
+    private static func faded(_ color: NSColor) -> NSColor { asFaint(as: .disabledControlTextColor, color) }
 
     /// The colour of a title whose control can't be used. AppKit fades a title less than a text.
-    static func fadedTitle(_ color: NSColor) -> NSColor { faint(color, by: { CGFloat(ButtonFace.disabledOpacity) }) }
+    static func fadedTitle(_ color: NSColor) -> NSColor { faint(color) { CGFloat(ButtonFace.disabledOpacity) } }
 
     private static func asFaint(as usual: NSColor, _ color: NSColor) -> NSColor {
         faint(color) { usual.usingColorSpace(.sRGB)?.alphaComponent ?? 1 }

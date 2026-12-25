@@ -88,6 +88,33 @@ enum NativeFieldsTests {
                 try check(place.minX >= symbol.maxX - 2 && place.maxX <= clear.minX + 3 && place.width > 0, "At \(size) the editor is \(place), between \(symbol) and \(clear).")
             }
         },
+        Case("NativeFieldsTests.disabledTextIsAsFaintInEveryField") {
+            for (kind, value) in [("text-field", "value"), ("secure-field", "value"), ("search-field", "value"), ("combo-box", "value"), ("token-field", "tokens"), ("text-area", "value")] {
+                let host = HostSplitTests.makeHost()
+                defer { host.stop() }
+                host.apply([[0], AlertTests.elem("ui-vstack", 3, in: 0), AlertTests.elem("ui-" + kind, 1, in: 3), AlertTests.attr("label", "Name", at: 1), AlertTests.attr("size", "large", at: 1),
+                            AlertTests.attr("width", "fixed:300", at: 1), AlertTests.attr("border", "none", at: 1), AlertTests.attr("background", "clear", at: 1), AlertTests.attr("color", "adaptive:ff0000:ff0000", at: 1),
+                            AlertTests.attr(value, "HHHHHHHH", at: 1)].flatMap { $0 })
+                if kind == "token-field" { host.setAttr(host.node(1), "style", "plain-squared") }
+                if kind == "text-area" { host.apply([0] + AlertTests.attr("height", "fixed:60", at: 1)) }
+                let content = try require(host.primaryWindow.window.contentView, "Missing the content."), field = try require(host.node(1).view, "Missing the \(kind).")
+                // Between the symbol of a search field and the arrows of a combo box.
+                let part = NSRect(x: 30, y: 0, width: 24, height: 24)
+                /// The most that a pixel has of the text.
+                @MainActor func shown() throws -> Double {
+                    content.layoutSubtreeIfNeeded()
+                    let bitmap = try require(field.bitmapImageRepForCachingDisplay(in: part), "No bitmap.")
+                    field.cacheDisplay(in: part, to: bitmap)
+                    return (0..<bitmap.pixelsHigh).flatMap { y in (0..<bitmap.pixelsWide).map { x in Double(bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) } }.max() ?? 0
+                }
+                let usual = try shown()
+                host.setAttr(host.node(1), "enabled", "false")
+                let share = try shown() / usual
+                try check(usual > 0.6 && abs(share - ButtonFace.disabledOpacity) < 0.08, "A disabled \(kind) shows \(share) of its text, of which \(usual) shows else.")
+                host.setAttr(host.node(1), "enabled", "true")
+                try check(try shown() == usual, "The text of a \(kind) stays faint.")
+            }
+        },
         Case("NativeFieldsTests.specReportsClippedUntilScrollTo") {
             try withFields(searchInScroll: true) { host in
                 let target = ["1", "search-field", "Find cities"]

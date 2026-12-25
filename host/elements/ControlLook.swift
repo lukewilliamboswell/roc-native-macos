@@ -149,7 +149,7 @@ extension Host {
     func showTextColor(_ text: NSTextView, _ n: Node) {
         let word = n.attrs["color"] ?? "label"
         let color = word == "label" ? nil : Self.color(word)
-        text.textColor = text.isEditable ? color ?? .textColor : color.map(Self.faded) ?? .disabledControlTextColor
+        text.textColor = text.isEditable ? color ?? .textColor : color.map(Self.fadedTitle) ?? .disabledControlTextColor
     }
 
     func applyControlLabel(_ control: NSControl, _ value: String?) {
