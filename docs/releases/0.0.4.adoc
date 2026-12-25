@@ -1240,6 +1240,8 @@ switches it while the app runs. See xref:../ui.adoc#fonts[One design for a part 
 Breaking: `Design` has the new word `Inherited`, which is the default. Outside a `Ui.font` it looks as `Proportional` did. A `match` on a
 `Design` needs a branch for it. The design of a text in a scene has a type of its own, `SceneDesign`.
 
+`Ui.text_area` takes a `color` for its text.
+
 `Ui.wrap` aligns the children of a line with `line_align: Center`, `Bottom` or `FirstBaseline`. They hang from its top without it.
 
 A field with `width: Fill` over two columns of a `Ui.form_grid` no longer keeps the `Fill` column from growing.

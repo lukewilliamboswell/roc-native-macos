@@ -2063,6 +2063,7 @@ Ui := [].{
 		)
 
 	## A multi-line text area; `on_input` receives the whole text on every edit.
+	## `color` is that of the text while the area is enabled.
 	TextAreaProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
@@ -2071,6 +2072,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
+		color : Color ?? Label,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? TextBackground,
 		width : Length ?? FillAtLeast(220),
@@ -2088,6 +2090,7 @@ Ui := [].{
 			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
 				|> add_set("design", design_word(props.design, props.digits), usual.design)
+				|> add_set("color", color_word(props.color), usual.color)
 				|> add_area(props.border, props.background, usual.text_background)
 				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)

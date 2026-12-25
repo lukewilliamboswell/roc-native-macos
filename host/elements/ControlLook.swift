@@ -133,9 +133,15 @@ extension Host {
         }
         text.isEditable = enabled
         text.isSelectable = enabled
-        text.textColor = enabled ? .textColor : .disabledControlTextColor
+        showTextColor(text, n)
         text.setAccessibilityEnabled(enabled)
         if !enabled { leavePopover(text, n) }
+    }
+
+    /// The text of a text area is in the colour that AppKit has for it, unless the app gives one.
+    func showTextColor(_ text: NSTextView, _ n: Node) {
+        let word = n.attrs["color"] ?? "label"
+        text.textColor = !text.isEditable ? .disabledControlTextColor : word == "label" ? .textColor : Self.color(word)
     }
 
     func applyControlLabel(_ control: NSControl, _ value: String?) {

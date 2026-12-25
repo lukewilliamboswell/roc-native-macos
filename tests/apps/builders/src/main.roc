@@ -2178,7 +2178,7 @@ frameless = || {
 						),
 					),
 					framed(
-						Ui.text_area(state.signal().map(|{ note, .. }| note), { label: "Note", on_input: state.set_value(|before, note| { ..before, note }), border: NoBorder, background: Clear, width: Fill, height: Fixed(150) }),
+						Ui.text_area(state.signal().map(|{ note, .. }| note), { label: "Note", on_input: state.set_value(|before, note| { ..before, note }), color: Brown, border: NoBorder, background: Clear, width: Fill, height: Fixed(150) }),
 					),
 				],
 			)

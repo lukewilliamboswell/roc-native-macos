@@ -764,6 +764,8 @@ enum ElementKindTests {
             case let tiles as TilesBox:
                 let flow = tiles.collection.collectionViewLayout as? NSCollectionViewFlowLayout
                 words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset)) \(String(describing: tiles.tint))")
+            case let scroll as NSScrollView where node.name == "ui-text-area":
+                words.append(String(describing: (scroll.documentView as? NSTextView)?.textColor))
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
                 words.append(rows(list.table, list.rowViews))
@@ -1148,7 +1150,7 @@ enum ElementKindTests {
             $0.objectValues as? [String] == ["First", "Second"]
         },
         Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("enabled", "false"), ("border", "none")],
-                paint: controlLabel + [("background", "teal")]) { host, _, view in
+                paint: controlLabel + [("background", "teal"), ("color", "purple")]) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
             return editor?.string == "First line\nSecond line" && editor?.isRichText == false

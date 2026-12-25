@@ -55,4 +55,4 @@
                            (tile
                              (text "Ash"))))
                        (box :border line:1:separator :fill adaptive:dcebfa:1d3a57 :frame (286 174 262 150)
-                         (text-area "Elms have oval leaves." :background clear :border none))))))))
+                         (text-area "Elms have oval leaves." :background clear :border none :color brown))))))))
