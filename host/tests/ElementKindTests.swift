@@ -157,6 +157,7 @@ enum ElementKindTests {
         case ("ui-drop-zone", "outline"): "drop_outline"
         case ("ui-drop-zone", _): nil
         case (_, "border") where fieldNames.contains(element): "field_border"
+        case ("ui-editable-text", "background"): "text_background"
         case (_, "background") where fieldNames.contains(element): "field_background"
         case ("ui-token-field", "style"): "token_style"
         case ("ui-grid", "columns"): "grid_columns"
@@ -752,7 +753,7 @@ enum ElementKindTests {
             switch view {
             case let label as Label:
                 words.append("\(look(of: label.font)) \(String(describing: label.textColor?.usingColorSpace(.sRGB))) \(label.alignment.rawValue) \(label.lineBreakMode.rawValue) \(label.maximumNumberOfLines)")
-                if let label = label as? EditableLabel { words.append("\(label.locked)") }
+                if let label = label as? EditableLabel { words.append("\(label.locked) \(label.ground ?? .textBackgroundColor)") }
             case let button as NSButton: words.append("\(button.imagePosition.rawValue) \(button.bezelStyle.rawValue) \(button.hasDestructiveAction) \(button.image != nil) \(String(describing: button.bezelColor)) \(String(describing: button.contentTintColor?.usingColorSpace(.sRGB)))")
             case let slider as InputSlider: words.append("\(slider.valueOf) \(slider.accessibilityValueDescription() ?? "") \(slider.minValue) \(slider.doubleValue) \(slider.maxValue) \(slider.numberOfTickMarks) \(slider.allowsTickMarkValuesOnly) \(String(describing: slider.trackFillColor))")
             case let stepper as InputStepper: words.append("\(stepper.step) \(stepper.wraps)")
@@ -1072,8 +1073,8 @@ enum ElementKindTests {
         },
         Fixture("editable-text", EditableLabel.self, layout: textLayout + [("size", "small"), ("enabled", "false"),
                                                                            ("value", "Editable name"), ("editing", "locked")],
-                paint: [("color", "red")]) { _, _, view in
-            view.locked && !view.isEnabled && view.stringValue == "Editable name" && view.textColor == .systemRed
+                paint: [("color", "red"), ("background", "teal")]) { _, _, view in
+            view.locked && view.ground == .systemTeal && !view.drawsBackground && !view.isEnabled && view.stringValue == "Editable name" && view.textColor == .systemRed
         },
         Fixture("image", NSImageView.self, layout: [("symbol", "person.crop.circle.badge.plus"), ("text-style", "headline"), ("scale", "large:light")],
                 paint: [("color", "red"), ("label", "Favorite")]) { _, _, view in

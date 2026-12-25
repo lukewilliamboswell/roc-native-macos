@@ -552,6 +552,8 @@ enum ListColumnsModelTests {
                           "Removing all text did not commit an empty value.")
             }
         },
+        Case("ListColumnsModelTests.theBackgroundIsThereDuringAnEdit") { try theBackgroundIsThereDuringAnEdit() },
+        Case("ListColumnsModelTests.aLabelHasTheUsualCaretAfterATintedField") { try aLabelHasTheUsualCaretAfterATintedField() },
         Case("ListColumnsModelTests.aNewColorKeepsTheEdit") {
             try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
                 host.apply([0] + AlertTests.elem("ui-editable-text", 10, in: 0) + AlertTests.attr("value", "Tea", at: 10) + AlertTests.attr("color", "red", at: 10) + listen("commit", at: 10))
@@ -587,6 +589,58 @@ enum ListColumnsModelTests {
             }
         },
     ]
+
+    private static func theBackgroundIsThereDuringAnEdit() throws {
+        for (name, dark) in [(NSAppearance.Name.aqua, false), (.darkAqua, true)] {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                host.primaryWindow.window.appearance = NSAppearance(named: name)
+                var batch: [UInt8] = [0] + AlertTests.elem("ui-editable-text", 10, in: 0) + listen("commit", at: 10)
+                for (attr, value) in [("value", "Tea"), ("width", "fixed:200"), ("background", "adaptive:D0FFD0:104010")] { batch += AlertTests.attr(attr, value, at: 10) }
+                host.apply(batch)
+                host.sync()
+                let field = try require(host.node(10).view as? EditableLabel, "Missing label.")
+                /// The colour at the end of the label, where there is no text.
+                @MainActor func behind() throws -> NSColor {
+                    let picture = try require(field.bitmapImageRepForCachingDisplay(in: field.bounds), "No picture.")
+                    field.cacheDisplay(in: field.bounds, to: picture)
+                    return try require(picture.colorAt(x: picture.pixelsWide - 12, y: picture.pixelsHigh / 2)?.usingColorSpace(.sRGB), "No colour.")
+                }
+                try check(behind().alphaComponent == 0, "The label has a background before the edit.")
+                try check(host.primaryWindow.focus(host.node(10)), "The label did not open.")
+                let editor = try require(field.editor, "The label has no editor."), shown = try behind()
+                let isGreen = shown.greenComponent > shown.redComponent + 0.1, isDark = shown.greenComponent < 0.5
+                try check(shown.alphaComponent == 1 && isGreen && isDark == dark, "During an edit the background is \(shown).")
+                editor.insertText("Green", replacementRange: NSRange(location: 0, length: 3))
+                field.end()
+                try check(behind().alphaComponent == 0, "The label has a background after the edit.")
+            }
+        }
+    }
+
+    /// A window has one editor for the tinted field and for the label with a background of its own.
+    private static func aLabelHasTheUsualCaretAfterATintedField() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-vstack", 9, in: 0)
+            batch += AlertTests.elem("ui-editable-text", 10, in: 9) + AlertTests.elem("ui-text-field", 20, in: 9)
+            batch += AlertTests.attr("value", "Tea", at: 10) + AlertTests.attr("background", "teal", at: 10)
+            batch += AlertTests.attr("label", "Field", at: 20) + AlertTests.attr("tint", "purple", at: 20)
+            host.apply(batch)
+            host.sync()
+            let label = try require(host.node(10).view as? EditableLabel, "Missing label.")
+            let field = try require(host.node(20).view as? NSTextField, "Missing field.")
+            for _ in 0..<2 {
+                try check(host.primaryWindow.focus(host.node(20)), "The field took no focus.")
+                let tinted = try require(field.currentEditor() as? NSTextView, "The field has no editor.")
+                try check(tinted.insertionPointColor == .systemPurple, "The caret of the field is \(tinted.insertionPointColor as Any).")
+                try check(host.primaryWindow.focus(host.node(10)), "The label did not open.")
+                let editor = try require(label.editor, "The label has no editor.")
+                let selection = editor.selectedTextAttributes[.backgroundColor] as? NSColor
+                try check(label.drawsBackground && label.backgroundColor == .systemTeal, "The edited label has not its background.")
+                try check(editor.insertionPointColor == .textInsertionPointColor && selection == .selectedTextBackgroundColor, "The label has the caret of the field.")
+                label.end()
+            }
+        }
+    }
 
     private static let columnCases: [Case] = [
         Case("ListColumnsModelTests.pressTwiceReversesTest") {

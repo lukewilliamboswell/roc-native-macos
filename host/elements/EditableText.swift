@@ -14,6 +14,8 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     private(set) var moving = false
     /// The draft while the label moves, when AppKit has no editor for it.
     private var held: DraftSnapshot?
+    /// What lies behind the text during an edit, or nil for AppKit's own.
+    var ground: NSColor? { didSet { showGround() } }
     /// The person has gone on, and the edit ends when what is before that has run.
     var endsInOrder = false
 
@@ -113,6 +115,11 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         if standalone { setAccessibilityElement(true) }
     }
 
+    private func showGround() {
+        drawsBackground = editing && ground != nil
+        if let ground { backgroundColor = ground }
+    }
+
     func write(_ value: String) {
         // The signal owns the resting label. While the field editor is
         // open, this value is held separately from its baseline and draft.
@@ -176,6 +183,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         host?.openEditors.append(self)
         isEditable = true
         isSelectable = true
+        showGround()
         opening?()
         // For a field nested inside the cell's contents, AppKit may not
         // discover it from the table's cell view alone.
@@ -258,6 +266,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         list = nil
         isEditable = false
         isSelectable = false
+        showGround()
         stringValue = value
     }
 

@@ -17,7 +17,7 @@ final class EditableTextKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "color": return true
+        case "color", "background": return true
         default: return false
         }
     }
@@ -31,6 +31,7 @@ final class EditableTextKind: ElementHandler, ElementKind {
         case "size":
             field.font = Host.textFont(n.attrs, in: host.fonts(of: n))
             host.applyControlSize(field, n, value, font: false)
+        case "background": field.ground = value.map(Host.color)
         case "enabled": host.applyControlEnabled(field, n, value)
         default: return host.applyTextLook(field, n, name, value)
         }

@@ -1617,6 +1617,7 @@ Ui := [].{
 		editing : Signal(ctx, EditingMode) ?? Engine.const(Editable),
 		style : TextStyle ?? Body,
 		color : Signal(ctx, Color) ?? Engine.const(Label),
+		background : Color ?? TextBackground,
 		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		overflow : TextOverflow ?? TruncateTail,
@@ -1629,6 +1630,7 @@ Ui := [].{
 	## In a list, press Return on the selected row. Return, Tab or leaving
 	## the field sends the changed text once. Escape discards the draft.
 	## The label then shows the app's value, even if it refused the edit.
+	## `background` is behind the text only during an edit.
 	editable_text : Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)
 	editable_text = |value, props| {
 		appearance = TextProps.{
@@ -1645,6 +1647,7 @@ Ui := [].{
 			[Engine.attr_s("value", value), Engine.on("commit", props.on_commit)]
 				|> add_set_s("editing", props.editing.map(ListWords.editing_mode_word), usual.editing)
 				|> add_set_s("color", props.color.map(color_word), usual.color)
+				|> add_set("background", color_word(props.background), usual.text_background)
 				|> add_text_look(appearance),
 			[],
 		)
