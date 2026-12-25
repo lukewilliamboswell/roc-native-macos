@@ -3619,6 +3619,14 @@
           "evidence": "AppKit NSWindowWillCloseNotification, which Swift imports as NSWindow.willCloseNotification (https://developer.apple.com/documentation/appkit/nswindow/willclosenotification?language=objc)"
         },
         {
+          "name": "_NSWindowDidBecomeKeyNotification",
+          "evidence": "AppKit NSWindowDidBecomeKeyNotification, which Swift imports as NSWindow.didBecomeKeyNotification (https://developer.apple.com/documentation/appkit/nswindow/didbecomekeynotification?language=objc). A grid of tiles shows whether it has the keyboard focus."
+        },
+        {
+          "name": "_NSWindowDidResignKeyNotification",
+          "evidence": "AppKit NSWindowDidResignKeyNotification, which Swift imports as NSWindow.didResignKeyNotification (https://developer.apple.com/documentation/appkit/nswindow/didresignkeynotification?language=objc). A grid of tiles shows whether it has the keyboard focus."
+        },
+        {
           "name": "_NSWindowDidChangeOcclusionStateNotification",
           "evidence": "AppKit NSWindowDidChangeOcclusionStateNotification (developer.apple.com/documentation/appkit/nswindow/didchangeocclusionstatenotification). Host.start observes child window visibility to pause hidden drawing surfaces. The compiled Host.o references this notification."
         },
@@ -3909,6 +3917,10 @@
         {
           "name": "_OBJC_CLASS_$_NSTableHeaderCell",
           "evidence": "NSTableHeaderCell (https://developer.apple.com/documentation/appkit/nstableheadercell), read in displayed column order in host/driver/Accessibility.swift. The compiled Accessibility.o imports the class and nm -m on the linked host test runner resolves it to AppKit."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSTableHeaderView",
+          "evidence": "the AppKit table header view (https://developer.apple.com/documentation/appkit/nstableheaderview), of which host/elements/ColumnHeader.swift has a subclass that takes the colour of its list"
         },
         {
           "name": "_OBJC_CLASS_$_NSTableHeaderView",
@@ -4869,6 +4881,10 @@
         {
           "name": "_CGContextEndTransparencyLayer",
           "evidence": "CGContextEndTransparencyLayer, which Swift calls as CGContext.endTransparencyLayer() (https://developer.apple.com/documentation/coregraphics/cgcontext/endtransparencylayer())"
+        },
+        {
+          "name": "_CGContextSetBlendMode",
+          "evidence": "the Core Graphics function CGContextSetBlendMode (https://developer.apple.com/documentation/coregraphics/cgcontext/setblendmode(_:)). host/elements/ColumnHeader.swift blends the header that AppKit draws with the colour of its list."
         },
         {
           "name": "_CGContextFillRect",
