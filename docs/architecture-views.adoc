@@ -671,7 +671,7 @@ own while it is held. The words are those of `fill`, `border` and `color`, witho
 `NSButtonCell` or `NSPopUpButtonCell`, which draws the surface in place of the bezel and leaves the layout, the
 keys and the tracking to AppKit (`host/elements/ButtonFace.swift`).
 
-`tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level, disclosure)::
+`tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level, disclosure, text fields, text area)::
 `standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a
 border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor`;
 `NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button and a dropdown use only
@@ -681,7 +681,9 @@ because AppKit can draw the light form of a dynamic colour in a dark window. It 
 checkbox or radio button that has a `contentTintColor`, so that title gets a colour in the same way, again when it is
 enabled or disabled. A link has `linkColor` for `standard`. AppKit has no property for the colour of a disclosure triangle, so
 the first colour gives that button a subclass of `NSButtonCell`, which lets AppKit draw the triangle and fills its shape with the colour
-(`host/elements/DisclosureKind.swift`).
+(`host/elements/DisclosureKind.swift`). The fields of a window share an editor. AppKit sets the colour of its selection anew for each edit,
+and leaves its caret as the last field had it, so the cell of a field gives the editor both colours when an edit begins and takes them back when it ends
+(`host/elements/EditorTint.swift`).
 
 `text` (tooltip)::
 Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.

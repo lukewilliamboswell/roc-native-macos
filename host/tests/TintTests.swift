@@ -138,6 +138,53 @@ enum TintTests {
                 try check(picker.isBezeled && picker.drawsBackground == usual.0 && picker.backgroundColor == usual.1 && picker.textColor == usual.2, "\(kind) kept a colour with its bezel.")
             } }
         },
+        Case("TintTests.theCaretAndTheSelectionHaveTheTintOfTheirField") {
+            let host = HostSplitTests.makeHost(nativeKeys: true)
+            defer { host.stop() }
+            let kinds = ["text-field", "secure-field", "search-field", "combo-box", "token-field"]
+            var page: [[UInt8]] = [[0], AlertTests.elem("ui-vstack", 9, in: 0)]
+            for (index, kind) in (kinds + ["text-field", "text-area"]).enumerated() {
+                let id = UInt32(index + 1)
+                page += [AlertTests.elem("ui-" + kind, id, in: 9), AlertTests.attr("label", "Field", at: id)] + (id == 6 ? [] : [AlertTests.attr("tint", "adaptive:ff0000:00ff00", at: id)])
+            }
+            host.apply(page.flatMap { $0 })
+            let window = host.primaryWindow.window
+            window.contentView?.layoutSubtreeIfNeeded()
+            @MainActor func shown(_ editor: NSTextView, _ name: NSAppearance.Name) -> (caret: NSColor?, selection: NSColor?) {
+                var colors: (NSColor?, NSColor?)
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                    colors = (editor.insertionPointColor?.usingColorSpace(.sRGB), (editor.selectedTextAttributes[.backgroundColor] as? NSColor)?.usingColorSpace(.sRGB))
+                }
+                return colors
+            }
+            for id in 1...5 as ClosedRange<UInt32> {
+                let field = try require(host.node(id).view as? NSTextField, "Missing the field."), plain = try require(host.node(6).view as? NSTextField, "Missing the usual field.")
+                try check(window.makeFirstResponder(field), "\(kinds[Int(id) - 1]) took no focus.")
+                // AppKit sets up the editor once more whenever it selects the text.
+                for _ in 0..<2 {
+                    let editor = try require(field.currentEditor() as? NSTextView, "Missing the editor.")
+                    let (light, dark) = (shown(editor, .aqua), shown(editor, .darkAqua))
+                    try check(light.caret?.redComponent == 1 && dark.caret?.greenComponent == 1 && dark.caret?.redComponent == 0, "The caret of \(kinds[Int(id) - 1]) is \(light.caret as Any).")
+                    try check(light.selection?.redComponent == 1 && light.selection?.greenComponent == 0 && (light.selection?.alphaComponent ?? 1) < 0.5 && dark.selection?.greenComponent == 1,
+                              "The selection of \(kinds[Int(id) - 1]) is \(light.selection as Any).")
+                    field.selectText(nil)
+                }
+                host.setAttr(host.node(id), "tint", nil)
+                try check((field.currentEditor() as? NSTextView)?.insertionPointColor == .textInsertionPointColor, "The caret keeps a tint that the app took away.")
+                host.setAttr(host.node(id), "tint", "purple")
+                try check((field.currentEditor() as? NSTextView)?.insertionPointColor == .systemPurple, "The caret doesn't take a new tint.")
+                try check(window.makeFirstResponder(plain), "The usual field took no focus.")
+                let editor = try require(plain.currentEditor() as? NSTextView, "Missing the editor.")
+                try check(editor.insertionPointColor == .textInsertionPointColor && editor.selectedTextAttributes[.backgroundColor] as? NSColor == .selectedTextBackgroundColor,
+                          "The tint of \(kinds[Int(id) - 1]) stayed for the next field.")
+            }
+            let area = try require((host.node(7).view as? NSScrollView)?.documentView as? NSTextView, "Missing the text.")
+            try check(shown(area, .aqua).caret?.redComponent == 1, "A text area has no tint.")
+            host.setAttr(host.node(7), "tint", nil)
+            let usual = NSTextView(frame: .zero)
+            try check(area.insertionPointColor == usual.insertionPointColor && area.selectedTextAttributes.count == usual.selectedTextAttributes.count
+                && area.selectedTextAttributes[.backgroundColor] as? NSColor == usual.selectedTextAttributes[.backgroundColor] as? NSColor, "A text area keeps its tint.")
+        },
         Case("TintTests.aLevelKeepsTheColoursOfItsLimits") {
             try withControl("level") { host, node in
                 let level = try require(node.view as? NSLevelIndicator, "Expected a level.")

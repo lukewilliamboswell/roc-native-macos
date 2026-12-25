@@ -8,7 +8,12 @@ final class TokenText: NSObject {
 }
 
 @MainActor
-final class TokenField: NSTokenField, LayoutMeasuring, TypedControl {
+final class TokenField: NSTokenField, LayoutMeasuring, TypedControl, EditorTinted {
+    override class var cellClass: AnyClass? {
+        get { TokenFieldCell.self }
+        set { super.cellClass = newValue }
+    }
+    var editorTint: NSColor? { didSet { showEditorTint() } }
     /// AppKit measures one line.
     var asksWindow: Bool { true }
     /// The tokens that the field showed last. Others are the person's.

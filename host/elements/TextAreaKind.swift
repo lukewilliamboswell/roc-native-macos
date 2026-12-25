@@ -30,7 +30,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "background", "color": return true
+        case "label", "background", "color", "tint": return true
         default: return false
         }
     }
@@ -53,6 +53,8 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         case "color":
             guard let text = scroll.documentView as? NSTextView else { return false }
             host.showTextColor(text, n)
+        case "tint":
+            (scroll.documentView as? NSTextView)?.showTint(Host.tint(value))
         case "enabled":
             guard let text = scroll.documentView as? NSTextView else { return false }
             host.applyTextEnabled(text, n, value)

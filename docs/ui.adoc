@@ -458,13 +458,13 @@ the table gives a different default. Sizes are in points.
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | Label placement | `label_placement : LabelPlacement ?? Hidden` on text, caret, secure and search fields, combo boxes, text areas, sliders, steppers, level indicators, switches, colour wells, date and time pickers, dropdowns, segmented controls, radio groups, progress bars and spinners
-| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, border : FieldBorder ?? Bezel, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, border : FieldBorder ?? Bezel, tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
-| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", border : FieldBorder ?? Bezel, enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
-| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
+| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", border : FieldBorder ?? Bezel, tint : Tint ?? Standard, enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
+| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `tint: Standard`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, color : Color ?? Label, size : ControlSize ?? Regular, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, color : Color ?? Label, size : ControlSize ?? Regular, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, tint : Tint ?? Standard, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, tint : Tint ?? Standard, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
@@ -1152,6 +1152,7 @@ Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
 | `slider` | `NSSlider.trackFillColor` | The track up to the thumb. A slider with `ticks` has none
 | `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
 | `level_indicator` | `NSLevelIndicator.fillColor` | The bar or the stars. From `warning` and `critical` on, the bar has the system's colours. `Relevancy` stays as it is
+| `text_field`, `caret_field`, `secure_field`, `search_field`, `combo_box`, `token_field`, `text_area` | `NSTextView.insertionPointColor` and `selectedTextAttributes` | The caret and, in a pale form, the ground of selected text, with any `border`. The tokens and the arrows of a combo box keep the accent colour
 | `disclosure` | None. The host gives AppKit's triangle the colour | The triangle, which is grey without a tint. The title keeps the colour of a title, and fades with the triangle while the disclosure is disabled
 |===
 
@@ -1166,12 +1167,12 @@ stand near each other a tint, or none.
 AppKit chooses black or white for the title on a tinted bezel. It can choose white on a bright colour such as
 `0x2FD6C3`, where the title is hard to read, so give a bezel a darker one. AppKit makes the colour darker or lighter during
 a press and pale while the control is disabled. The selected segment is then grey, like a checkbox. In a window that is not active, a bezel, a checkbox, a radio button,
-a selected segment and a track are grey, as they are without a tint. A borderless title, a link, a level and a disclosure triangle keep their colour there.
+a selected segment, a track and selected text are grey, as they are without a tint. A borderless title, a link, a level and a disclosure triangle keep their colour there.
 A title without a bezel has exactly the colour you give, so choose one that can be read
 on the window in light and dark: `Yellow` cannot in a light one.
 
 These controls have no `tint`, because AppKit has no public property for it: switches, steppers,
-progress bars and spinners, combo boxes, tokens, text fields, and date and time pickers. Toolbar items have a
+progress bars and spinners, and date and time pickers. Toolbar items have a
 tint only from macOS 26 on. The buttons of an alert keep the look of every alert. A
 colour well shows the colour that it holds.
 
@@ -1222,7 +1223,9 @@ xref:ui.adoc#window-appearance[appearance of the window]:
 
 * the magnifying glass, the clear button, the arrows of a combo box and the stepper;
 * the text of a date or time that is disabled, and all the text of `Calendar` and `Clock`;
-* the caret, the selected text and the focus ring, which follows the edge of the field and not of the box.
+* the focus ring, which follows the edge of the field and not of the box.
+
+The caret and the selected text have the accent colour of the system until the field has a xref:ui.adoc#tints[`tint`].
 
 So use a light background in a light window and a dark one in a dark window. A `background` stands only behind the text of a combo
 box, not behind its arrows, and a search field has none, so give those two a box instead.

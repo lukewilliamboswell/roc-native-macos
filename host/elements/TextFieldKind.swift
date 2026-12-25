@@ -11,7 +11,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
     func make(_ n: Node) -> NSView? {
         switch n.name {
         case "ui-secure-field":
-            let field = NSSecureTextField(frame: .zero)
+            let field = SecureField(frame: .zero)
             field.delegate = self
             return field
         case "ui-search-field", ToolbarDelegate.searchName:
@@ -24,13 +24,13 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
             field.action = #selector(searchAction(_:))
             return field
         case "ui-combo-box":
-            let field = NSComboBox(frame: .zero)
+            let field = ComboBox(frame: .zero)
             field.delegate = self
             field.usesDataSource = false
             field.completes = true
             return field
         default:
-            let field = NSTextField(string: "")
+            let field = TextField(string: "")
             field.delegate = self
             return field
         }
@@ -49,7 +49,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "color", "background": return true
+        case "label", "selection", "color", "background", "tint": return true
         default: return false
         }
     }
@@ -131,28 +131,6 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
     }
 }
 
-/// AppKit's search field, whose editor keeps to the place of the text also without a bezel.
-private final class SearchField: NSSearchField {
-    override class var cellClass: AnyClass? {
-        get { SearchCell.self }
-        set { super.cellClass = newValue }
-    }
-}
-
-/// Without a bezel AppKit gives the editor the whole field, so that what a person types lies over
-/// the symbol. At rest it draws the same text beside it.
-private final class SearchCell: NSSearchFieldCell {
-    private func place(_ frame: NSRect, in view: NSView) -> NSRect { isBezeled ? frame : searchTextRect(forBounds: view.bounds) }
-
-    override func edit(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
-        super.edit(withFrame: place(frame, in: view), in: view, editor: editor, delegate: delegate, event: event)
-    }
-
-    override func select(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
-        super.select(withFrame: place(frame, in: view), in: view, editor: editor, delegate: delegate, start: start, length: length)
-    }
-}
-
 extension Host {
     func applyField(_ field: NSTextField, _ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
@@ -167,6 +145,7 @@ extension Host {
             showBorder(field, n)
             showPlaceholder(field, n)
         case "background": showBorder(field, n)
+        case "tint": (field as? any EditorTinted)?.editorTint = Self.tint(value)
         case "size":
             applyControlSize(field, n, value)
             showPlaceholder(field, n)

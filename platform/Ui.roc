@@ -1894,7 +1894,9 @@ Ui := [].{
 		background : Color ?? Clear,
 	}
 
-	## A single-line text field; `on_input` receives the text on every edit.
+	## A single-line text field; `on_input` receives the text on every edit. A `tint` on
+	## this and every other field that a person types in is the colour of the caret and,
+	## in a pale form, of the selected text.
 	TextFieldProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
@@ -1904,6 +1906,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : [Square, Rounded] ?? Square,
 		border : FieldBorder ?? Bezel,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		height : Length ?? Auto,
@@ -1930,6 +1933,7 @@ Ui := [].{
 					usual.field_bezel,
 				)
 				|> add_field_border(props.border)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -1958,6 +1962,7 @@ Ui := [].{
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -1976,6 +1981,7 @@ Ui := [].{
 			|> add_set("style", token_style_word(props.style), usual.token_style)
 			|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 			|> add_field_border(props.border)
+			|> add_set("tint", tint_word(props.tint), usual.tint)
 			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
@@ -2011,6 +2017,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : [Square, Rounded] ?? Square,
 		border : FieldBorder ?? Bezel,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		height : Length ?? Auto,
@@ -2048,6 +2055,7 @@ Ui := [].{
 					usual.field_bezel,
 				)
 				|> add_field_border(props.border)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -2061,6 +2069,7 @@ Ui := [].{
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -2072,7 +2081,7 @@ Ui := [].{
 		labelled_field(
 			"ui-secure-field",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			NoSuggestions,
 		)
 
@@ -2085,6 +2094,7 @@ Ui := [].{
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -2096,7 +2106,7 @@ Ui := [].{
 		labelled_field(
 			"ui-search-field",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			NoSuggestions,
 		)
 
@@ -2110,6 +2120,7 @@ Ui := [].{
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		border : FieldBorder ?? Bezel,
+		tint : Tint ?? Standard,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -2121,7 +2132,7 @@ Ui := [].{
 		labelled_field(
 			"ui-combo-box",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, tint: props.tint, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			Suggesting(props.suggestions),
 		)
 
@@ -2140,6 +2151,7 @@ Ui := [].{
 		size : ControlSize ?? Regular,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? TextBackground,
+		tint : Tint ?? Standard,
 		width : Length ?? FillAtLeast(220),
 		height : Length ?? AtLeast(96),
 	}
@@ -2158,6 +2170,7 @@ Ui := [].{
 				|> add_set("color", color_word(props.color), usual.color)
 				|> add_set("size", control_size_word(props.size), usual.size)
 				|> add_area(props.border, props.background, usual.text_background)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)
 	}
@@ -4506,7 +4519,7 @@ button_attrs = |role, own, props|
 		|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
 		|> add_focus(props.focus_name)
 
-FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), border : Ui.FieldBorder, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), border : Ui.FieldBorder, tint : Ui.Tint, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
 ## The text of a field and the edits the user makes to it, as one pair, so
 ## that text stored as it was typed is not sent back to the field.
@@ -4520,6 +4533,7 @@ labelled_field = |name, value, props, suggestions| {
 		.append(edited_text(value, props.on_input))
 		|> add_set_s("placeholder", props.placeholder, usual.placeholder)
 		|> add_field_border(props.border)
+		|> add_set("tint", tint_word(props.tint), usual.tint)
 		|> add_control(props.enabled, props.size)
 	wrap_labeled(
 		labeled,
@@ -5600,6 +5614,25 @@ expect {
 	]
 	usual_ones.all(|batch| !batch.contains("border") and !batch.contains("background"))
 		and others.all(|batch| batch.contains("border") and batch.contains("none") and batch.contains("background") and batch.contains("clear"))
+}
+
+## Every field that a person types in takes a tint, and sends nothing for the usual one.
+expect {
+	batch_of = |field| {
+		(_, batch, _) = (ProgramCore.driver(Engine.program(|| field)).init)([])
+		Str.from_utf8_lossy(batch)
+	}
+	fields = |tint| [
+		Ui.text_field("", { label: "Name", tint, on_input: Engine.does([]) }),
+		Ui.caret_field(Engine.const({ text: "", selection: Ui.caret_at(0) }), { label: "Code", tint, on_edit: Engine.handle(|_| []), on_select: Engine.handle(|_| []) }),
+		Ui.secure_field("", { label: "Password", tint, on_input: Engine.does([]) }),
+		Ui.search_field("", { label: "Search", tint, on_input: Engine.does([]) }),
+		Ui.combo_box("", { label: "Fruit", tint, suggestions: Engine.const([]), on_input: Engine.does([]) }),
+		Ui.token_field(Engine.const([]), { label: "Tags", tint, on_change: Engine.handle(|_| []) }),
+		Ui.text_area("", { label: "Notes", tint, on_input: Engine.does([]) }),
+	]
+	fields(Standard).map(batch_of).all(|batch| !batch.contains("tint"))
+		and fields(Tinted(Purple)).map(batch_of).all(|batch| batch.contains("tint") and batch.contains("purple"))
 }
 
 ## Add the lines of a list or an outline, the least height of its rows, and the colour

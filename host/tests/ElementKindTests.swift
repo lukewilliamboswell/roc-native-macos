@@ -762,9 +762,9 @@ enum ElementKindTests {
             case let well as NSColorWell: words.append("\(well.colorWellStyle.rawValue)")
             case let radio as RadioGroup: words.append("\(radio.vertical)")
             case let search as NSSearchField:
-                words.append("\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue)")
-            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor?.usingColorSpace(.sRGB))) \(field.tokenStyle.rawValue)")
-            case let field as NSTextField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor))")
+                words.append("\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue) \(String(describing: (search as? any EditorTinted)?.editorTint))")
+            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor?.usingColorSpace(.sRGB))) \(field.tokenStyle.rawValue) \(String(describing: field.editorTint))")
+            case let field as NSTextField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor)) \(String(describing: (field as? any EditorTinted)?.editorTint))")
             case let image as NSImageView: words.append("\(String(describing: image.symbolConfiguration).replacing(#/0x[0-9a-f]+/#, with: "")) \(String(describing: image.contentTintColor))")
             case let picture as RocHost.Picture: words.append(picture.scaling)
             case let flow as Flow: words.append("\(flow.metrics)")
@@ -777,6 +777,7 @@ enum ElementKindTests {
                 words.append("\(String(describing: flow?.itemSize)) \(flow?.minimumInteritemSpacing ?? 0) \(flow?.minimumLineSpacing ?? 0) \(String(describing: flow?.sectionInset)) \(String(describing: tiles.tint)) \(tiles.shape)")
             case let scroll as NSScrollView where node.name == "ui-text-area":
                 words.append(String(describing: (scroll.documentView as? NSTextView)?.textColor?.usingColorSpace(.sRGB)))
+                words.append(String(describing: (scroll.documentView as? NSTextView)?.insertionPointColor))
             case let list as ListBox:
                 words += ["\(String(describing: list.displayedSort))"] + (try kept(list, ["filter"]))
                 words.append(rows(list.table, list.rowViews))
@@ -1141,7 +1142,7 @@ enum ElementKindTests {
         + controlLayout
     private static let bare: Words = [("border", "none")]
     private static let bareColor: Words = [("background", "teal")]
-    private static let fieldPaint: Words = controlLabel + [("selection", "0,2")]
+    private static let fieldPaint: Words = controlLabel + [("selection", "0,2"), ("tint", "purple")]
 
     private static func field<V: NSTextField>(_ name: String, _ type: V.Type, extra: Words = [], paint: Words = [],
                                                verify: @escaping (V) -> Bool = { _ in true }) -> Fixture {
@@ -1149,27 +1150,27 @@ enum ElementKindTests {
             host.reconcileText()
             return view.stringValue == "New value" && view.placeholderString == "Placeholder"
                 && view.bezelStyle == .roundedBezel
-                && view.accessibilityLabel() == "Control label" && !view.isEnabled && verify(view)
+                && view.accessibilityLabel() == "Control label" && !view.isEnabled && (view as? any EditorTinted)?.editorTint == .systemPurple && verify(view)
         }
     }
 
     private static let fields: [Fixture] = [
-        field("text-field", NSTextField.self) { type(of: $0) == NSTextField.self },
+        field("text-field", NSTextField.self) { $0 is TextField },
         field("secure-field", NSSecureTextField.self, extra: bare, paint: bareColor) { !$0.isBezeled && $0.backgroundColor == .systemTeal },
         field("search-field", NSSearchField.self) { $0.sendsWholeSearchString },
         field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bare, paint: bareColor) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
         Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("size", "small"), ("enabled", "false"), ("border", "none")],
-                paint: controlLabel + [("background", "teal"), ("color", "purple")]) { host, _, view in
+                paint: controlLabel + [("background", "teal"), ("color", "purple"), ("tint", "purple")]) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
             return editor?.string == "First line\nSecond line" && editor?.isRichText == false
                 && editor?.isEditable == false && editor?.isSelectable == false && editor?.isAccessibilityEnabled() == false
-                && editor?.accessibilityLabel() == "Control label" && view.borderType == .noBorder && editor?.backgroundColor == .systemTeal
+                && editor?.accessibilityLabel() == "Control label" && view.borderType == .noBorder && editor?.backgroundColor == .systemTeal && editor?.insertionPointColor == .systemPurple
         },
         Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout + bare,
-                paint: controlLabel + bareColor, model: [("completions", "Brown\nBlack")]) { _, _, view in
+                paint: controlLabel + bareColor + [("tint", "purple")], model: [("completions", "Brown\nBlack")]) { _, _, view in
             view.tokenStyle == .squared && view.committed == ["Blue", "Green"] && view.placeholderString == "Add tags" && !view.isEnabled
                 && view.accessibilityLabel() == "Control label"
         },

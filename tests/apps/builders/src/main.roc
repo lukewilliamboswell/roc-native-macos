@@ -350,6 +350,7 @@ tints = || {
 		named = |name| Engine.const("${title} ${name}")
 		choices = Engine.const(Ui.choices(["Day", "Week"]))
 		pressed = Engine.handle(|_| [])
+		typed = Engine.handle(|text| [cells.fruit.set(text)])
 		Ui.group_box(
 			{ title: Engine.const(title) },
 			Ui.vstack(
@@ -375,6 +376,17 @@ tints = || {
 							Ui.aggregate_checkbox(named("some"), { tint, enabled, state: Engine.const(Mixed), on_change: Engine.handle(|_| []) }),
 							Ui.radio_group("Week", { label: named("days"), tint, enabled, choices, direction: Horizontal, on_change: Engine.handle(|_| []) }),
 							Ui.disclosure({ title: named("more"), tint, enabled, expanded: cells.details_open.signal(), on_toggle: Engine.handle(|open| [cells.details_open.set(open)]) }, || Ui.empty()),
+						],
+					),
+					Ui.hstack(
+						{},
+						[
+							Ui.text_field(cells.fruit.signal(), { label: named("text"), tint, enabled, width: Fixed(90), on_input: typed }),
+							Ui.secure_field(cells.fruit.signal(), { label: named("secret"), tint, enabled, width: Fixed(90), on_input: typed }),
+							Ui.search_field(cells.fruit.signal(), { label: named("search"), tint, enabled, width: Fixed(90), on_input: typed }),
+							Ui.combo_box(cells.fruit.signal(), { label: named("combo"), tint, enabled, width: Fixed(90), suggestions: Engine.const(["Apple"]), on_input: typed }),
+							Ui.token_field(Engine.const(["One"]), { label: named("tags"), tint, enabled, width: Fixed(90), on_change: Engine.handle(|_| []) }),
+							Ui.text_area(cells.fruit.signal(), { label: named("notes"), tint, enabled, width: Fixed(90), height: Fixed(30), on_input: typed }),
 						],
 					),
 				],
