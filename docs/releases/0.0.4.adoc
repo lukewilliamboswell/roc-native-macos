@@ -1320,6 +1320,7 @@ In a row aligned on `FirstBaseline`, a `Ui.checkbox` with a hidden title stands 
 A `Ui.box` with a `radius` of more than half its height has round ends. They were pointed.
 
 The list builders and `Ui.outline` take `grid` for lines between rows and columns, and `min_row_height`. `Ui.outline` takes `stripes`.
+The lines and the stripes below the last row stay when a new row has faded in. A list with a `tint` or a `background` no longer leaves a line out after a scroll.
 
 Lists and outlines take `tint` for the colour of their selected rows.
 

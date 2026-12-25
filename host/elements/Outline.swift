@@ -13,6 +13,13 @@ final class OutlineTable: NSOutlineView, RowTable {
         layoutRows { super.layout() }
     }
 
+    /// Once new rows have faded in, AppKit takes away what draws the lines and the stripes below the
+    /// last row, and makes it again only with the next layout.
+    override func willRemoveSubview(_ subview: NSView) {
+        super.willRemoveSubview(subview)
+        if !(subview is NSTableRowView) { needsLayout = true }
+    }
+
     override func scrollRowToVisible(_ row: Int) {
         super.scrollRowToVisible(row)
         keepInSight(row)
@@ -151,6 +158,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
+        rowViews.layOutSeen()
         let visible = visibleRowRange()
         if visible != focusViewport {
             focusViewport = visible

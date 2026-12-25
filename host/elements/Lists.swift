@@ -251,6 +251,13 @@ final class ListTable: NSTableView, RowTable {
         layoutRows { super.layout() }
     }
 
+    /// Once new rows have faded in, AppKit takes away what draws the lines and the stripes below the
+    /// last row, and makes it again only with the next layout.
+    override func willRemoveSubview(_ subview: NSView) {
+        super.willRemoveSubview(subview)
+        if !(subview is NSTableRowView) { needsLayout = true }
+    }
+
     override func scrollRowToVisible(_ row: Int) {
         super.scrollRowToVisible(row)
         keepInSight(row)
@@ -1065,6 +1072,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
+        rowViews.layOutSeen()
         let visible = visibleRowRange()
         if !quiet, !listTable.heights.isMoving, let field = editedField, let row = editedRow,
            let index = rowModel.index(of: row), !visible.contains(index) {

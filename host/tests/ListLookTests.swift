@@ -13,6 +13,7 @@ enum ListLookTests {
         Case("ListLookTests.aSelectedTileHasRoomAndARing") { try aSelectedTileHasRoomAndARing() },
         Case("ListLookTests.theHeaderTakesTheBackground") { try theHeaderTakesTheBackground() },
         Case("ListLookTests.linesBeginAtTheFirstText") { try linesBeginAtTheFirstText() },
+        Case("ListLookTests.linesGoOnBelowTheRows") { try linesGoOnBelowTheRows() },
         Case("ListLookTests.linesDivideNamedColumns") { try linesDivideNamedColumns() },
     ]
 
@@ -208,6 +209,107 @@ enum ListLookTests {
             let starts = try lineStarts(kind, tint == "standard" ? [] : [("tint", tint)])
             let text = try require(starts[3], "No text.")
             try check(starts.prefix(3).allSatisfy { $0.map { abs($0 - text) <= 3 } ?? false }, "The lines of a \(kind) with the tint \(tint) begin at \(starts.prefix(3)), and the text at \(text).")
+        }
+    }
+
+    /// A list or an outline of 300 points with lines, and rows of the heights that a case gives.
+    @MainActor
+    private struct Ruled {
+        let kind: String, host: Host
+        var hasColumns = false
+        var scroll: NSScrollView { get throws { try require(host.node(1).view as? NSScrollView, "Missing \(kind).") } }
+        var table: NSTableView { get throws { try require(scroll.documentView as? NSTableView, "Missing table.") } }
+
+        func row(_ id: UInt32, high: Int) -> [UInt8] {
+            var batch = AlertTests.elem(kind == "ui-list" ? "ui-row" : "ui-outline-row", id, in: 1)
+            if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: id) + AlertTests.attr("disclosure", "leaf", at: id) }
+            batch += AlertTests.elem("ui-box", id + 1, in: id)
+            batch += AlertTests.attr("height", "fixed:\(high)", at: id + 1)
+            batch += AlertTests.attr("width", "fixed:20", at: id + 1)
+            return batch + (hasColumns ? AlertTests.elem("ui-box", id + 2, in: id) : [])
+        }
+
+        func open(_ attrs: [(String, String)]) {
+            host.primaryWindow.window.appearance = NSAppearance(named: .aqua)
+            var batch: [UInt8] = [0] + AlertTests.elem(kind, 1, in: 0)
+            let usual = [("width", "fixed:300"), ("height", "fixed:300"), ("style", "plain"), ("border", "none")]
+            for (name, value) in usual + attrs { batch += AlertTests.attr(name, value, at: 1) }
+            batch += row(10, high: 24)
+            batch += row(20, high: 40)
+            host.apply(batch)
+        }
+
+        /// How dark each point of a column of the picture is, without what lies behind the list.
+        func shades() throws -> [CGFloat] {
+            host.sync()
+            let scroll = try scroll
+            scroll.window?.contentView?.layoutSubtreeIfNeeded()
+            scroll.window?.display()
+            let picture = try require(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds), "No picture.")
+            scroll.cacheDisplay(in: scroll.bounds, to: picture)
+            let height = Int(scroll.bounds.height), scale = picture.pixelsHigh / height
+            return (0..<height).map { y in
+                guard let color = picture.colorAt(x: picture.pixelsWide - 20 * scale, y: y * scale)?.usingColorSpace(.sRGB) else { return 0 }
+                return color.alphaComponent * (1 - color.greenComponent)
+            }
+        }
+
+        /// The lines are at the ends of the rows, and as far apart down to the end of the list.
+        func look(_ when: String) throws {
+            let shades = try shades(), scroll = try scroll
+            let table = try require(scroll.documentView as? NSTableView, "Missing table.")
+            let lines = shades.indices.dropFirst().filter { shades[$0] > shades[$0 - 1] + 0.05 }
+            var ends: [Int] = []
+            for row in 0..<table.numberOfRows {
+                let end = Int(scroll.convert(table.rect(ofRow: row), from: table).maxY) - 1
+                if end > 0, end < shades.count { ends.append(end) }
+            }
+            let last = ends.last ?? 0, below = lines.filter { $0 > last }
+            let steps = Set(zip(below, below.dropFirst()).map { $1 - $0 })
+            let reach = below.isEmpty ? shades.count - last < 45 : steps.count <= 1 && shades.count - (below.last ?? 0) < 45
+            try check(ends.allSatisfy(lines.contains) && lines.count == ends.count + below.count && reach,
+                      "\(when), a \(kind) has lines at \(lines), and its rows end at \(ends).")
+            guard table.usesAlternatingRowBackgroundColors else { return }
+            // Every other row has a stripe, also where there is no row.
+            for (index, (from, to)) in zip([last] + below, below).enumerated() {
+                let isDark = shades[(from + to) / 2] > 0.02, row = table.numberOfRows + index
+                try check(isDark == (row % 2 == 1), "\(when), the empty row \(row) of a \(kind) has \(isDark ? "a" : "no") stripe.")
+            }
+        }
+    }
+
+    /// Whether the list has just opened or its rows changed, and whatever AppKit has drawn before.
+    private static func linesGoOnBelowTheRows() throws {
+        for kind in ["ui-list", "ui-outline"] {
+            for attrs in [[], [("background", "clear")], [("stripes", "striped")]] {
+                try AlertTests.withHost { host in
+                    let list = Ruled(kind: kind, host: host)
+                    list.open(attrs + [("grid", "solid none")])
+                    try list.look("When it opens")
+                    host.apply([0] + list.row(30, high: 24))
+                    try list.look("With a new row")
+                    // In a window on a screen a new row fades in, and at the end of that AppKit takes the lines below it away.
+                    let table = try list.table
+                    table.beginUpdates()
+                    table.removeRows(at: [2], withAnimation: .effectFade)
+                    table.insertRows(at: [2], withAnimation: .effectFade)
+                    table.endUpdates()
+                    host.primaryWindow.window.display()
+                    let views = table.subviews.count
+                    try MainLoop.wait { table.subviews.count < views }
+                    try list.look("Once the new row has faded in")
+                    host.apply([0] + AlertTests.remove(30))
+                    try list.look("Without that row")
+                    host.apply([0] + AlertTests.attr("height", "fixed:420", at: 1))
+                    try list.look("When it is higher")
+                    var more: [UInt8] = [0]
+                    for index in 4..<40 as Range<UInt32> { more += list.row(index * 10, high: index % 2 == 0 ? 24 : 32) }
+                    host.apply(more)
+                    _ = try list.shades()
+                    try list.scroll.documentView?.scroll(NSPoint(x: 0, y: 200))
+                    try list.look("When it has scrolled")
+                }
+            }
         }
     }
 

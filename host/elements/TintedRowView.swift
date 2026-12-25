@@ -43,6 +43,9 @@ final class TintedRowView: NSTableRowView {
 
     private let tint: NSColor?, shape: SelectionShape, hasGround: Bool
 
+    /// Lays the row out again once it is in sight.
+    weak var pool: RowViewPool?
+
     init(tint: NSColor?, shape: SelectionShape, hasGround: Bool) {
         self.tint = tint
         self.shape = shape
@@ -61,6 +64,8 @@ final class TintedRowView: NSTableRowView {
     override func layout() {
         for cell in subviews { cell.layoutSubtreeIfNeeded() }
         super.layout()
+        // AppKit gives the line no place in a row that it makes ahead of a scroll.
+        if visibleRect.isEmpty, (superview as? any RowTable)?.hasRowLines == true { pool?.waitForSight(self) }
     }
 
     override func drawSelection(in dirtyRect: NSRect) {

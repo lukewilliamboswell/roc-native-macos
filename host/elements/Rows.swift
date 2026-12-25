@@ -183,7 +183,9 @@ final class RowViewPool {
     func take(selected: Bool) -> NSTableRowView {
         guard let view = selected ? drawnSelected.popLast() ?? plain.popLast() : plain.popLast() ?? drawnSelected.popLast() else {
             guard tint != nil || hasGround || shape != .automatic else { return NSTableRowView() }
-            return TintedRowView(tint: tint, shape: shape, hasGround: hasGround)
+            let view = TintedRowView(tint: tint, shape: shape, hasGround: hasGround)
+            view.pool = self
+            return view
         }
         view.prepareForReuse()
         return view
@@ -194,11 +196,30 @@ final class RowViewPool {
         if view.subviews.contains(where: { !($0 is NSTableCellView) }) { drawnSelected.append(view) } else { plain.append(view) }
     }
 
+    /// The rows that were laid out before they came in sight.
+    private var unseen: [TintedRowView] = []
+
+    func waitForSight(_ view: TintedRowView) {
+        if !unseen.contains(where: { $0 === view }) { unseen.append(view) }
+    }
+
+    /// The table has scrolled or has another size.
+    func layOutSeen() {
+        guard !unseen.isEmpty else { return }
+        unseen.removeAll { view in
+            guard view.superview != nil else { return true }
+            guard !view.visibleRect.isEmpty else { return false }
+            view.needsLayout = true
+            return true
+        }
+    }
+
     /// AppKit lets go of the row views it no longer shows when a table is
     /// reloaded, and at no other time. The pool does the same.
     func empty() {
         plain = []
         drawnSelected = []
+        unseen = []
     }
 }
 
