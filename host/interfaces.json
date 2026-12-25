@@ -3455,6 +3455,14 @@
           "evidence": "AppKit string constant, the attribute NSAttributedString.Key.font (https://developer.apple.com/documentation/foundation/nsattributedstring/key/font). The linked host test runner resolves it to AppKit (nm -m)"
         },
         {
+          "name": "_NSFontDescriptorSystemDesignRounded",
+          "evidence": "the NSFontDescriptor.SystemDesign constant rounded (https://developer.apple.com/documentation/appkit/nsfontdescriptor/systemdesign/rounded). A program of our own that uses it links it from AppKit (nm -m)"
+        },
+        {
+          "name": "_NSFontDescriptorSystemDesignSerif",
+          "evidence": "the NSFontDescriptor.SystemDesign constant serif (https://developer.apple.com/documentation/appkit/nsfontdescriptor/systemdesign/serif). A program of our own that uses it links it from AppKit (nm -m)"
+        },
+        {
           "name": "_NSFontTextStyleBody",
           "evidence": "the NSFont.TextStyle constant NSFontTextStyleBody (https://developer.apple.com/documentation/appkit/nsfont/textstyle)"
         },
