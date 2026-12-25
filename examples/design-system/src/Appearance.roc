@@ -78,13 +78,13 @@ Appearance := [].{
 			[
 				Engine.when(
 					State.cells.is_preview_open.signal(),
-					|| Ui.button("Close Window", { size: theme.control.size, on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.False)]) }),
-					|| Ui.button("Open Window", { size: theme.control.size, on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.True)]) }),
+					|| Ui.button("Close Window", { bezel: theme.control.button, size: theme.control.size, on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.False)]) }),
+					|| Ui.button("Open Window", { bezel: theme.control.button, size: theme.control.size, on_press: Engine.handle(|_| [State.cells.is_preview_open.set(Bool.True)]) }),
 				),
 				Ui.spacer(),
-				Ui.button("Save", { size: theme.control.size, on_press: Engine.handle_by(now, |look, _| [State.cells.saved_preview.set(look)]), enabled: is_changed }),
-				Ui.button("Revert", { size: theme.control.size, on_press: Engine.handle_by(saved, |kept, _| [State.cells.preview.set(kept)]), enabled: is_changed }),
-				Ui.button("Reset", { size: theme.control.size, on_press: Engine.handle(|_| [State.cells.preview.set(State.usual_preview)]), enabled: now.map(|look| look != State.usual_preview) }),
+				Ui.button("Save", { bezel: theme.control.button, size: theme.control.size, on_press: Engine.handle_by(now, |look, _| [State.cells.saved_preview.set(look)]), enabled: is_changed }),
+				Ui.button("Revert", { bezel: theme.control.button, size: theme.control.size, on_press: Engine.handle_by(saved, |kept, _| [State.cells.preview.set(kept)]), enabled: is_changed }),
+				Ui.button("Reset", { bezel: theme.control.button, size: theme.control.size, on_press: Engine.handle(|_| [State.cells.preview.set(State.usual_preview)]), enabled: now.map(|look| look != State.usual_preview) }),
 			],
 		)
 	}
@@ -127,7 +127,7 @@ Appearance := [].{
 			Ui.vstack(
 				{ padding: All(40), align: Leading, width: Fill, height: Fill },
 				[
-					Samples.text("Harbour", |theme| theme.type.title),
+					Samples.text("Harbour", |theme| { ..theme.type.title, color: theme.type.name.color }),
 					Samples.text("The background and the title bar are the ones that you choose in the gallery.", |theme| { ..theme.type.body, overflow: Wrap, width: Fill }),
 					Samples.text(
 						State.cells.preview_state.signal().map2(

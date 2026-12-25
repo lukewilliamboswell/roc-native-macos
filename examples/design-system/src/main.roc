@@ -125,10 +125,10 @@ sidebar = || {
 	found = State.cells.search.signal().map(Catalog.search)
 	Engine.when(
 		found.map(|entries| entries.is_empty()),
-		|| Ui.vstack({ padding: All(16), width: Fill }, [Samples.text(State.cells.search.signal().map(|typed| "No control matches “${typed.trim()}”."), |theme| theme.type.summary)]),
+		|| Ui.vstack({ padding: All(16), width: Fill }, [Samples.text(State.cells.search.signal().map(|typed| "No control matches “${typed.trim()}”."), |theme| { ..theme.type.quiet, overflow: Wrap, width: Fill })]),
 		|| Samples.themed(
 			|theme| Ui.list(
-				{ label: "Categories", style: SourceList, tint: theme.rows.tint, min_row_height: theme.rows.least_height, focus_name: Named("categories"), width: Fill, height: Fill },
+				{ label: "Categories", style: SourceList, tint: theme.rows.tint, selection_shape: theme.rows.selection, min_row_height: theme.rows.least_height, focus_name: Named("categories"), width: Fill, height: Fill },
 				Engine.each(
 					found.map(|entries| Engine.Rows.distinct(entries, |{ entry, .. }| entry.title)),
 					|line| {
@@ -156,7 +156,7 @@ content : () -> Elem(Engine.StoreRoot(_))
 content = || {
 	category = State.cells.category.signal()
 	about = category.map(Catalog.about)
-	Ui.vstack_s(
+	samples = Ui.vstack_s(
 		State.cells.theme.signal().map(
 			|name| {
 				{ page, .. } = Theme.named(name).space
@@ -185,14 +185,15 @@ content = || {
 					Buttons => Buttons.view()
 					Selection => Selection.view()
 					Inputs => Inputs.view()
-					Collections => Samples.at_edges(Whole, [Collections.view()])
+					Collections => Samples.tool_page(Whole, Collections.view())
 					Layout => Layout.view()
 					Feedback => Feedback.view()
-					Tokens => Ui.scroll({ width: Fill, height: Fill }, Samples.at_edges(Flowing, [Tokens.view()]))
+					Tokens => Ui.scroll({ width: Fill, height: Fill }, Samples.tool_page(Flowing, Tokens.view()))
 				},
 			),
 		],
 	)
+	Ui.box_s(State.cells.theme.signal().map(|name| Theme.named(name).desk), samples)
 }
 
 page_title = |theme, about| Ui.box(

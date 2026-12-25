@@ -38,9 +38,9 @@ Feedback := [].{
 				Ui.hstack(
 					{},
 					[
-						Ui.button("Export Pages", { size: theme.control.size, on_press: sample.update(|held| { ..held, export: Running(0) }), enabled: Samples.enabled().map2(is_running, |on, busy| on and !busy) }),
+						Ui.button("Export Pages", { bezel: theme.control.button, size: theme.control.size, on_press: sample.update(|held| { ..held, export: Running(0) }), enabled: Samples.enabled().map2(is_running, |on, busy| on and !busy) }),
 						# What runs can always be stopped, also with the samples off.
-						Ui.button("Stop", { size: theme.control.size, on_press: sample.update(|held| { ..held, export: Ready }), enabled: is_running }),
+						Ui.button("Stop", { bezel: theme.control.button, size: theme.control.size, on_press: sample.update(|held| { ..held, export: Ready }), enabled: is_running }),
 						Ui.progress_spinner(is_running.map(|busy| if (busy) Indeterminate else Idle), { label: "Exporting", size: Small }),
 						Ui.status_text(
 							export.map(
@@ -88,10 +88,10 @@ Feedback := [].{
 								on_dismiss: sample.update(|held| if (held.asks == Details) { ..held, asks: Nothing } else held),
 								content: || Ui.vstack({ padding: All(16), align: Leading }, [Ui.text(now.map(|{ pages, .. }| if (pages.is_empty()) "No pages" else Str.join_with(pages, "\n")), { ..theme.type.body, overflow: Wrap })]),
 							},
-							Ui.button("Show Pages", { size: theme.control.size, on_press: sample.update(|held| { ..held, asks: if (held.asks == Details) Nothing else Details }), enabled: Samples.enabled() }),
+							Ui.button("Show Pages", { bezel: theme.control.button, size: theme.control.size, on_press: sample.update(|held| { ..held, asks: if (held.asks == Details) Nothing else Details }), enabled: Samples.enabled() }),
 						),
-						Ui.button("New Page…", { size: theme.control.size, on_press: asks(NewPage), enabled: Samples.enabled() }),
-						Ui.button("Delete All Pages…", { role: Destructive, size: theme.control.size, on_press: asks(Delete), enabled: Samples.enabled().map2(no_page, |on, none| on and !none) }),
+						Ui.button("New Page…", { bezel: theme.control.button, size: theme.control.size, on_press: asks(NewPage), enabled: Samples.enabled() }),
+						Ui.button("Delete All Pages…", { bezel: theme.control.button, role: Destructive, size: theme.control.size, on_press: asks(Delete), enabled: Samples.enabled().map2(no_page, |on, none| on and !none) }),
 					],
 				),
 				Ui.status_text(now.map(|{ said, .. }| said), { text: theme.type.quiet }),

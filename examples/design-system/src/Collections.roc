@@ -43,7 +43,7 @@ Collections := [].{
 							),
 							Ui.button(
 								"Add Colour",
-								{ icon: Symbol("plus"), size: theme.control.size, enabled: colors.map(|table| table.len() < Palette.most), on_press: Engine.handle_by({ colors, only }.Signal.map(|at| at), |at, _| add(at.colors, at.only)) },
+								{ bezel: theme.control.button, icon: Symbol("plus"), size: theme.control.size, enabled: colors.map(|table| table.len() < Palette.most), on_press: Engine.handle_by({ colors, only }.Signal.map(|at| at), |at, _| add(at.colors, at.only)) },
 							),
 						],
 					),
@@ -98,7 +98,7 @@ Collections := [].{
 	rows : Theme -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	rows = |theme| Ui.ordered_list(
-		{ label: "Palette", border: theme.rows.border, background: theme.rows.background, grid: theme.rows.grid, tint: theme.rows.tint, min_row_height: theme.rows.least_height, width: Fill, height: Fill },
+		{ label: "Palette", selection_shape: theme.rows.selection, border: theme.rows.border, background: theme.rows.background, grid: theme.rows.grid, tint: theme.rows.tint, min_row_height: theme.rows.least_height, width: Fill, height: Fill },
 		SelectOne({
 			table: State.cells.colors,
 			on_move: Handled(Engine.handle_by(State.cells.colors.rows.signal(), |held, { keys, place }| keys.first().map_ok(|key| move(held, key, place)) ?? [])),
@@ -108,7 +108,7 @@ Collections := [].{
 		|key, held| Ui.table_row(
 			{ padding: theme.rows.padding },
 			[
-				swatch(held.signal().map(|{ rgb, .. }| rgb), 18),
+				swatch(theme, held.signal().map(|{ rgb, .. }| rgb), 18),
 				Ui.editable_text(
 					held.signal().map(|{ name, .. }| name),
 					{ on_commit: Engine.handle_by({ key, colors: State.cells.colors.rows.signal() }.Signal.map(|at| at), |at, name| rename(at.colors, One(at.key), name)), squeeze: Yield },
@@ -137,7 +137,7 @@ Collections := [].{
 						Ui.vstack(
 							{ align: Center, width: Fill, height: Fill, padding: All(8), spacing: 6 },
 							[
-								swatch(held.signal().map(|{ rgb, .. }| rgb), 40),
+								swatch(theme, held.signal().map(|{ rgb, .. }| rgb), 40),
 								Ui.text(held.signal().map(|{ name, .. }| name), Theme.in_row.caption),
 							],
 						),
@@ -173,22 +173,24 @@ Collections := [].{
 			},
 		)
 		rgb = shown.map(|color| color.rgb)
-		ground = |title, back| Ui.box(
-			{ ..Theme.swatch(Adaptive({ light: back, dark: back })), radius: 8, padding: All(12), width: Fill },
-			Ui.vstack(
-				{ spacing: 4 },
-				[
-					Ui.text_s(title, rgb.map(|ink| { style: Title2, color: Adaptive({ light: ink, dark: ink }) })),
-					Ui.text_s(
-						rgb.map(
-							|ink| {
-								ratio = Palette.contrast(ink, back)
-								"${Palette.ratio_text(ratio)} to 1. ${Palette.verdict(ratio)}."
-							},
+		ground = |title, back| Samples.themed(
+			|theme| Ui.box(
+				{ ..Theme.swatch(theme, Adaptive({ light: back, dark: back })), radius: theme.corner(8), padding: All(12), width: Fill },
+				Ui.vstack(
+					{ spacing: 4 },
+					[
+						Ui.text_s(title, rgb.map(|ink| { style: Title2, color: Adaptive({ light: ink, dark: ink }) })),
+						Ui.text_s(
+							rgb.map(
+								|ink| {
+									ratio = Palette.contrast(ink, back)
+									"${Palette.ratio_text(ratio)} to 1. ${Palette.verdict(ratio)}."
+								},
+							),
+							Engine.const({ style: Caption1, color: Adaptive({ light: if (back == 0xFFFFFF) 0x4A4A4A else 0xD0D0D0, dark: if (back == 0xFFFFFF) 0x4A4A4A else 0xD0D0D0 }), overflow: Wrap, width: Fill }),
 						),
-						Engine.const({ style: Caption1, color: Adaptive({ light: if (back == 0xFFFFFF) 0x4A4A4A else 0xD0D0D0, dark: if (back == 0xFFFFFF) 0x4A4A4A else 0xD0D0D0 }), overflow: Wrap, width: Fill }),
-					),
-				],
+					],
+				),
 			),
 		)
 		Ui.vstack(
@@ -227,6 +229,7 @@ Collections := [].{
 					Ui.outline(
 						{
 							label: "Controls in this gallery",
+							selection_shape: theme.rows.selection,
 							border: theme.rows.border,
 							background: theme.rows.background,
 							grid: theme.rows.grid,
@@ -266,9 +269,9 @@ Collections := [].{
 	)
 }
 
-swatch : Signal(ctx, U32), U32 -> Elem(ctx)
-swatch = |rgb, side| Ui.box_s(
-	rgb.map(|ink| { ..Theme.swatch(Adaptive({ light: ink, dark: ink })), width: Fixed(side), height: Fixed(side) }),
+swatch : Theme, Signal(ctx, U32), U32 -> Elem(ctx)
+swatch = |theme, rgb, side| Ui.box_s(
+	rgb.map(|ink| { ..Theme.swatch(theme, Adaptive({ light: ink, dark: ink })), width: Fixed(side), height: Fixed(side) }),
 	Ui.empty(),
 )
 

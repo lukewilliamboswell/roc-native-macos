@@ -54,6 +54,11 @@ Theme := {
 	## Colours that move behind that title, and what stands there without a GPU.
 	banner : [NoBanner, Banner({ colors : List((Str, Ui.Color)), still : Ui.BoxProps })],
 
+	## The ground behind the groups of a page, and what is under a page that is a tool of its own, whose texts
+	## and lists have no group.
+	desk : Ui.BoxProps,
+	sheet : Ui.BoxProps,
+
 	## How samples that belong together are held: by AppKit’s group box, by a box of the
 	## theme under their title, or by one around both. The box can be no more than a line.
 	group : [GroupBox, Titled(Ui.BoxProps), Card(Ui.BoxProps)],
@@ -70,14 +75,15 @@ Theme := {
 	## the edges of a box of the theme, whose fill is their background too. The tint is that
 	## of the selected rows, also in the sidebar, on which AppKit writes in white. Tiles have the tint of `control`,
 	## because it is a ring around them. `grid` has the lines between rows, and no row is lower
-	## than `least_height`.
-	rows : { frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
+	## than `least_height`. `selection` is the shape of the selected ones.
+	rows : { selection : Ui.SelectionShape, frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
 
 	## The size of the controls, the tint of those that show a value, and
 	## the tint of the main action and of what is chosen, which have a white title or
 	## mark on it. Menus and tokens can leave the accent colour out, and a setting is a
-	## switch or a checkbox, because only a checkbox takes a tint.
-	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
+	## switch or a checkbox, because only a checkbox takes a tint. `button` is how a push
+	## button is drawn, and `main` how the main action is.
+	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, button : Ui.Bezel, main : Ui.Bezel, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
 }.{
 
 	Name : [System, Studio, Paper, Playful]
@@ -129,14 +135,22 @@ Theme := {
 		code: { color: SecondaryLabel, design: Monospaced },
 	}
 
+	## A radius for a part that has no look of its own in the theme, or none in a theme with square corners.
+	corner : Theme, U32 -> U32
+	corner = |theme, radius| if (theme.card.radius == 0) 0 else radius
+
 	## A sample of a colour, whose edge shows on any ground.
-	swatch : Ui.Color -> Ui.BoxProps
-	swatch = |fill| { fill: Solid(fill), border: Line({ color: Separator, width: 1 }), radius: 5, padding: Zero }
+	swatch : Theme, Ui.Color -> Ui.BoxProps
+	swatch = |theme, fill| { fill: Solid(fill), border: Line({ color: Separator, width: 1 }), radius: theme.corner(5), padding: Zero }
 }
 
 ## A title that stands on the ground of the window.
 plain_header : Ui.BoxProps
 plain_header = { fill: Clear, radius: 0, padding: Zero, width: Fill }
+
+## A page on the ground of the window.
+plain_desk : Ui.BoxProps
+plain_desk = { fill: Clear, radius: 0, padding: Zero, width: Fill, height: Fill }
 
 ## AppKit’s own look. It follows the accent colour and every setting of the person.
 system : Theme
@@ -165,12 +179,14 @@ system = {
 	space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
 	header: plain_header,
 	banner: NoBanner,
+	desk: plain_desk,
+	sheet: plain_desk,
 	group: GroupBox,
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
 	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, every: Bool.False },
-	rows: { frame: Native, border: Bezel, background: ControlBackground, grid: {}, tint: Standard, least_height: 16, padding: Axes({ horizontal: 4, vertical: 4 }) },
-	control: { size: Regular, tint: Standard, bezel: Standard, menu: Push, tokens: Standard, setting: Switch },
+	rows: { selection: Automatic, frame: Native, border: Bezel, background: ControlBackground, grid: {}, tint: Standard, least_height: 16, padding: Axes({ horizontal: 4, vertical: 4 }) },
+	control: { size: Regular, tint: Standard, bezel: Standard, button: Push, main: Push, menu: Push, tokens: Standard, setting: Switch },
 }
 
 ## A tool for pictures and sound: dark first, dense, with small text in quiet greys
@@ -203,11 +219,14 @@ studio = {
 		space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
 		header: plain_header,
 		banner: NoBanner,
+		desk: plain_desk,
+		sheet: plain_desk,
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
 		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) }, every: Bool.True },
 		rows: {
+			selection: Automatic,
 			frame: Framed({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: Zero, width: Fill, height: Fill }),
 			border: NoBorder,
 			background: of(studio_shades.panel),
@@ -216,7 +235,7 @@ studio = {
 			least_height: 22,
 			padding: Axes({ horizontal: 4, vertical: 2 }),
 		},
-		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -251,11 +270,14 @@ paper = {
 		space: { page: { top: 28, sides: 40, bottom: 28 }, groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
 		header: plain_header,
 		banner: NoBanner,
+		desk: plain_desk,
+		sheet: plain_desk,
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) },
 		field: { border: NoBorder({ color: of(paper_shades.label) }), box: { ..line({ bottom: 1 }), padding: Axes({ horizontal: 2, vertical: 4 }) }, every: Bool.True },
 		rows: {
+			selection: Automatic,
 			frame: Native,
 			border: NoBorder,
 			background: of(paper_shades.ground),
@@ -264,7 +286,7 @@ paper = {
 			least_height: 30,
 			padding: Axes({ horizontal: 4, vertical: 6 }),
 		},
-		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+		control: { size: Regular, tint: Tinted(of(paper_shades.brand)), bezel: Tinted(of(paper_shades.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 
@@ -304,8 +326,11 @@ playful = {
 			colors: [("one", of(playful_shades.dawn)), ("two", of(playful_shades.dusk)), ("three", of(playful_shades.noon)), ("four", of(playful_shades.sky))],
 			still: { fill: Gradient({ colors: [of(playful_shades.dawn), of(playful_shades.dusk)], direction: ToTrailing }), radius: 20 },
 		}),
+		desk: plain_desk,
+		sheet: plain_desk,
 		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),
 		rows: {
+			selection: Automatic,
 			frame: Framed({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(8), width: Fill, height: Fill }),
 			border: NoBorder,
 			background: of(playful_shades.card),
@@ -317,7 +342,7 @@ playful = {
 		card: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 10 }) },
 		tag: { fill: Solid(of(playful_shades.raised)), radius: 14, padding: Axes({ horizontal: 14, vertical: 6 }) },
 		field: { border: NoBorder({ color: of(playful_shades.label) }), box: { fill: Solid(of(playful_shades.raised)), radius: 12, padding: Axes({ horizontal: 12, vertical: 7 }) }, every: Bool.True },
-		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
+		control: { size: Large, tint: Tinted(of(violet.brand)), bezel: Tinted(of(violet.bezel)), button: Push, main: Push, menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 

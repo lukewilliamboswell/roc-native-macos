@@ -96,6 +96,7 @@ Tokens := [].{
 						Ui.table_list(
 							{
 								label: "Tokens",
+								selection_shape: theme.rows.selection,
 								border: theme.rows.border,
 								background: theme.rows.background,
 								grid: theme.rows.grid,
@@ -117,7 +118,7 @@ Tokens := [].{
 								query: question.lift(),
 								plan,
 							},
-							|_, held| token_row(held.signal()),
+							|_, held| token_row(theme, held.signal()),
 						),
 					),
 				),
@@ -150,8 +151,8 @@ Tokens := [].{
 
 	## An item has a view for each column. The heading of a section has only the
 	## first, because it spans them all.
-	token_row : Signal(ctx, State.Token) -> Ui.TableRow(ctx)
-	token_row = |row| {
+	token_row : Theme, Signal(ctx, State.Token) -> Ui.TableRow(ctx)
+	token_row = |theme, row| {
 		text = |heading, item| row.map(
 			|shown| match shown {
 				Heading(section) => heading(section)
@@ -183,7 +184,7 @@ Tokens := [].{
 						Filled => Ui.box_s(
 							look.map(
 								|shown| match shown {
-									Ok(Fill(fill)) => { ..Theme.swatch(fill), radius: 4, width: Fixed(64), height: Fixed(14) }
+									Ok(Fill(fill)) => { ..Theme.swatch(theme, fill), radius: theme.corner(4), width: Fixed(64), height: Fixed(14) }
 									_ => {}
 								},
 							),
@@ -251,7 +252,7 @@ Tokens := [].{
 				share = sample.set_value(|held, is_shared| { ..held, is_shared })
 				Ui.form_row([
 					Ui.text(title, theme.type.quiet),
-					Ui.button("Advance", { on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
+					Ui.button("Advance", { bezel: theme.control.button, on_press: sample.update(|held| { ..held, done: if (held.done == 10) 0 else held.done + 1 }), size, enabled }),
 					Samples.field(theme, |border| Ui.text_field(now.map(|held| held.name), { label: "${title} name", on_input: sample.set_value(|held, name| { ..held, name }), size, border, enabled, width: Fixed(110) })),
 					Ui.dropdown(now.map(|held| held.unit), { label: "${title} unit", choices: Engine.const(Ui.choices(["Points", "Pixels", "Percent"])), on_change: sample.set_value(|held, unit| { ..held, unit }), size, bezel: theme.control.menu, enabled }),
 					match theme.control.setting {

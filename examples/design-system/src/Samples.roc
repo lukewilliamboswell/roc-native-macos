@@ -45,6 +45,24 @@ Samples := [].{
 		content,
 	)
 
+	## A page that is a tool of its own. `Whole` fills the window.
+	tool_page : [Flowing, Whole], Elem(ctx) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	tool_page = |part, content| Samples.at_edges(
+		if (part == Whole) Whole else Flowing,
+		[
+			Ui.box_s(
+				State.cells.theme.signal().map(
+					|name| {
+						sheet = Theme.named(name).sheet
+						if (part == Whole) sheet else { ..sheet, height: Auto }
+					},
+				),
+				content,
+			),
+		],
+	)
+
 	## The groups below each other. They scroll when the window is low. The room at the
 	## edges scrolls with them, so that the shadow of a control at the edge is not cut off.
 	page : List((Theme -> Elem(ctx))) -> Elem(ctx)

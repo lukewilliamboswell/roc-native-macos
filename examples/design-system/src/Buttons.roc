@@ -28,7 +28,7 @@ Buttons := [].{
 	roles = |theme, sample| Ui.wrap(
 		{ spacing_x: theme.space.controls, spacing_y: theme.space.controls, line_align: Center },
 		[("Export", Default), ("Duplicate", Normal), ("Cancel", Cancel), ("Delete", Destructive)].map(
-			|(title, role)| Ui.button(Engine.const(title), { role, size: theme.control.size, tint: if (role == Default) theme.control.bezel else Standard, on_press: did(sample, title), enabled: Samples.enabled() }),
+			|(title, role)| Ui.button(Engine.const(title), { role, bezel: if (role == Default) theme.control.main else theme.control.button, tint: if (role == Default) theme.control.bezel else Standard, size: theme.control.size, on_press: did(sample, title), enabled: Samples.enabled() }),
 		),
 	)
 
@@ -41,7 +41,7 @@ Buttons := [].{
 		).concat([
 			# A button without a title says its name in a tooltip.
 			Ui.tooltip("Share", Ui.button("Share", { bezel: Circular, icon: Symbol("square.and.arrow.up"), title_display: Hidden, size: theme.control.size, on_press: did(sample, "Share"), enabled: Samples.enabled() })),
-			Ui.button("Add Page", { icon: Symbol("plus"), size: theme.control.size, on_press: did(sample, "Add Page"), enabled: Samples.enabled() }),
+			Ui.button("Add Page", { bezel: theme.control.button, icon: Symbol("plus"), size: theme.control.size, on_press: did(sample, "Add Page"), enabled: Samples.enabled() }),
 		]),
 	)
 
