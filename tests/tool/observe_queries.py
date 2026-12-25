@@ -910,6 +910,11 @@ def check_rises(capture, directory):
             set_turn(db, turn, b, schema="other")
             return rows()
 
+        # On a busy Mac the turn itself took longer than some of the times below. Its update still
+        # belongs to it if it comes at once.
+        (update,) = db.execute("SELECT id FROM main.syncs WHERE tick_id=?", (turn["tick_id"],)).fetchone()
+        for schema in ("main", "other"):
+            db.execute(f"UPDATE {schema}.syncs SET start_ns=?, end_ns=? WHERE id=?", (turn["start_ns"], turn["start_ns"] + 1, update))
         assert rows(None) == {(None, None, None)}, "a recording does not rise against its copy"
         assert took(16, 31) == set(), "a miss under twice its target can be a busy Mac"
         assert took(16, 32) == {("fails", "new miss", "whole turn")}
@@ -952,10 +957,6 @@ def check_rises(capture, directory):
 
         # An operation the earlier recording counted and never saw is new
         # work. One it did not count is named, and is no rise.
-        (update,) = db.execute("SELECT id FROM main.syncs WHERE tick_id=? ORDER BY id LIMIT 1", (turn["tick_id"],)).fetchone()
-        times = db.execute("SELECT start_ns, end_ns FROM main.syncs WHERE id=?", (update,)).fetchone()
-        for schema in ("main", "other"):
-            db.execute(f"UPDATE {schema}.syncs SET start_ns=?, end_ns=? WHERE id=?", (turn["start_ns"], turn["start_ns"] + 1, update))
         listed = db.execute("SELECT value FROM main.metadata WHERE key='work_counters'").fetchone()[0].split(",")
         assert {"list-reload", "view-measure"} <= set(listed), listed
         db.execute("DELETE FROM main.sync_work WHERE op IN ('list-reload', 'view-measure')")
@@ -977,7 +978,6 @@ def check_rises(capture, directory):
         db.execute("UPDATE main.metadata SET value=? WHERE key='work_counters'", (",".join(listed),))
         for schema in ("main", "other"):
             db.execute(f"DELETE FROM {schema}.sync_work WHERE op IN ('list-reload', 'view-measure')")
-            db.execute(f"UPDATE {schema}.syncs SET start_ns=?, end_ns=? WHERE id=?", (*times, update))
 
         # The event asks for two effects of one kind and one of another.
         answers = [row["id"] for row in db.execute("SELECT id FROM main.turns WHERE kind='event' ORDER BY start_ns, id LIMIT 3 OFFSET 1")]
