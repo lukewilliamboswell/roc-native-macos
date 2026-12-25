@@ -17,15 +17,18 @@ Selection := [].{
 		zoom : I64,
 		copies : I64,
 		stars : I64,
+		proof : Bool,
+		paper : Str,
 	}
 
 	view : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Engine.state(
-		{ grid: Bool.True, guides: Bool.False, rulers: Bool.False, snaps: Bool.True, align: "Leading", view: "Canvas", unit: "Points", opacity: 80, zoom: 100, copies: 2, stars: 4 },
+		{ grid: Bool.True, guides: Bool.False, rulers: Bool.False, snaps: Bool.True, align: "Leading", view: "Canvas", unit: "Points", opacity: 80, zoom: 100, copies: 2, stars: 4, proof: Bool.True, paper: "A4" },
 		|sample| Samples.page([
 			Samples.group("On or off", [switches(sample)]),
 			Samples.group("One of several", [choices(sample)]),
+			Samples.group("A colour of the app’s own", [tinted(sample)]),
 			Samples.group("A value in a range", [ranges(sample)]),
 			Samples.group("How much there is", [levels(sample)]),
 		]),
@@ -81,6 +84,20 @@ Selection := [].{
 					Ui.text("Units", {}),
 					Ui.dropdown(now.map(|{ unit, .. }| unit), { label: "Units", choices: Engine.const(Ui.choices(["Points", "Pixels", "Millimetres", "Inches"])), on_change: sample.set_value(|held, unit| { ..held, unit }), enabled: Samples.enabled() }),
 				]),
+			],
+		)
+	}
+
+	## Only what is on has the colour. The titles stay as they are.
+	tinted : Engine.State(ctx, Sample) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	tinted = |sample| {
+		now = sample.signal()
+		Ui.hstack(
+			{ spacing: 24 },
+			[
+				Ui.checkbox("Print a proof", { checked: now.map(|{ proof, .. }| proof), on_change: sample.set_value(|held, proof| { ..held, proof }), tint: Tinted(Purple), enabled: Samples.enabled() }),
+				Ui.radio_group(now.map(|{ paper, .. }| paper), { label: "Paper", choices: Engine.const(Ui.choices(["A4", "Letter"])), direction: Horizontal, on_change: sample.set_value(|held, paper| { ..held, paper }), tint: Tinted(Purple), enabled: Samples.enabled() }),
 			],
 		)
 	}

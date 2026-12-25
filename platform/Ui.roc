@@ -1959,6 +1959,7 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		title_display : TitleDisplay ?? Visible,
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 		width : Length ?? Auto,
 		squeeze : Squeeze ?? Standard,
 	}
@@ -1975,6 +1976,7 @@ Ui := [].{
 				Engine.on_checked(props.on_change),
 			]
 				|> add_control(props.enabled, props.size)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_set("title-display", title_display_word(props.title_display), usual.title_display)
 				|> add_frame({ width: props.width, height: Auto, squeeze: props.squeeze })
 				|> add_focus(props.focus_name),
@@ -2017,6 +2019,7 @@ Ui := [].{
 		on_change : HandlerOf(ctx, Bool),
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 	}
 
 	## A checkbox titled `title` that can show a dash.
@@ -2029,7 +2032,8 @@ Ui := [].{
 				Engine.attr_s("checked", props.state.map(UiWords.check_state_word)),
 				Engine.on_checked(props.on_change),
 			]
-				|> add_control(props.enabled, props.size),
+				|> add_control(props.enabled, props.size)
+				|> add_set("tint", tint_word(props.tint), usual.tint),
 			[],
 		)
 
@@ -2377,6 +2381,7 @@ Ui := [].{
 		direction : [Vertical, Horizontal] ?? Vertical,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 	}
 
 	## Select the first choice with the matching key, or leave all buttons unselected.
@@ -2389,7 +2394,7 @@ Ui := [].{
 		}
 		labeled = { tag: "ui-radio-group", label: props.label, placement: props.label_placement, frame: Framed({ width: Auto, height: Auto, squeeze: Standard }), focus_name: Unnamed }
 		attrs = choice_attrs(labeled, selected, { choices: props.choices, on_change: props.on_change, enabled: props.enabled, size: props.size })
-		wrap_labeled(labeled, attrs |> add_set("direction", direction, usual.direction))
+		wrap_labeled(labeled, attrs |> add_set("direction", direction, usual.direction) |> add_set("tint", tint_word(props.tint), usual.tint))
 	}
 
 	## A segmented control above `page(key)`. The tabs stay as they are, and each

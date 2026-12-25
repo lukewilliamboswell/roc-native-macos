@@ -15,6 +15,10 @@ final class CheckboxKind: ElementHandler, ElementKind {
             host.setChecked(button, value, mixed: true)
             return true
         }
+        if name == "tint" {
+            (button as? InputButton)?.tint = Host.tint(value)
+            return true
+        }
         return host.applyButton(button, n, name, value)
     }
 

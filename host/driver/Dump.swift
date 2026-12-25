@@ -204,7 +204,7 @@ extension WindowHost {
             let items = group.buttons.map { Host.quote($0.title) }.joined(separator: " ")
             let selected = group.selectedButton.map { " :selected \(Host.quote($0.title))" } ?? ""
             let enabled = n.attrs["enabled"] == "false" ? " :enabled #f" : ""
-            return ("\(name) \(label) :items (\(items))\(selected)\(enabled)", [])
+            return ("\(name) \(label) :items (\(items))\(selected)\(tint(n))\(enabled)", [])
         case let s as Stack where n.name != nil:
             return ("\(name) :views \(s.arrangedSubviews.count)\(rowSelection)", named)
         case let flow as Flow:
@@ -278,7 +278,7 @@ extension WindowHost {
         case let b as NSButton:
             if n.name == "ui-checkbox" {
                 let checked = b.state == .mixed ? "mixed" : b.state == .on ? "#t" : "#f"
-                return ("\(name) \(Host.quote(Host.title(of: b, n))) :checked \(checked)\(b.isEnabled ? "" : " :enabled #f")", [])
+                return ("\(name) \(Host.quote(Host.title(of: b, n))) :checked \(checked)\(tint(n))\(b.isEnabled ? "" : " :enabled #f")", [])
             }
             if n.name == "ui-disclosure" {
                 let label = Host.quote(n.attrs["label"] ?? "")

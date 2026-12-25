@@ -1064,7 +1064,7 @@ enum ElementKindTests {
             view.title == "Send" && view.image != nil && view.keyEquivalent == "\r" && !view.isBordered
                 && view.controlSize == .small && !view.isEnabled
         },
-        Fixture("checkbox", InputButton.self, layout: [("title", "Options"), ("title-display", "visible"), ("checked", "mixed")] + controlLayout) { _, _, view in
+        Fixture("checkbox", InputButton.self, layout: [("title", "Options"), ("title-display", "visible"), ("checked", "mixed"), ("tint", "purple")] + controlLayout) { _, _, view in
             view.title == "Options" && view.allowsMixedState && view.state == .mixed && !view.isEnabled
         },
         Fixture("link", LinkButton.self, layout: controlLayout) { host, node, view in
@@ -1153,7 +1153,7 @@ enum ElementKindTests {
         Fixture("segmented", NSSegmentedControl.self, layout: choiceLayout + [("tint", "purple")], paint: controlLabel) { _, _, view in
             view.segmentCount == 2 && view.label(forSegment: 1) == "Second" && view.selectedSegment == 1 && !view.isEnabled
         },
-        Fixture("radio-group", RadioGroup.self, layout: choiceLayout + [("direction", "horizontal")], paint: controlLabel) { _, _, view in
+        Fixture("radio-group", RadioGroup.self, layout: choiceLayout + [("direction", "horizontal")], paint: controlLabel + [("tint", "purple")]) { _, _, view in
             !view.vertical && view.buttons.map(\.title) == ["First", "Second"]
                 && view.selectedButton === view.buttons.last && view.buttons.allSatisfy { !$0.isEnabled }
         },

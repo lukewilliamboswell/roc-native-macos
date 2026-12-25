@@ -13,7 +13,7 @@ final class RadioGroupKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "tint": return true
         default: return false
         }
     }
@@ -27,6 +27,7 @@ final class RadioGroupKind: ElementHandler, ElementKind {
             host.applyChoices(n, group)
             host.applyAttr(n, "size", n.attrs["size"])
             host.applyAttr(n, "enabled", n.attrs["enabled"])
+            host.applyAttr(n, "tint", n.attrs["tint"])
             group.keepFocus()
         case "direction":
             switch value ?? "vertical" {
@@ -52,6 +53,9 @@ final class RadioGroupKind: ElementHandler, ElementKind {
         case "value":
             host.applyChoice(group, value)
             host.controlWindow(of: n).loopDirty = true
+        case "tint":
+            let tint = Host.tint(value)
+            for button in group.buttons { button.tint = tint }
         case "label": group.setAccessibilityLabel(Host.controlLabel(value))
         default: return false
         }

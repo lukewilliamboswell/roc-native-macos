@@ -5,6 +5,37 @@ import HostCore
 class InputButton: NSButton {
     private var press: NSEvent?
 
+    /// The colour of a checkbox or radio button that is on. AppKit draws the title of a tinted
+    /// one in the light form of its colour, also in a dark window, so it gets the form for this one.
+    var tint: NSColor? {
+        didSet {
+            contentTintColor = tint
+            if tint != nil { colorTitle() }
+            // A plain title has no colour of its own.
+            else if oldValue != nil { title = String(title) }
+        }
+    }
+
+    override var title: String { didSet { colorTitle() } }
+    override var font: NSFont? { didSet { colorTitle() } }
+    override var isEnabled: Bool { didSet { colorTitle() } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        colorTitle()
+    }
+
+    private func colorTitle() {
+        let title = title
+        guard tint != nil, !title.isEmpty else { return }
+        var look = attributedTitle.attributes(at: 0, effectiveRange: nil)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color = isEnabled ? NSColor.controlTextColor : .disabledControlTextColor
+            look[.foregroundColor] = NSColor(cgColor: color.cgColor)
+        }
+        attributedTitle = NSAttributedString(string: title, attributes: look)
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 49 { retainNativeKey(event) }
         super.keyDown(with: event)

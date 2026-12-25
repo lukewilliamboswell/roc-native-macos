@@ -50,6 +50,31 @@ enum TintTests {
                 try check(control.selectedSegmentBezelColor == nil, "The tint stayed.")
             }
         },
+        Case("TintTests.aCheckboxKeepsATitleForItsWindow") {
+            try withControl("checkbox") { host, node in
+                let button = try require(node.view as? InputButton, "Expected a checkbox.")
+                host.setAttr(node, "title", "Grid")
+                host.setAttr(node, "tint", "purple")
+                host.syncWindows()
+                try checkTitles([button], host) { host.setAttr(node, "enabled", $0 ? "true" : "false") }
+                host.setAttr(node, "title", "Guides")
+                try checkTitles([button], host) { host.setAttr(node, "enabled", $0 ? "true" : "false") }
+                host.setAttr(node, "tint", nil)
+                try check(button.contentTintColor == nil && button.title == "Guides" && titleColor(button) != fixed(.controlTextColor, button), "The tint stayed.")
+            }
+        },
+        Case("TintTests.aNewRadioButtonHasTheTintOfItsGroup") {
+            try withControl("radio-group") { host, node in
+                let group = try require(node.view as? RadioGroup, "Expected radio buttons.")
+                host.setAttr(node, "tint", "purple")
+                host.setAttr(node, "choices", ChoiceControlsTests.indexed("First", "Second"))
+                host.syncWindows()
+                try check(group.buttons.count == 2, "The group has \(group.buttons.count) buttons.")
+                try checkTitles(group.buttons, host) { host.setAttr(node, "enabled", $0 ? "true" : "false") }
+                host.setAttr(node, "tint", nil)
+                try check(group.buttons.allSatisfy { $0.contentTintColor == nil }, "The tint stayed.")
+            }
+        },
         Case("TintTests.aLevelKeepsTheColoursOfItsLimits") {
             try withControl("level") { host, node in
                 let level = try require(node.view as? NSLevelIndicator, "Expected a level.")
@@ -71,6 +96,32 @@ enum TintTests {
             }
         },
     ]
+
+    /// The titles can be read in each appearance, enabled and disabled.
+    private static func checkTitles(_ buttons: [InputButton], _ host: Host, enable: (Bool) -> Void) throws {
+        let window = host.primaryWindow.window
+        for name in [NSAppearance.Name.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua, .darkAqua] {
+            window.appearance = NSAppearance(named: name)
+            for on in [false, true] {
+                enable(on)
+                for button in buttons {
+                    let wanted = fixed(on ? .controlTextColor : .disabledControlTextColor, button)
+                    try check(button.contentTintColor == .systemPurple, "The button has no tint.")
+                    try check(titleColor(button) == wanted, "In \(name.rawValue) the title has \(String(describing: titleColor(button))), not \(wanted).")
+                }
+            }
+        }
+    }
+
+    private static func titleColor(_ button: NSButton) -> NSColor? {
+        button.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+    }
+
+    private static func fixed(_ color: NSColor, _ view: NSView) -> NSColor {
+        var shown = color
+        view.effectiveAppearance.performAsCurrentDrawingAppearance { shown = NSColor(cgColor: color.cgColor) ?? color }
+        return shown
+    }
 
     private static func withControl(_ name: String, _ body: (Host, Node) throws -> Void) throws {
         let host = HostSplitTests.makeHost()
