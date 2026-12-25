@@ -306,7 +306,7 @@ when you expose a module or rename an entry.
 | Replay only
 
 | `models/window_frame.qnt` for `WindowFrame` in `host/window/WindowFrame.swift`
-| The content size stays within its effective minimum and maximum, and the maximum stays within the room on screen. Startup applies once across reloads. A fitted window without flexible content follows its clamped natural size on sync.
+| The content size stays within its effective minimum and maximum, and the maximum stays within the room on screen. Startup applies once across reloads. A fitted window without flexible content follows its clamped natural size on sync until the person gives it a size, and then only grows. No turn sizes a window whose edge the person holds.
 | Replay only, with a seeded walk and native AppKit checks
 
 | `models/popover.qnt` for `PopoverHost` in `host/elements/Popover.swift`

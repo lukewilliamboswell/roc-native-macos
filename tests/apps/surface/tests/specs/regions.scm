@@ -5,7 +5,7 @@
     (window-size 600 340)
     (expect-visible (surface "Library visits"))
     (expect-accessible (surface "Library visits") :role group :label "Library visits" :help "180 visits in total")
-    (expect-dump (window :width 600 :height 318
+    (expect-dump (window :width 600 :height 340
                    (vstack :views 1
                      (vstack :views 6
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Chart")

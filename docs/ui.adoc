@@ -1650,9 +1650,11 @@ above the primary display. The host fits the opening frame into the
 nearest display's visible area.
 
 `startup.size` defaults to `FitContent`. It follows the natural fit
-until a scroll area or list takes the slack. `Size({ width, height })`
-requests an opening content size in points and grows afterwards when
-content needs more room. The declared minimum and available display room
+until a scroll area or list takes the slack or the person drags an edge of the window. `Size({ width, height })`
+requests an opening content size in points. The size that the app asked for or the person chose holds, and the window grows
+afterwards when content needs more room. While the person holds an edge, the window has the size that they drag it to,
+and it grows for its content when they let go. A remembered frame with another size than the natural fit
+counts as the person's choice. The declared minimum and available display room
 apply in either mode. The window caps its natural fit at an explicit
 maximum and scrolls any overflow. If a declared minimum exceeds its
 maximum, the minimum wins, within the room on screen. Changes to either

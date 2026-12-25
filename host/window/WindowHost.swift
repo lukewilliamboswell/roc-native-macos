@@ -114,12 +114,15 @@ final class WindowHost {
     /// window without a declaration follows its content, but not below this.
     private var chosenWidth: CGFloat
     private(set) var restoredFromSavedFrame = false
-    private var restoredFit: NSSize?
     private var windowAttributes: [String: String]?
     private(set) var declaration: WindowDeclaration?
     private var startupApplied = false
     private var reloadSize: NSSize?
-    private var startupUsesExplicitSize = false
+    /// Whether the app or the person gave the window its size. Its content then only makes
+    /// it larger. Otherwise the window follows its content.
+    private var sizeIsChosen = false
+    /// Whether the content needs another size than the window has, whose edge the person holds.
+    private var fitsAfterDrag = false
     private var frameLimits: WindowFrame?
     private var plainTitle: String?
     private var plainStyle: NSWindow.StyleMask?
@@ -137,7 +140,7 @@ final class WindowHost {
     var rootPadding: String { state == .fullScreen || appearance.titleBar == .overContent ? "0 0 0 0" : "20 20 20 20" }
     var startsMinimized: Bool { declaration?.state == .minimized }
     private var canZoom: Bool {
-        declaration?.resizable != false && (declaration == nil || startupUsesExplicitSize || restoredFromSavedFrame || flexible)
+        declaration?.resizable != false && (declaration == nil || sizeIsChosen || restoredFromSavedFrame || flexible)
     }
     var opensMinimized: Bool { startsMinimized && !presentation.startupApplied }
     var hasWindowDeclaration: Bool { declaration != nil }
@@ -477,7 +480,10 @@ final class WindowHost {
         let room = windowRoom()
         let size = resizeLimits(requested)?.clamp(requested)
             ?? NSSize(width: min(requested.width, room.width), height: min(requested.height, room.height))
-        if declaration?.resizable != false { setWindowSize(nativeSize(size)) }
+        if declaration?.resizable != false {
+            setWindowSize(nativeSize(size))
+            sizeIsChosen = true
+        }
         window.contentView?.layoutSubtreeIfNeeded()
         windowWasResized()
     }
@@ -503,7 +509,6 @@ final class WindowHost {
         frameDeclaration = nil
         frameNeedsRestore = false
         restoredFromSavedFrame = false
-        restoredFit = nil
     }
 
     func recordMovedOrResizedFrame() {
@@ -583,6 +588,14 @@ final class WindowHost {
         return (limits, size)
     }
 
+    private var isDragged: Bool { window.inLiveResize && !isZooming }
+
+    /// Give the window the size that its content needs, or do so when the person lets go of its edge.
+    private func fitWindow(_ size: NSSize) {
+        guard isDragged else { return setWindowSize(size) }
+        fitsAfterDrag = size != content?.frame.size
+    }
+
     private func setWindowSize(_ size: NSSize) {
         if size != content?.frame.size {
             work.windowResize += 1
@@ -640,7 +653,7 @@ final class WindowHost {
         reloadSize = nil
         let opening = !startupApplied && reloaded == nil && savedFrame == nil
         let chosen = declaration.size ?? (panes == nil ? nil : Self.sizeWithPanes)
-        if opening || (!startupApplied && savedFrame != nil) { startupUsesExplicitSize = chosen != nil }
+        if opening || (!startupApplied && savedFrame != nil) { sizeIsChosen = chosen != nil }
         startupApplied = true
         let screen = opening ? openingScreen(for: declaration.position) : nil
         let restoredScreen: NSRect?
@@ -654,7 +667,6 @@ final class WindowHost {
             }
         } else {
             restoredScreen = nil
-            if presentation.canFit, restoredFit != nil, restoredFit != fittingSize(at: usableContentSize.width) { restoredFit = nil }
         }
         let room = (restoredScreen ?? screen?.1).map { usableSize(window.contentRect(forFrameRect: $0).size) } ?? windowRoom()
         let saved = savedFrame.map { usableSize(window.contentRect(forFrameRect: $0).size) }
@@ -665,18 +677,20 @@ final class WindowHost {
             let limits = makeLimits(fit, room: room)
             return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
                 ?? limits.sync(fit: fit, current: current, opening: opening ? chosen : nil,
-                               keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil || tabCount > 1)))
+                               keepCurrent: !opening && (sizeIsChosen || flexible || tabCount > 1)))
         }
         frameLimits = limits
         updateNativeLimits(limits)
-        if presentation.canFit { setWindowSize(nativeSize(target)) }
+        if presentation.canFit { fitWindow(nativeSize(target)) }
         if let savedFrame {
             let position = NSPoint(x: savedFrame.minX, y: savedFrame.maxY)
             window.setFrameTopLeftPoint(restoredScreen.map {
                 WindowFrame.clampTopLeft(position, frame: window.frame.size, visible: $0)
             } ?? position)
             content?.layoutSubtreeIfNeeded()
-            restoredFit = fittingSize(at: usableContentSize.width)
+            // A window that was only moved still follows its content.
+            let fit = naturalSize(limits), size = usableContentSize
+            if abs(size.width - fit.width) >= 1 || abs(size.height - fit.height) >= 1 { sizeIsChosen = true }
         } else if opening {
             switch declaration.position {
             case .system:
@@ -995,10 +1009,15 @@ final class WindowHost {
         window.setFrameTopLeftPoint(NSPoint(x: screen.minX, y: screen.maxY))
     }
 
+    /// The size of a window that follows its content.
+    private func naturalSize(_ limits: WindowFrame) -> NSSize {
+        limits.clamp(fittingSize(at: limits.clamp(NSSize(width: fittingWidth, height: 0)).width))
+    }
+
     func standardFrame(_ defaultFrame: NSRect) -> NSRect {
-        guard !presentation.zoomed, declaration != nil, !startupUsesExplicitSize, !restoredFromSavedFrame, !flexible,
+        guard !presentation.zoomed, declaration != nil, !sizeIsChosen, !restoredFromSavedFrame, !flexible,
               let frameLimits else { return defaultFrame }
-        let fit = frameLimits.clamp(fittingSize(at: frameLimits.clamp(NSSize(width: fittingWidth, height: 0)).width))
+        let fit = naturalSize(frameLimits)
         let size = window.frameRect(forContentRect: NSRect(origin: .zero, size: nativeSize(fit))).size
         return NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height)
     }
@@ -1045,12 +1064,17 @@ final class WindowHost {
         }
         panes?.resizeEnded(at: usableContentSize.width)
         resized(inLiveResize: true)
+        guard fitsAfterDrag else { return }
+        fitsAfterDrag = false
+        // AppKit still sets the window's last size.
+        host?.post { [weak self] in self?.refit() }
     }
 
     func resized(inLiveResize: Bool) {
         let couldFit = presentation.canFit
         presentation.resize(inLiveResize: inLiveResize && !isZooming)
         if inLiveResize {
+            if dragged != nil, !isZooming, presentation.canFit { sizeIsChosen = true }
             panes?.restoreWidths()
             presentationChanged(couldFit: couldFit, afterNativeResize: true)
         } else {
@@ -1254,12 +1278,12 @@ final class WindowHost {
                 let (limits, size) = chooseSize { fit in
                     let limits = makeLimits(fit)
                     let width = sheetOwner == nil ? max(fit.width, chosenWidth) : max(fit.width, sheetWidth)
-                    let height = sheetOwner == nil && keeps ? max(fit.height, current.height) : fit.height
+                    let height = sheetOwner == nil && (keeps || sizeIsChosen) ? max(fit.height, current.height) : fit.height
                     return (limits, limits.clamp(restored ?? NSSize(width: width, height: height)))
                 }
                 frameLimits = limits
                 updateNativeLimits(limits)
-                if presentation.canFit { setWindowSize(size) }
+                if presentation.canFit { fitWindow(size) }
             }
         }
         panes?.open()

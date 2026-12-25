@@ -40,13 +40,14 @@ enum WindowFrameModelTests {
         var position = 0
         var attachedScreens = [0, 160]
         var restoredFromSavedFrame = false
-        var restoredFit = -1
+        var sizeIsChosen = false
+        var heldSize = -1
         var justRestored = false
         var usedStartup = false
         var driven = true
         var defaultsWrites = 0
 
-        var canZoom: Bool { mode == "Size" || flexible || restoredFromSavedFrame }
+        var canZoom: Bool { mode == "Size" || sizeIsChosen || flexible || restoredFromSavedFrame }
 
         var screens: [NSRect] {
             attachedScreens.map { NSRect(x: $0, y: 0, width: room, height: room) }
@@ -60,7 +61,7 @@ enum WindowFrameModelTests {
             position = Int(WindowFrame.clampTopLeft(topLeft, frame: size, visible: visible).x)
             contentSize = Int(size.width)
             restoredFromSavedFrame = true
-            restoredFit = fit
+            if contentSize != Int(limits.clamp(square(fit)).width) { sizeIsChosen = true }
             justRestored = true
             fitSynced = false
             usedStartup = false
@@ -120,8 +121,11 @@ enum WindowFrameModelTests {
                 fitSynced = false
                 return
             }
-            if restoredFit != fit { restoredFit = -1 }
-            fitSynced = mode == "FitContent" && !flexible && restoredFit == -1
+            guard heldSize == -1 else {
+                needsRefit = true
+                return
+            }
+            fitSynced = mode == "FitContent" && !flexible && !sizeIsChosen
             justRestored = false
             contentSize = Int(limits.sync(fit: square(fit), current: square(contentSize), opening: nil,
                                           keepCurrent: !fitSynced).width)
@@ -131,16 +135,22 @@ enum WindowFrameModelTests {
 
         mutating func resize(_ requested: Int) {
             contentSize = Int(limits.clamp(square(requested)).width)
+            heldSize = contentSize
+            sizeIsChosen = true
             fitSynced = false
             justRestored = false
             change { $0.resize(inLiveResize: true) }
+        }
+
+        mutating func releaseEdge() {
+            heldSize = -1
+            if needsRefit && !turnQueue.applying { sync() }
         }
 
         mutating func reload(_ opening: Int) {
             self.opening = opening
             if presentation.canFit { contentSize = Int(limits.clamp(square(contentSize)).width) }
             restoredFromSavedFrame = false
-            restoredFit = -1
             justRestored = false
             restore()
             fitSynced = false
@@ -230,6 +240,7 @@ enum WindowFrameModelTests {
                 maxSize = try int("hi")
                 sync()
             case "userResize": try resize(int("requested"))
+            case "releaseEdge": releaseEdge()
             case "refit":
                 room = try int("nextRoom")
                 sync()
@@ -285,7 +296,8 @@ enum WindowFrameModelTests {
                 "frameName": .text(frameName), "otherFrameName": .text(otherFrameName),
                 "savedFrames": .map(frames),
                 "position": .int(position), "attachedScreens": .set(attached),
-                "restoredFromSavedFrame": .bool(restoredFromSavedFrame), "restoredFit": .int(restoredFit),
+                "restoredFromSavedFrame": .bool(restoredFromSavedFrame), "sizeIsChosen": .bool(sizeIsChosen),
+                "heldSize": .int(heldSize),
                 "justRestored": .bool(justRestored), "usedStartup": .bool(usedStartup),
                 "driven": .bool(driven), "defaultsWrites": .int(defaultsWrites),
             ]
@@ -308,12 +320,14 @@ enum WindowFrameModelTests {
             try check(limits.maximum.width >= limits.minimum.width, "Maximum fell below minimum.")
             try check(limits.maximum.width <= CGFloat(room), "Window maximum exceeded the available room.")
             try check(startups == (startupApplied ? 1 : 0), "Startup ran more than once.")
+            try check(heldSize == -1 || heldSize == contentSize, "A turn resized a window whose edge is held.")
             if fitSynced {
+                try check(!sizeIsChosen, "A window with a chosen size followed its content.")
                 try check(size == limits.clamp(square(fit)).width, "FitContent did not follow the natural size.")
             }
             if !presentation.canFit {
                 try check(fitWrites == fitWritesAtPresentation, "Fitting must stay paused while presented.")
-            } else if !turnQueue.applying {
+            } else if !turnQueue.applying && heldSize == -1 {
                 try check(!needsRefit, "Normal windows must refit when their turn settles.")
             }
             if presentation.startupApplied && !presentation.fullScreenTransitionInFlight && !turnQueue.applying && turnQueue.queued.isEmpty {
@@ -384,6 +398,7 @@ enum WindowFrameModelTests {
         Case("WindowFrameModelTests.reloadKeepsUserSizeTest") {
             var run = opened(40)
             run.resize(55)
+            run.releaseEdge()
             run.reload(75)
             run.applyStartup()
             try check(run.contentSize == 55 && run.startups == 1, "Reload should keep the user's size.")
@@ -408,6 +423,8 @@ enum WindowFrameModelTests {
                     case 2:
                         if !run.presentation.minimized && !run.presentation.fullScreen && !run.presentation.fullScreenTransitionInFlight {
                             run.resize(next(80) + 1)
+                            if next(2) == 0 { run.fit = next(80) + 1; run.sync(); try run.checkInvariants() }
+                            run.releaseEdge()
                         }
                     case 3: run.room = next(80) + 1; run.sync()
                     case 4:
@@ -976,6 +993,45 @@ enum WindowFrameModelTests {
                 try MainLoop.wait { reportWords.last == "normal" }
                 try check(reportWords == ["normal", "zoomed", "minimized", "zoomed", "normal", "zoomed", "normal"],
                           "Native callbacks must report zoom, minimization and both ways of ending a live resize.")
+            }
+        },
+        Case("WindowFrameModelTests.draggedWindowKeepsItsSizeTest") {
+            for declared in [true, false] {
+                try withPresentationHost { host, window, app in
+                    let page: UInt32 = declared ? 2 : 1
+                    var batch: [UInt8] = [0] + (declared ? element("ui-window", 1, 0) : [])
+                    batch += element("ui-vstack", page, declared ? 1 : 0)
+                    batch += element("ui-vstack", 3, page) + attr("width", "fixed:400", 3) + attr("height", "fixed:240", 3)
+                    host.apply(batch)
+                    let owner = host.primaryWindow
+                    owner.shown()
+                    @MainActor func turn(width: Int) { host.apply([0] + attr("width", "fixed:\(width)", 3)) }
+                    turn(width: 420)
+                    let fit = owner.usableContentSize
+                    try check(fit.width == 460, "Until a drag the window follows its content, but it is \(fit).")
+                    window.liveResizeForTest = true
+                    app.windowWillStartLiveResize(Notification(name: NSWindow.willStartLiveResizeNotification, object: window))
+                    var asked = fit
+                    for more in [40.0, 90, 160, 120, 30] {
+                        asked = NSSize(width: fit.width + more, height: fit.height + (declared ? more : 0))
+                        let frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: asked)).size
+                        window.setFrame(NSRect(origin: window.frame.origin, size: app.windowWillResize(window, to: frame)), display: false)
+                        for width in [380, 420] {
+                            turn(width: width)
+                            try check(owner.usableContentSize == asked,
+                                      "In a drag to \(asked), a turn gave the window the size \(owner.usableContentSize).")
+                        }
+                    }
+                    turn(width: 600)
+                    try check(owner.usableContentSize == asked, "A turn sized a window whose edge is held to \(owner.usableContentSize).")
+                    window.liveResizeForTest = false
+                    app.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: window))
+                    try MainLoop.wait { owner.usableContentSize == NSSize(width: 640, height: asked.height) }
+                    turn(width: 380)
+                    // Without a declaration the window goes back to the width that the person gave it.
+                    try check(owner.usableContentSize == NSSize(width: declared ? 640 : asked.width, height: asked.height),
+                              "After the drag, content that shrank gave the window the size \(owner.usableContentSize).")
+                }
             }
         },
         Case("WindowFrameModelTests.zoomLeavesFitContentWindowTest") {

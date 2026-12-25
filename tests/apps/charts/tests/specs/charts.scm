@@ -58,7 +58,7 @@
                                 (image "Fourth quarter, 2025" :value "0")
                                 (image "Fourth quarter, 2026" :value "210")))))
     (choose (segmented "Data") "Nothing")
-    (expect-dump (window :width 640 :height 322
+    (expect-dump (window :width 640 :height 340
                    (vstack :views 1
                      (vstack :views 3
                        (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Nothing")
@@ -84,7 +84,7 @@
     (expect-work (mark-draw >= 1024))
     (expect-accessible (surface "Days") :role group :label "Days")
     (choose (segmented "Data") "Lines")
-    (expect-dump (window :width 640 :height 322
+    (expect-dump (window :width 640 :height 340
                    (vstack :views 1
                      (vstack :views 3
                        (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Lines")

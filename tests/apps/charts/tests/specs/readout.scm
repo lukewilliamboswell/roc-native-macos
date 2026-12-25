@@ -7,7 +7,7 @@
     (expect-work (roc-turn = 1) (mark-draw <= 8))
     (expect-surfaces :shown 2)
     (screenshot "bar")
-    (expect-dump (window :width 640 :height 322
+    (expect-dump (window :width 640 :height 340
                    (vstack :views 1
                      (vstack :views 3
                        (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Two years")
@@ -58,7 +58,7 @@
     (choose (segmented "Data") "Lines")
     (hover (surface "Water") 300 120)
     (screenshot "sample")
-    (expect-dump (window :width 640 :height 322
+    (expect-dump (window :width 640 :height 340
                    (vstack :views 1
                      (vstack :views 3
                        (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Lines")

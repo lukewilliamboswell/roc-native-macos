@@ -12,7 +12,7 @@ module window_frame_rules {
     lastReportedState: str, lastDelivered: str, pendingReports: List[str], duplicateReports: int,
     applying: bool, needsRefit: bool, fitWrites: int, fitWritesAtPresentation: int,
     frameName: str, otherFrameName: str, savedFrames: str -> SavedFrame,
-    position: int, attachedScreens: Set[int], restoredFromSavedFrame: bool, restoredFit: int,
+    position: int, attachedScreens: Set[int], restoredFromSavedFrame: bool, sizeIsChosen: bool, heldSize: int,
     justRestored: bool, usedStartup: bool, driven: bool, defaultsWrites: int,
   }
   var state: State
@@ -23,14 +23,15 @@ module window_frame_rules {
   pure def upper(s: State): int = lesser(s.room, greater(lower(s), s.maxSize))
   pure def clamp(s: State, requested: int): int = lesser(upper(s), greater(lower(s), requested))
 
-  pure def keepRestoredFrame(s: State): bool = s.restoredFit == s.fit
+  pure def held(s: State): bool = s.heldSize != -1
   pure def placed(s: State, saved: SavedFrame): State = {
     val adjustedSize = clamp(s, saved.size)
     val center = saved.position + saved.size / 2
     val second = MAX_POINTS * 2
     val start = if (second.in(s.attachedScreens) and center * 2 > s.room + second) second else 0
     { ...s, position: greater(start, lesser(saved.position, start + s.room - adjustedSize)),
-      contentSize: adjustedSize, restoredFromSavedFrame: true, restoredFit: s.fit, justRestored: true,
+      contentSize: adjustedSize, restoredFromSavedFrame: true, justRestored: true,
+      sizeIsChosen: s.sizeIsChosen or adjustedSize != clamp(s, s.fit),
       fitSynced: false, usedStartup: false }
   }
 
@@ -40,14 +41,14 @@ module window_frame_rules {
   pure def presented(s: State): str =
     if (s.minimized) "minimized" else if (s.fullScreen) "full-screen" else if (s.zoomed) "zoomed" else "normal"
   pure def canFit(s: State): bool = presented(s) == "normal" and not(s.fullScreenTransitionInFlight)
-  pure def canZoom(s: State): bool = s.mode == "Size" or s.flexible or s.restoredFromSavedFrame
+  pure def canZoom(s: State): bool = s.mode == "Size" or s.sizeIsChosen or s.flexible or s.restoredFromSavedFrame
 
   pure def fitWindow(s: State): State = {
-    val followsFit = s.mode == "FitContent" and not(s.flexible) and not(keepRestoredFrame(s))
+    val followsFit = s.mode == "FitContent" and not(s.flexible) and not(s.sizeIsChosen)
     val requested = if (followsFit) s.fit else greater(s.fit, s.contentSize)
-    if (canFit(s)) { ...s, contentSize: clamp(s, requested), fitSynced: followsFit,
-      fitWrites: s.fitWrites + 1, needsRefit: false, justRestored: false,
-      restoredFit: if (keepRestoredFrame(s)) s.restoredFit else -1 }
+    if (canFit(s) and held(s)) { ...s, needsRefit: true }
+    else if (canFit(s)) { ...s, contentSize: clamp(s, requested), fitSynced: followsFit,
+      fitWrites: s.fitWrites + 1, needsRefit: false, justRestored: false }
     else { ...s, fitSynced: false }
   }
 
@@ -82,7 +83,7 @@ module window_frame_rules {
     lastReportedState: "", lastDelivered: "", pendingReports: List(), duplicateReports: 0,
     applying: false, needsRefit: false, fitWrites: 0, fitWritesAtPresentation: 0,
     frameName: "", otherFrameName: "", savedFrames: Map(), position: 0,
-    attachedScreens: Set(0, MAX_POINTS * 2), restoredFromSavedFrame: false, restoredFit: -1,
+    attachedScreens: Set(0, MAX_POINTS * 2), restoredFromSavedFrame: false, sizeIsChosen: false, heldSize: -1,
     justRestored: false, usedStartup: false, driven: true, defaultsWrites: 0,
   }
   action mountWindow(opening, mode, room) = all {
@@ -125,18 +126,26 @@ module window_frame_rules {
     state.startupApplied and not(state.applying),
     state' = fitWindow({ ...state, minSize: lo, maxSize: hi }),
   }
+  // One step of a drag. The person holds the edge until releaseEdge.
   action userResize(requested) = all {
     state.startupApplied and not(state.minimized or state.fullScreen or state.fullScreenTransitionInFlight),
-    state' = changed(state, { ...state, zoomed: false, contentSize: clamp(state, requested), fitSynced: false, justRestored: false }),
+    val given = clamp(state, requested)
+    state' = changed(state, { ...state, zoomed: false, contentSize: given, heldSize: given, sizeIsChosen: true,
+      fitSynced: false, justRestored: false }),
+  }
+  action releaseEdge = all {
+    held(state),
+    val released = { ...state, heldSize: -1 }
+    state' = if (state.needsRefit and not(state.applying)) fitWindow(released) else released,
   }
   action refit(nextRoom) = all {
     state.startupApplied and not(state.applying),
     state' = fitWindow({ ...state, room: nextRoom }),
   }
   action reload(newOpening) = all {
-    state.startupApplied and not(state.applying) and state.pendingReports.length() == 0,
+    state.startupApplied and not(state.applying) and not(held(state)) and state.pendingReports.length() == 0,
     (state.frameName == "" or canFit(state)),
-    val retired = { ...state, frameName: "", restoredFromSavedFrame: false, restoredFit: -1, justRestored: false }
+    val retired = { ...state, frameName: "", restoredFromSavedFrame: false, justRestored: false }
     val mounted = { ...retired, opening: newOpening,
       frameName: if (state.frameName == state.otherFrameName) "" else state.frameName,
       contentSize: if (canFit(state)) clamp(state, state.contentSize) else state.contentSize,
@@ -149,7 +158,7 @@ module window_frame_rules {
     state' = { ...state, startupState: word },
   }
   action applyStartupState = all {
-    state.startupApplied and not(state.presentationStarted),
+    state.startupApplied and not(held(state)) and not(state.presentationStarted),
     state' = changed(state, { ...state, presentationStarted: true,
       startupExpected: if (state.startupState == "zoomed" and not(canZoom(state))) "normal" else state.startupState,
       minimized: state.startupState == "minimized", zoomed: state.startupState == "zoomed" and canZoom(state),
@@ -158,11 +167,11 @@ module window_frame_rules {
   }
   val ready = state.presentationStarted and not(state.fullScreenTransitionInFlight)
   action userZoom = all {
-    ready and not(state.minimized or state.fullScreen),
+    ready and not(held(state)) and not(state.minimized or state.fullScreen),
     state' = changed(state, { ...state, zoomed: not(state.zoomed) and canZoom(state) }),
   }
   action userMiniaturize = all {
-    ready and not(state.minimized),
+    ready and not(held(state)) and not(state.minimized),
     state' = changed(state, { ...state, minimized: true }),
   }
   action userDeminiaturize = all {
@@ -170,7 +179,7 @@ module window_frame_rules {
     state' = changed(state, { ...state, minimized: false }),
   }
   action toggleFullScreen = all {
-    ready and not(state.minimized),
+    ready and not(held(state)) and not(state.minimized),
     state' = changed(state, { ...state, fullScreenTransitionInFlight: true }),
   }
   action windowDidEnterFullScreen = all {
@@ -256,6 +265,7 @@ module window_frame_rules {
       nondet requested = points.oneOf()
       userResize(requested)
     },
+    releaseEdge,
     {
       nondet nextRoom = points.oneOf()
       refit(nextRoom)
@@ -273,8 +283,10 @@ module window_frame_rules {
     and upper(state) <= state.room
   val invStartupAppliedOnce = if (state.startupApplied) state.startups == 1 else state.startups == 0
   val invFitContentFollowsFit = state.fitSynced implies state.contentSize == clamp(state, state.fit)
+  val invChosenSizeHolds = state.sizeIsChosen implies not(state.fitSynced)
+  val invNoResizeWhileHeld = held(state) implies state.contentSize == state.heldSize
   val invNoResizeWhileNotNormal = not(canFit(state)) implies state.fitWrites == state.fitWritesAtPresentation
-  val invRefitOnReturnToNormal = (canFit(state) and not(state.applying)) implies not(state.needsRefit)
+  val invRefitOnReturnToNormal = (canFit(state) and not(state.applying) and not(held(state))) implies not(state.needsRefit)
   val invReportedMatchesAtRest = ready and not(state.applying) and state.pendingReports.length() == 0 implies
     state.lastDelivered == presented(state)
   val invReportsOnlyChanges = state.duplicateReports == 0
@@ -288,7 +300,7 @@ module window_frame_rules {
   val invOneWindowPerName = state.frameName != "" implies state.frameName != state.otherFrameName
   val invDrivenRunNeverWritesDefaults = state.driven implies state.defaultsWrites == 0
   val allInvariants = invSizeWithinLimits and invMaximumNeverBelowMinimum and invSizeFitsRoom
-    and invStartupAppliedOnce and invFitContentFollowsFit and invNoResizeWhileNotNormal
+    and invStartupAppliedOnce and invFitContentFollowsFit and invChosenSizeHolds and invNoResizeWhileHeld and invNoResizeWhileNotNormal
     and invRefitOnReturnToNormal and invReportedMatchesAtRest and invReportsOnlyChanges and invStartupStateReportedOnce
     and invRestoredFrameOnScreen and invRestoredSizeWithinLimits and invSavedFrameWinsOverStartup
     and invOneWindowPerName and invDrivenRunNeverWritesDefaults
@@ -301,7 +313,7 @@ module window_frame {
     .then(applyStartup).expect(state.usedStartup and state.contentSize == 40 and allInvariants)
 
   run secondLaunchRestoresTest = init.then(mountWindow(40, "FitContent", 80)).then(restoreFrame("main", true))
-    .then(applyStartup).then(userResize(55)).then(saveFrame(20)).then(reload(75)).then(sync(1, false))
+    .then(applyStartup).then(userResize(55)).then(releaseEdge).then(saveFrame(20)).then(reload(75)).then(sync(1, false))
     .expect(state.restoredFromSavedFrame and state.contentSize == 55 and state.position == 20 and allInvariants)
 
   run savedOnDetachedScreenOpensOnScreenTest = init.then(mountWindow(40, "Size", 80)).then(restoreFrame("main", true))
@@ -313,7 +325,7 @@ module window_frame {
     .expect(state.restoredFromSavedFrame and state.contentSize == 55 and allInvariants)
 
   run reloadRestoresTest = init.then(mountWindow(40, "Size", 80)).then(restoreFrame("main", true))
-    .then(applyStartup).then(tryOpenOther("main")).then(userResize(52)).then(saveFrame(23)).then(reload(75))
+    .then(applyStartup).then(tryOpenOther("main")).then(userResize(52)).then(releaseEdge).then(saveFrame(23)).then(reload(75))
     .expect(state.frameName == "main" and state.otherFrameName == "" and state.contentSize == 52
       and state.position == 23 and state.defaultsWrites == 0 and allInvariants)
 
@@ -333,8 +345,19 @@ module window_frame {
     .expect(state.contentSize == 30 and allInvariants)
 
   run reloadKeepsUserSizeTest = init.then(mountWindow(40, "Size", 80)).then(applyStartup)
-    .then(userResize(55)).then(reload(75))
+    .then(userResize(55)).then(releaseEdge).then(reload(75))
     .expect(state.contentSize == 55 and state.startups == 1 and allInvariants)
+
+  run draggedWindowKeepsItsSizeTest = init.then(mountWindow(20, "FitContent", 80)).then(applyStartup)
+    .then(sync(30, false)).expect(state.contentSize == 30)
+    .then(userResize(50)).then(sync(25, false)).expect(state.contentSize == 50)
+    .then(userResize(45)).then(sync(60, false)).expect(state.contentSize == 45 and state.needsRefit)
+    .then(releaseEdge).expect(state.contentSize == 60)
+    .then(sync(20, false)).expect(state.contentSize == 60 and allInvariants)
+
+  run movedWindowStillFitsTest = init.then(mountWindow(20, "FitContent", 80)).then(restoreFrame("main", true))
+    .then(applyStartup).then(sync(30, false)).then(saveFrame(20)).then(reload(75)).then(sync(25, false))
+    .expect(state.restoredFromSavedFrame and state.contentSize == 25 and allInvariants)
 
   run opensZoomedThenContentGrowsTest = init.then(mountWindow(20, "Size", 80)).then(applyStartup)
     .then(chooseStartupState("zoomed")).then(applyStartupState).then(sync(60, false))
