@@ -88,6 +88,59 @@ enum NativeFieldsTests {
                 try check(place.minX >= symbol.maxX - 2 && place.maxX <= clear.minX + 3 && place.width > 0, "At \(size) the editor is \(place), between \(symbol) and \(clear).")
             }
         },
+        Case("NativeFieldsTests.fieldsWithoutABezelStartTheirTextAtOnePlace") {
+            let kinds = ["text-field", "secure-field", "combo-box", "token-field", "text-area"]
+            for size in ["mini", "small", "regular", "large"] {
+                let host = HostSplitTests.makeHost()
+                defer { host.stop() }
+                var page: [[UInt8]] = [[0], AlertTests.elem("ui-vstack", 9, in: 0)]
+                for (index, kind) in kinds.enumerated() {
+                    let id = UInt32(index + 1)
+                    page += [AlertTests.elem("ui-" + kind, id, in: 9), AlertTests.attr("width", "fixed:200", at: id), AlertTests.attr("border", "none", at: id), AlertTests.attr("background", "clear", at: id),
+                             AlertTests.attr("color", "adaptive:ff0000:ff0000", at: id), AlertTests.attr(kind == "token-field" ? "tokens" : "value", "HHHH", at: id)]
+                    if kind == "token-field" { page.append(AlertTests.attr("style", "plain-squared", at: id)) }
+                    page.append(kind == "text-area" ? AlertTests.attr("height", "fixed:60", at: id) : AlertTests.attr("size", size, at: id))
+                }
+                host.apply(page.flatMap { $0 })
+                let content = try require(host.primaryWindow.window.contentView, "Missing the content.")
+                content.layoutSubtreeIfNeeded()
+                /// The ink in a part of a field, from the edge by which the host places it.
+                @MainActor func ink(_ view: NSView, from start: CGFloat, to end: CGFloat) throws -> NSRect {
+                    let placed = view.alignmentRect(forFrame: view.bounds)
+                    let part = NSRect(x: placed.minX + start, y: placed.minY, width: end - start, height: min(placed.height, 24))
+                    let bitmap = try require(view.bitmapImageRepForCachingDisplay(in: part), "No bitmap.")
+                    view.cacheDisplay(in: part, to: bitmap)
+                    let scale = CGFloat(bitmap.pixelsWide) / part.width
+                    var (left, right, top, bottom) = (bitmap.pixelsWide, -1, bitmap.pixelsHigh, -1)
+                    for y in 0..<bitmap.pixelsHigh { for x in 0..<bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.3 {
+                        (left, right, top, bottom) = (min(left, x), max(right, x), min(top, y), max(bottom, y))
+                    } }
+                    return NSRect(x: start + CGFloat(left) / scale, y: CGFloat(top) / scale, width: CGFloat(right + 1 - left) / scale, height: CGFloat(bottom + 1 - top) / scale)
+                }
+                let text = try require(host.node(1).view, "Missing the text field."), usual = try ink(text, from: 0, to: 30)
+                for id in 2...5 as ClosedRange<UInt32> {
+                    let kind = kinds[Int(id) - 1], view = try require(host.node(id).view, "Missing the \(kind).")
+                    if kind == "text-area" { guard size == "regular" else { continue } }
+                    let shown = try ink(view, from: 0, to: 30)
+                    try check(abs(shown.minX - usual.minX) <= 0.5 && (kind == "secure-field" || abs(shown.maxY - usual.maxY) <= 0.5), "The text of a \(size) \(kind) is at \(shown), and that of a text field at \(usual).")
+                    guard kind != "text-area" else { continue }
+                    try check(view.alignmentRect(forFrame: view.frame).height == text.alignmentRect(forFrame: text.frame).height && view.firstBaselineOffsetFromTop == text.firstBaselineOffsetFromTop,
+                              "A \(size) \(kind) is \(view.alignmentRect(forFrame: view.frame).height) high, with its line at \(view.firstBaselineOffsetFromTop).")
+                    if kind == "combo-box" {
+                        let arrows = try ink(view, from: 180, to: 200)
+                        try check(arrows.width > 2 && abs(arrows.midY - shown.midY) <= 0.75, "The arrows of a \(size) combo box are at \(arrows), beside the text at \(shown).")
+                    }
+                }
+                // A background fills the room, and a bezel needs it.
+                for (name, value) in [("background", "teal"), ("border", nil)] as [(String, String?)] {
+                    for id in [3, 4] as [UInt32] {
+                        host.setAttr(host.node(id), name, value)
+                        let field = try require(host.node(id).view as? NSTextField, "Missing the field.")
+                        try check(field.alignmentRectInsets.left <= 3, "With \(name) \(value ?? "usual") a \(kinds[Int(id) - 1]) has its room outside: \(field.alignmentRectInsets).")
+                    }
+                }
+            }
+        },
         Case("NativeFieldsTests.disabledTextIsAsFaintInEveryField") {
             for (kind, value) in [("text-field", "value"), ("secure-field", "value"), ("search-field", "value"), ("combo-box", "value"), ("token-field", "tokens"), ("text-area", "value")] {
                 let host = HostSplitTests.makeHost()

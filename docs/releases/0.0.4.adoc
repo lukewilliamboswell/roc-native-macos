@@ -1309,6 +1309,9 @@ could hide it.
 
 A `Ui.search_field` with `border: NoBorder(…)` no longer shows the typed text over its symbol.
 
+The text of a combo box and of plain tokens without a border starts where that of a text field does, and all are equally high.
+A `Ui.text_area` with `border: NoBorder` and `background: Clear` has no room around its text any more. Put it in a `Ui.box` with `padding`.
+
 Text in a colour of the app's own fades by the same share in each text field that is disabled. It hardly faded in a text and a password field.
 
 A `Ui.box` with a `radius` of more than half its height has round ends. They were pointed.

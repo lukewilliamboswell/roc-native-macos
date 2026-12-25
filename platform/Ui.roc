@@ -956,7 +956,8 @@ Ui := [].{
 
 	## The frame around a list, an outline, tiles or a text area. `Bezel` is
 	## AppKit's own. `NoBorder` leaves it out, for one that reaches the edges of its
-	## window, pane or box.
+	## window, pane or box. A text area with `background: Clear` as well has no room
+	## around its text, so give it a `Ui.box` with padding.
 	AreaBorder : [Bezel, NoBorder]
 
 	## The table's native style. Automatic follows the list's placement.

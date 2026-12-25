@@ -59,9 +59,14 @@ Layout := [].{
 					),
 				),
 				panel(
-					Ui.text_area(
-						sample.signal().map(|{ remark, .. }| remark),
-						{ label: "Remarks", size: theme.control.size, color: theme.type.body.color, on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(136) },
+					Ui.vstack(
+						{ padding: Each({ top: 6, leading: 7, bottom: 6, trailing: 7 }), width: Fill },
+						[
+							Ui.text_area(
+								sample.signal().map(|{ remark, .. }| remark),
+								{ label: "Remarks", size: theme.control.size, color: theme.type.body.color, on_input: sample.set_value(|held, remark| { ..held, remark }), enabled: Samples.enabled(), border: NoBorder, background: Clear, width: Fill, height: Fixed(124) },
+							),
+						],
 					),
 				),
 			],

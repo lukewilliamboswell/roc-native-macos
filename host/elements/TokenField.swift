@@ -14,6 +14,11 @@ final class TokenField: NSTokenField, LayoutMeasuring, TypedControl, EditorTinte
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+    /// The room that AppKit keeps for the fill of a token around the text, beyond that of a text field.
+    /// A token with a fill needs it.
+    private var spare: BareRoom { isBezeled || drawsBackground || tokenStyle != .plainSquared ? .none : .tokenField(controlSize) }
+    override var alignmentRectInsets: NSEdgeInsets { spare.beside(super.alignmentRectInsets, userInterfaceLayoutDirection) }
+
     /// AppKit measures one line.
     var asksWindow: Bool { true }
     /// The tokens that the field showed last. Others are the person's.
@@ -47,8 +52,8 @@ final class TokenField: NSTokenField, LayoutMeasuring, TypedControl, EditorTinte
     }
 
     override func layout() { quietly { super.layout() } }
-    override var firstBaselineOffsetFromTop: CGFloat { quietly { super.firstBaselineOffsetFromTop } }
-    override var lastBaselineOffsetFromBottom: CGFloat { quietly { super.lastBaselineOffsetFromBottom } }
+    override var firstBaselineOffsetFromTop: CGFloat { quietly { super.firstBaselineOffsetFromTop } - spare.line }
+    override var lastBaselineOffsetFromBottom: CGFloat { quietly { super.lastBaselineOffsetFromBottom } + spare.line - spare.top - spare.bottom }
 
     override func invalidateIntrinsicContentSize() {
         if measuring { return }
@@ -92,7 +97,7 @@ final class TokenField: NSTokenField, LayoutMeasuring, TypedControl, EditorTinte
         }
         // An open editor also has unfinished text, which is in `contents` too.
         LayoutCounts.count(.textLayout, self, by: lines.show(contents, width: inside.width))
-        return lines.height + bounds.height - inside.height
+        return lines.height + bounds.height - inside.height - spare.top - spare.bottom
     }
 
     static func clean(_ text: String) -> String {

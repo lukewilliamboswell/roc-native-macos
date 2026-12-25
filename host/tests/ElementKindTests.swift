@@ -1141,7 +1141,7 @@ enum ElementKindTests {
     private static let fieldLayout: Words = [("value", "New value"), ("placeholder", "Placeholder"), ("bezel", "rounded")]
         + controlLayout
     private static let bare: Words = [("border", "none")]
-    private static let bareColor: Words = [("background", "teal")]
+    private static let bareGround: Words = bare + [("background", "teal")]
     private static let fieldPaint: Words = controlLabel + [("selection", "0,2"), ("tint", "purple")]
 
     private static func field<V: NSTextField>(_ name: String, _ type: V.Type, extra: Words = [], paint: Words = [],
@@ -1156,21 +1156,21 @@ enum ElementKindTests {
 
     private static let fields: [Fixture] = [
         field("text-field", NSTextField.self) { $0 is TextField },
-        field("secure-field", NSSecureTextField.self, extra: bare, paint: bareColor) { !$0.isBezeled && $0.backgroundColor == .systemTeal },
+        field("secure-field", NSSecureTextField.self, extra: bareGround) { !$0.isBezeled && $0.backgroundColor == .systemTeal },
         field("search-field", NSSearchField.self) { $0.sendsWholeSearchString },
-        field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bare, paint: bareColor) {
+        field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bareGround) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
-        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("size", "small"), ("enabled", "false"), ("border", "none")],
-                paint: controlLabel + [("background", "teal"), ("color", "purple"), ("tint", "purple")]) { host, _, view in
+        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("size", "small"), ("enabled", "false"), ("border", "none"), ("background", "teal")],
+                paint: controlLabel + [("color", "purple"), ("tint", "purple")]) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
             return editor?.string == "First line\nSecond line" && editor?.isRichText == false
                 && editor?.isEditable == false && editor?.isSelectable == false && editor?.isAccessibilityEnabled() == false
                 && editor?.accessibilityLabel() == "Control label" && view.borderType == .noBorder && editor?.backgroundColor == .systemTeal && editor?.insertionPointColor == .systemPurple
         },
-        Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout + bare,
-                paint: controlLabel + bareColor + [("tint", "purple")], model: [("completions", "Brown\nBlack")]) { _, _, view in
+        Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout + bareGround,
+                paint: controlLabel + [("tint", "purple")], model: [("completions", "Brown\nBlack")]) { _, _, view in
             view.tokenStyle == .squared && view.committed == ["Blue", "Green"] && view.placeholderString == "Add tags" && !view.isEnabled
                 && view.accessibilityLabel() == "Control label"
         },
@@ -1216,7 +1216,7 @@ enum ElementKindTests {
         },
         Fixture("date-picker", CivilPicker.self,
                 layout: [("min", "2024-02-28"), ("max", "2024-03-02"), ("value", "2024-02-29"), ("style", "field")] + controlLayout + bare,
-                paint: controlLabel + bareColor) { _, _, view in
+                paint: controlLabel + [("background", "teal")]) { _, _, view in
             view.showsDate && PickerWire.dateText(PickerWire.day(at: view.dateValue)) == "2024-02-29"
                 && view.minDate != nil && view.maxDate != nil && view.datePickerStyle == .textField && !view.isEnabled
         },

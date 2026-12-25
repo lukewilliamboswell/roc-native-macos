@@ -102,16 +102,54 @@ final class ComboBox: NSComboBox, EditorTinted {
         set { super.cellClass = newValue }
     }
     var editorTint: NSColor? { didSet { showEditorTint() } }
+
+    /// The room that AppKit keeps for a bezel around the text, beyond that of a text field.
+    private var spare: BareRoom { isBezeled || drawsBackground ? .none : .comboBox(controlSize) }
+    override var alignmentRectInsets: NSEdgeInsets { spare.beside(super.alignmentRectInsets, userInterfaceLayoutDirection) }
+    // AppKit takes the insets out of the size itself, but not out of the lines of text.
+    override var firstBaselineOffsetFromTop: CGFloat { super.firstBaselineOffsetFromTop - spare.line }
+    override var lastBaselineOffsetFromBottom: CGFloat { super.lastBaselineOffsetFromBottom + spare.line - spare.top - spare.bottom }
 }
 
 private final class ComboBoxCell: NSComboBoxCell {
+    /// How far below the middle of the text AppKit draws the arrows without a bezel.
+    private var drop: CGFloat {
+        guard !isBezeled else { return 0 }
+        return switch controlSize {
+        case .mini: 0
+        case .small: 1
+        default: 2
+        }
+    }
+
+    /// AppKit draws the text and the arrows at once, so it draws them twice, the arrows higher.
+    override func draw(withFrame frame: NSRect, in view: NSView) {
+        guard drop > 0 else { return super.draw(withFrame: frame, in: view) }
+        let wide = min(22, frame.width), mirrored = view.userInterfaceLayoutDirection == .rightToLeft
+        let arrows = NSRect(x: mirrored ? frame.minX : frame.maxX - wide, y: frame.minY, width: wide, height: frame.height)
+        let text = NSRect(x: mirrored ? arrows.maxX : frame.minX, y: frame.minY, width: frame.width - wide, height: frame.height)
+        for (part, up) in [(text, 0), (arrows, drop)] {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: part).addClip()
+            NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: view.isFlipped ? -up : up)
+            super.draw(withFrame: frame, in: view)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    /// Without a bezel AppKit moves the text down by a point while a person edits it.
+    private func place(_ frame: NSRect) -> NSRect {
+        let isLow = !isBezeled && (controlSize == .regular || controlSize == .large)
+        return isLow ? frame.offsetBy(dx: 0, dy: -1) : frame
+    }
+
     override func edit(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
-        super.edit(withFrame: frame, in: view, editor: editor, delegate: delegate, event: event)
+        super.edit(withFrame: place(frame), in: view, editor: editor, delegate: delegate, event: event)
         lend(editor, view)
     }
 
     override func select(withFrame frame: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
-        super.select(withFrame: frame, in: view, editor: editor, delegate: delegate, start: start, length: length)
+        super.select(withFrame: place(frame), in: view, editor: editor, delegate: delegate, start: start, length: length)
         lend(editor, view)
     }
 

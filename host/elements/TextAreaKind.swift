@@ -10,13 +10,13 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
 
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = TextScroll(holding: NSTextView.scrollableTextView())
         scroll.showBorder(nil)
         if let text = scroll.documentView as? NSTextView {
             text.isRichText = false
             text.allowsUndo = true
             text.font = .systemFont(ofSize: NSFont.systemFontSize)
-            text.textContainerInset = NSSize(width: 4, height: 6)
+            text.textContainerInset = TextScroll.room
             text.delegate = self
             host.byView[ObjectIdentifier(text)] = n
         }
@@ -30,7 +30,7 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "background", "color", "tint": return true
+        case "label", "color", "tint": return true
         default: return false
         }
     }
@@ -46,10 +46,12 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
             (scroll.documentView as? NSTextView)?.font = FontWords.font(size: points, weight: "regular", design: host.fonts(of: n).design(n.attrs["design"]))
         case "border":
             scroll.showBorder(value)
+            showRoom(scroll, n)
         case "background":
             guard let text = scroll.documentView as? NSTextView else { return false }
             text.backgroundColor = value.map(Host.color) ?? .textBackgroundColor
             text.drawsBackground = value != "clear"
+            showRoom(scroll, n)
         case "color":
             guard let text = scroll.documentView as? NSTextView else { return false }
             host.showTextColor(text, n)
@@ -63,6 +65,12 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         default: return false
         }
         return true
+    }
+
+    /// The room around the text belongs to its frame or its ground. Without both, the text starts
+    /// where that of a field without a border does, and what is behind them gives the room.
+    private func showRoom(_ scroll: NSScrollView, _ n: Node) {
+        (scroll as? TextScroll)?.isBare = n.attrs["border"] == "none" && n.attrs["background"] == "clear"
     }
 
     func unmount(_ n: Node, in window: WindowHost) {
@@ -84,5 +92,36 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         guard let host, let view = note.object as? NSTextView,
               let n = host.byView[ObjectIdentifier(view)] else { return }
         host.textEditing(n)?.changed(host: host)
+    }
+}
+
+/// AppKit's scroll view of a text, whose room around the text can go. A field keeps two points for
+/// the caret outside the edge by which the host places it, and so does this one.
+private final class TextScroll: NSScrollView {
+    static let room = NSSize(width: 4, height: 6)
+    private static let caret: CGFloat = 2
+    private var padding: CGFloat = 0
+
+    convenience init(holding usual: NSScrollView) {
+        self.init(frame: usual.frame)
+        hasVerticalScroller = usual.hasVerticalScroller
+        hasHorizontalScroller = usual.hasHorizontalScroller
+        autohidesScrollers = usual.autohidesScrollers
+        drawsBackground = usual.drawsBackground
+        documentView = usual.documentView
+        padding = text?.textContainer?.lineFragmentPadding ?? 0
+    }
+
+    private var text: NSTextView? { documentView as? NSTextView }
+
+    var isBare = false {
+        didSet {
+            text?.textContainerInset = isBare ? .zero : Self.room
+            text?.textContainer?.lineFragmentPadding = isBare ? Self.caret : padding
+        }
+    }
+
+    override var alignmentRectInsets: NSEdgeInsets {
+        isBare ? NSEdgeInsets(top: 0, left: Self.caret, bottom: 0, right: Self.caret) : super.alignmentRectInsets
     }
 }

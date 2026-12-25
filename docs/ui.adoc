@@ -1217,6 +1217,11 @@ Ui.box(
 )
 ----
 
+The text of these fields starts at one place, and they are equally high, so boxes with the same padding that stand
+in a column line up. That needs no `background` on the field itself, and tokens in the style `PlainSquared`. A
+`text_area` with `border: NoBorder` and `background: Clear` starts its text there too, so give it a box with padding. A `search_field` has its magnifying glass there. A
+date or a time keeps AppKit's own place.
+
 `NoBorder({})` has AppKit's own colours for text. The colours need `NoBorder`, because AppKit fills only a part of
 a field that has a bezel. AppKit still draws these parts itself, for the light or dark
 xref:ui.adoc#window-appearance[appearance of the window]:

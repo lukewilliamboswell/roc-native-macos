@@ -49,7 +49,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "color", "background", "tint": return true
+        case "label", "selection", "color", "tint": return true
         default: return false
         }
     }
