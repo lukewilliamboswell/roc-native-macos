@@ -81,22 +81,21 @@
                          (vstack :views 3
                            (segmented :items ("All" "Active" "Done") :selected "Done")
                            (checkbox "Mark all as done" :checked mixed)
-                           (box :border line:1:separator :fill text-background
-                             (list :rows 2 :with-views 2 :height 362 :visible-from 0 :visible-to 1
-                               (row :views 4
-                                 (checkbox "Buy milk" :checked #t)
-                                 (editable-text "Buy milk")
-                                 (tooltip "Remove Buy milk"
-                                   (button "Remove Buy milk"))
-                                 (popover :presentation dismissed
-                                   (button "Details for Buy milk")))
-                               (row :views 4
-                                 (checkbox "Read a chapter" :checked #t)
-                                 (editable-text "Read a chapter")
-                                 (tooltip "Remove Read a chapter"
-                                   (button "Remove Read a chapter"))
-                                 (popover :presentation dismissed
-                                   (button "Details for Read a chapter"))))))
+                           (list :rows 2 :with-views 2 :height 378 :visible-from 0 :visible-to 1
+                             (row :views 4
+                               (checkbox "Buy milk" :checked #t)
+                               (editable-text "Buy milk")
+                               (tooltip "Remove Buy milk"
+                                 (button "Remove Buy milk"))
+                               (popover :presentation dismissed
+                                 (button "Details for Buy milk")))
+                             (row :views 4
+                               (checkbox "Read a chapter" :checked #t)
+                               (editable-text "Read a chapter")
+                               (tooltip "Remove Read a chapter"
+                                 (button "Remove Read a chapter"))
+                               (popover :presentation dismissed
+                                 (button "Details for Read a chapter")))))
                          (hstack :views 8
                            (text "3 of 5 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                            (status-text "" :color red)

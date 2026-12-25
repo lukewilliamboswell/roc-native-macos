@@ -34,15 +34,14 @@
                          (vstack :views 3
                            (segmented :items ("All" "Active" "Done") :selected "All")
                            (checkbox "Mark all as done" :checked #f)
-                           (box :border line:1:separator :fill text-background
-                             (list :rows 1 :with-views 1 :height 342 :visible-from 0 :visible-to 0
-                               (row :views 4
-                                 (checkbox "Review the longer task in the larger window" :checked #f)
-                                 (editable-text "Review the longer task in the larger window")
-                                 (tooltip "Remove Review the longer task in the larger window"
-                                   (button "Remove Review the longer task in the larger window"))
-                                 (popover :presentation dismissed
-                                   (button "Details for Review the longer task in the larger window"))))))
+                           (list :rows 1 :with-views 1 :height 358 :visible-from 0 :visible-to 0
+                             (row :views 4
+                               (checkbox "Review the longer task in the larger window" :checked #f)
+                               (editable-text "Review the longer task in the larger window")
+                               (tooltip "Remove Review the longer task in the larger window"
+                                 (button "Remove Review the longer task in the larger window"))
+                               (popover :presentation dismissed
+                                 (button "Details for Review the longer task in the larger window")))))
                          (hstack :views 8
                            (text "1 of 1 left" :color secondary-label :design monospaced-digits :text-style subheadline)
                            (status-text "" :color red)

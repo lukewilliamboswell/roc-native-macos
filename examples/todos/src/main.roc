@@ -356,15 +356,16 @@ calendar_answer = |clock, answer| {
 }
 
 ## Page spacing and native appearance colors shared by the view.
-Theme : { page : Ui.VStackProps, count : Ui.TextProps, panel : Ui.BoxProps }
+Theme : { page : Ui.VStackProps, count : Ui.TextProps, no_rows : Ui.BoxProps }
 
 ## Semantic colors follow the user's appearance. The root's minimum width
 ## leaves space for the draft, filter labels and footer at its smallest.
 theme : Theme
 theme = {
-	page: { spacing: 16, align: Fill, width: AtLeast(440), padding: All(20) },
+	page: { spacing: 16, align: Fill, width: AtLeast(440), height: Fill, padding: All(20) },
 	count: { style: Subheadline, color: SecondaryLabel, design: MonospacedDigits },
-	panel: { fill: TextBackground, padding: All(8), border: Line({ color: Separator, width: 1 }), radius: 12, height: Fill },
+	# Like the list, which draws its own frame, so the two change places without a jump.
+	no_rows: { fill: TextBackground, padding: Zero, border: Line({ color: Separator, width: 1 }), radius: 0, height: Fill },
 }
 
 # TODO(omitted-signals)
@@ -1002,35 +1003,32 @@ task_list = || {
 				},
 			),
 			# end::aggregate-checkbox[]
-			Ui.box(
-				theme.panel,
-				Engine.when(
-					{ filter, counts }.Signal.map(|at| Todos.has_any(at.filter, at.counts)),
-					# tag::ordered-list[]
-					|| Ui.ordered_list(
-						{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, filter: filter.map(Todos.filter_name) },
-						# A task that the user drags is one step to undo, as with the menu.
-						SelectOne({
-							table: cells.todos,
-							on_move: Handled(Engine.handle_by(cells.todos.rows.signal(), |todos, { keys, place }| did(todos, "Move Task", keys.map(|key| Move(key, place))))),
-						}),
-						{ query: cells.filter.signal(), keep },
-						|key, todo| row(key, todo.signal()),
-					),
-					# end::ordered-list[]
-					|| empty(filter),
+			Engine.when(
+				{ filter, counts }.Signal.map(|at| Todos.has_any(at.filter, at.counts)),
+				# tag::ordered-list[]
+				|| Ui.ordered_list(
+					{ label: "To-dos", style: Plain, opening_height: 220, height: Fill, width: Fill, filter: filter.map(Todos.filter_name) },
+					# A task that the user drags is one step to undo, as with the menu.
+					SelectOne({
+						table: cells.todos,
+						on_move: Handled(Engine.handle_by(cells.todos.rows.signal(), |todos, { keys, place }| did(todos, "Move Task", keys.map(|key| Move(key, place))))),
+					}),
+					{ query: cells.filter.signal(), keep },
+					|key, todo| row(key, todo.signal()),
 				),
+				# end::ordered-list[]
+				|| Ui.box(theme.no_rows, empty(filter)),
 			),
 		],
 	)
 }
 
-## Give each empty filter its own message. Keep the same list height as
-## the populated scroll area so adding a task doesn't shift the footer.
+## Give each empty filter its own message, over the whole place of the list so
+## that adding a task doesn't shift the footer.
 empty : Signal(ctx, Todos.Filter) -> Elem(ctx)
 empty = |filter|
 	Ui.vstack(
-		{ spacing: 8, align: Center, width: Fill, height: AtLeast(220), padding: All(24) },
+		{ spacing: 8, align: Center, width: Fill, height: FillAtLeast(220), padding: All(24) },
 		[
 			Ui.spacer(),
 			Ui.image("checkmark.circle", { style: LargeTitle, color: SecondaryLabel }),
