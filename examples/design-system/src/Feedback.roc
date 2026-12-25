@@ -92,9 +92,9 @@ Feedback := [].{
 						),
 						Ui.button("New Page…", { bezel: theme.control.button, size: theme.control.size, on_press: asks(NewPage), enabled: Samples.enabled() }),
 						Ui.button("Delete All Pages…", { bezel: theme.control.button, role: Destructive, size: theme.control.size, on_press: asks(Delete), enabled: Samples.enabled().map2(no_page, |on, none| on and !none) }),
+						Ui.status_text(now.map(|{ said, .. }| said), { text: theme.type.quiet }),
 					],
 				),
-				Ui.status_text(now.map(|{ said, .. }| said), { text: theme.type.quiet }),
 				new_page(sample),
 				Ui.alert(
 					"Delete all pages?",

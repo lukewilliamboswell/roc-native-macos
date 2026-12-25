@@ -192,14 +192,18 @@ Theme := {
 plain_header : Ui.BoxProps
 plain_header = { fill: Clear, radius: 0, padding: Zero, width: Fill }
 
-## A page on the ground of the window.
+## A page on the ground of the window, with a line in this colour where it passes under the toolbar.
+ruled_desk : Ui.Color -> Ui.BoxProps
+ruled_desk = |line| { ..plain_desk, border: Sides({ colors: All(line), widths: { top: 1 } }) }
+
+## A page on the ground of the window, which has a line of its own under the toolbar.
 plain_desk : Ui.BoxProps
 plain_desk = { fill: Clear, radius: 0, padding: Zero, width: Fill, height: Fill }
 
 ## AppKit’s own look. It follows the accent colour and every setting of the person.
 system : Theme
 system = {
-	palette: { secondary: SecondaryLabel, line: Separator, raised: TextBackground, brand: Purple, brand_bezel: Purple, danger: Red, symbol: Accent, board: { one: ControlBackground, other: UnderPageBackground } },
+	palette: { secondary: SecondaryLabel, line: Separator, raised: TextBackground, brand: Purple, brand_bezel: Purple, danger: Red, symbol: Accent, board: { one: ControlBackground, other: WindowBackground } },
 	colours: [],
 	design: Inherited,
 	type: {
@@ -221,7 +225,7 @@ system = {
 	sidebar: Standard,
 	divider: Standard,
 	space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 16, title: 6, parts: 12, rows: 12, details: 8, lines: 6, controls: 12, apart: 20 },
-	header: plain_header,
+	header: { ..plain_header, padding: Each({ bottom: 6 }) },
 	banner: NoBanner,
 	desk: plain_desk,
 	sheet: plain_desk,
@@ -263,7 +267,7 @@ studio = {
 		space: { page: { top: 20, sides: 20, bottom: 20 }, groups: 14, title: 6, parts: 10, rows: 8, details: 6, lines: 5, controls: 8, apart: 16 },
 		header: plain_header,
 		banner: NoBanner,
-		desk: plain_desk,
+		desk: ruled_desk(of(studio_shades.line)),
 		sheet: plain_desk,
 		group: Titled({ fill: Solid(of(studio_shades.panel)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 6, padding: All(12), width: Fill }),
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
@@ -314,7 +318,7 @@ paper = {
 		space: { page: { top: 28, sides: 40, bottom: 28 }, groups: 32, title: 8, parts: 16, rows: 14, details: 10, lines: 9, controls: 14, apart: 28 },
 		header: plain_header,
 		banner: NoBanner,
-		desk: plain_desk,
+		desk: ruled_desk(of(paper_shades.line)),
 		sheet: plain_desk,
 		group: Titled({ ..line({ top: 1 }), padding: Each({ top: 16 }), width: Fill }),
 		card: { fill: Clear, border: Line({ color: of(paper_shades.line), width: 1 }), radius: 2, padding: Axes({ horizontal: 14, vertical: 10 }) },
@@ -370,7 +374,7 @@ playful = {
 			colors: [("one", of(playful_shades.dawn)), ("two", of(playful_shades.dusk)), ("three", of(playful_shades.noon)), ("four", of(playful_shades.sky))],
 			still: { fill: Gradient({ colors: [of(playful_shades.dawn), of(playful_shades.dusk)], direction: ToTrailing }), radius: 20 },
 		}),
-		desk: plain_desk,
+		desk: ruled_desk(of(playful_shades.line)),
 		sheet: plain_desk,
 		group: Card({ fill: Solid(of(playful_shades.card)), shadow: DropShadow({ blur: 14, down: 4, opacity: 0.12 }), radius: 18, padding: All(18), width: Fill }),
 		rows: {
@@ -428,7 +432,7 @@ sorbet = {
 		space: { page: { top: 24, sides: 32, bottom: 32 }, groups: 20, title: 8, parts: 16, rows: 14, details: 10, lines: 10, controls: 14, apart: 28 },
 		header: plain_header,
 		banner: NoBanner,
-		desk: plain_desk,
+		desk: ruled_desk(of(sorbet_shades.line)),
 		sheet: plain_desk,
 		group: Card({ fill: Solid(of(sorbet_shades.well)), radius: 30, padding: All(24), width: Fill }),
 		rows: {

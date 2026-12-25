@@ -92,7 +92,7 @@ Layout := [].{
 				# What it holds is made when it opens.
 				Ui.disclosure(
 					{ title: "For the printer", size: theme.control.size, tint: theme.control.tint, expanded: now.map(|{ is_open, .. }| is_open), on_toggle: sample.set_value(|held, is_open| { ..held, is_open }), enabled: Samples.enabled() },
-					|| Ui.checkbox("Let pictures run over the edge", { size: theme.control.size, tint: theme.control.bezel, checked: now.map(|{ has_bleed, .. }| has_bleed), on_change: sample.set_value(|held, has_bleed| { ..held, has_bleed }), enabled: Samples.enabled() }),
+					|| Ui.vstack({ padding: Each({ leading: 20 }) }, [Ui.checkbox("Let pictures run over the edge", { size: theme.control.size, tint: theme.control.bezel, checked: now.map(|{ has_bleed, .. }| has_bleed), on_change: sample.set_value(|held, has_bleed| { ..held, has_bleed }), enabled: Samples.enabled() })]),
 				),
 			],
 		)
@@ -149,8 +149,8 @@ Layout := [].{
 			{ spacing: theme.space.groups, align: Fill, width: Fill },
 			[
 				Ui.grid(
-					# A shadow takes no room, so the space around the panels leaves it some.
-					{ columns: AutoFill({ min_width: 170 }), spacing_x: 16, spacing_y: 16, padding: All(8) },
+					# A shadow takes no room, so the space between the panels leaves it some.
+					{ columns: AutoFill({ min_width: 170 }), spacing_x: 16, spacing_y: 16 },
 					[
 						panel({ radius, fill: Solid(theme.palette.raised), shadow: DropShadow({ blur: 10, down: 3 }) }, "Raised", "A card that can be picked up."),
 						panel({ radius, fill: Solid(theme.palette.raised), border: Sides({ colors: All(Orange), widths: { leading: 4 } }) }, "Marked", "A note to read first."),

@@ -16,7 +16,6 @@ import pf.Grants
 import pf.SystemFacts
 import pf.Ui
 import Appearance
-import Banner
 import Buttons
 import Collections
 import Feedback
@@ -151,34 +150,16 @@ sidebar = || {
 	)
 }
 
-## The title of the category above its samples, under the toolbar.
+## The samples of the category under the toolbar. Only those of the shown one are there.
 content : () -> Elem(Engine.StoreRoot(_))
-content = || {
-	category = State.cells.category.signal()
-	about = category.map(Catalog.about)
-	samples = Ui.vstack_s(
-		State.cells.theme.signal().map(
-			|name| {
-				{ page, .. } = Theme.named(name).space
-				Ui.VStackProps.{ align: Fill, width: Fill, height: Fill, spacing: 0, padding: Each({ top: page.top }) }
-			},
-		),
+content = || Ui.box_s(
+	State.cells.theme.signal().map(|name| Theme.named(name).desk),
+	Ui.vstack(
+		{ align: Fill, width: Fill, height: Fill, spacing: 0 },
 		[
 			toolbar(),
-			Samples.at_edges(
-				Above,
-				[
-					Samples.themed(
-						|theme| match theme.banner {
-							NoBanner => page_title(theme, about)
-							Banner(props) => Ui.overlay({ sized_by: Foreground, vertical: Fill, padding: Zero, width: Fill }, Banner.view(props), page_title(theme, about))
-						},
-					),
-				],
-			),
-			# Only the shown category is on the page.
 			Engine.switch(
-				category,
+				State.cells.category.signal(),
 				Catalog.all,
 				|shown| match shown {
 					Appearance => Appearance.view()
@@ -188,21 +169,9 @@ content = || {
 					Collections => Samples.tool_page(Whole, Collections.view())
 					Layout => Layout.view()
 					Feedback => Feedback.view()
-					Tokens => Ui.scroll({ width: Fill, height: Fill }, Samples.tool_page(Flowing, Tokens.view()))
+					Tokens => Samples.tool_page(Flowing, Tokens.view())
 				},
 			),
-		],
-	)
-	Ui.box_s(State.cells.theme.signal().map(|name| Theme.named(name).desk), samples)
-}
-
-page_title = |theme, about| Ui.box(
-	theme.header,
-	Ui.vstack(
-		{ spacing: 4, align: Fill, width: Fill },
-		[
-			Ui.text(about.map(|{ title, .. }| title), theme.type.title),
-			Ui.text(about.map(|{ summary, .. }| summary), theme.type.summary),
 		],
 	),
 )

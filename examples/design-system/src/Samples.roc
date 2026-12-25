@@ -1,5 +1,7 @@
+import logic.Catalog
 import pf.Engine exposing [Elem, Signal]
 import pf.Ui
+import Banner
 import State
 import Theme
 
@@ -28,46 +30,30 @@ Samples := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	divider = || State.cells.theme.signal().map(|name| Theme.named(name).divider)
 
-	## What stands at the edges of the page that the theme has.
-	at_edges : [Above, Flowing, Whole], List(Elem(ctx)) -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	at_edges = |part, content| Ui.vstack_s(
-		State.cells.theme.signal().map(
-			|name| {
-				{ page: { sides, bottom, .. }, groups, .. } = Theme.named(name).space
-				match part {
-					Above => Ui.VStackProps.{ spacing: 4, align: Fill, width: Fill, padding: Axes({ horizontal: sides, vertical: 0 }) }
-					Flowing => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, padding: Each({ leading: sides, trailing: sides, bottom, top: groups }) }
-					Whole => Ui.VStackProps.{ spacing: groups, align: Fill, width: Fill, height: Fill, padding: Each({ leading: sides, trailing: sides, bottom, top: groups }) }
-				}
-			},
-		),
-		content,
-	)
-
 	## A page that is a tool of its own. `Whole` fills the window.
 	tool_page : [Flowing, Whole], Elem(ctx) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	tool_page = |part, content| Samples.at_edges(
-		if (part == Whole) Whole else Flowing,
-		[
-			Ui.box_s(
-				State.cells.theme.signal().map(
-					|name| {
-						sheet = Theme.named(name).sheet
-						if (part == Whole) sheet else { ..sheet, height: Auto }
-					},
-				),
-				content,
+	tool_page = |part, content| {
+		sheet = Ui.box_s(
+			State.cells.theme.signal().map(
+				|name| {
+					box = Theme.named(name).sheet
+					if (part == Whole) box else { ..box, height: Auto }
+				},
 			),
-		],
-	)
+			content,
+		)
+		match part {
+			Whole => Ui.vstack_s(State.cells.theme.signal().map(|name| { ..inset(Theme.named(name)), height: Fill }), [page_title(), sheet])
+			Flowing => flowing([page_title(), sheet])
+		}
+	}
 
-	## The groups below each other. They scroll when the window is low. The room at the
-	## edges scrolls with them, so that the shadow of a control at the edge is not cut off.
+	## The title and the groups below each other. They scroll when the window is low, and
+	## the title with them, so that nothing is ever cut off below it.
 	page : List((Theme -> Elem(ctx))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
-	page = |groups| Ui.scroll({ width: Fill, height: Fill }, Samples.at_edges(Flowing, groups.map(Samples.themed)))
+	page = |groups| flowing([page_title()].concat(groups.map(Samples.themed)))
 
 	## Samples under a title. The place among the groups of the page chooses the colour,
 	## in a theme that has several, and what is in the group gets the theme in that colour.
@@ -121,12 +107,9 @@ Samples := [].{
 		Framed(box) => Ui.box(box, content)
 	}
 
-	## A frame of the theme stands clear of the divider of a split view. AppKit’s meets it.
-	beside_divider : Theme, Elem(ctx) -> Elem(ctx)
-	beside_divider = |theme, content| match theme.rows.frame {
-		Native => content
-		Framed(_) => Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ trailing: 16 }) }, [content])
-	}
+	## A frame stands clear of the divider of a split view, which is a line of its own.
+	beside_divider : Elem(ctx) -> Elem(ctx)
+	beside_divider = |content| Ui.vstack({ align: Fill, width: Fill, height: Fill, padding: Each({ trailing: 16 }) }, [content])
 
 	## A setting that applies at once, in the way of the theme.
 	setting : Theme, Str, { checked : Signal(ctx, Bool), enabled : Signal(ctx, Bool), on_change : Engine.HandlerOf(ctx, Bool) } -> Elem(ctx)
@@ -138,4 +121,41 @@ Samples := [].{
 	## The name of a control beside it.
 	label : Theme, Str -> Elem(ctx)
 	label = |theme, title| Ui.text(Engine.const(title), theme.type.body)
+}
+
+## The room at the edges of the page and between its groups. It is inside of what scrolls,
+## so that the shadow of a control at the edge is not cut off.
+inset : Theme -> Ui.VStackProps
+inset = |theme| {
+	{ page: { top, sides, bottom }, groups, .. } = theme.space
+	{ spacing: groups, align: Fill, width: Fill, padding: Each({ top, leading: sides, trailing: sides, bottom }) }
+}
+
+flowing : List(Elem(ctx)) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+flowing = |content| Ui.scroll({ width: Fill, height: Fill }, Ui.vstack_s(State.cells.theme.signal().map(|name| inset(Theme.named(name))), content))
+
+## The name of the category, and what it is for.
+page_title : () -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+page_title = || {
+	about = State.cells.category.signal().map(Catalog.about)
+	Samples.themed(
+		|theme| {
+			words = Ui.box(
+				theme.header,
+				Ui.vstack(
+					{ spacing: 4, align: Fill, width: Fill },
+					[
+						Ui.text(about.map(|{ title: name, .. }| name), theme.type.title),
+						Ui.text(about.map(|{ summary, .. }| summary), theme.type.summary),
+					],
+				),
+			)
+			match theme.banner {
+				NoBanner => words
+				Banner(props) => Ui.overlay({ sized_by: Foreground, vertical: Fill, padding: Zero, width: Fill }, Banner.view(props), words)
+			}
+		},
+	)
 }

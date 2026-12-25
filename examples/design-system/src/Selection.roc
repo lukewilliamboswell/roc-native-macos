@@ -139,8 +139,8 @@ Selection := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Copies"),
-					Ui.hstack({ width: Fill }, [Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", size: theme.control.size, range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }), Ui.spacer()]),
-					Ui.text(now.map(|{ copies, .. }| copies.to_str()), theme.type.number),
+					Ui.hstack({ width: Fill, spacing: theme.space.controls }, [Ui.stepper(now.map(|{ copies, .. }| copies), { label: "Copies", size: theme.control.size, range: Engine.const({ min: 1, max: 9 }), on_change: sample.set_value(|held, copies| { ..held, copies }), enabled: Samples.enabled() }), Ui.text(now.map(|{ copies, .. }| copies.to_str()), theme.type.number), Ui.spacer()]),
+					Ui.empty(),
 				]),
 			],
 		)
