@@ -2222,9 +2222,9 @@ the shape that AppKit draws for the list's style. As with AppKit's colour, it sh
 has the keyboard focus in the active window. Otherwise the rows are grey.
 
 The text of a selected row is white. A light colour gets darker until the text has a contrast
-of 4.5 to 1, or 7 to 1 with Increase contrast. Text to which the app gave a colour is white there too.
-Without a tint it keeps its colour, as in every Mac app, so check that it can be read on the
-accent colours.
+of 4.5 to 1, or 7 to 1 with Increase contrast. Text to which the app gave a colour is white there
+too, also without a tint, because the accent colour is the user's choice and could hide it. In a
+`Ui.box` with a colour, a gradient or a material of its own, such as a badge, text keeps its colour.
 
 AppKit has no option for the line that shows where a dragged row goes, nor for the outline of a
 row whose menu is open. Both keep the accent colour. In a sidebar, the colour takes the place of

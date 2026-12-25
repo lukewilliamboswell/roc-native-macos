@@ -13,6 +13,7 @@ enum ListTintTests {
         Case("ListTintTests.neighboursAreOneShape") { try neighboursAreOneShape() },
         Case("ListTintTests.textCanBeReadOnAnyTint") { try textCanBeReadOnAnyTint() },
         Case("ListTintTests.textOfAnyColourIsWhiteOnTheTint") { try textOfAnyColourIsWhiteOnTheTint() },
+        Case("ListTintTests.textOfAnyColourIsWhiteOnAppKitsSelection") { try textOfAnyColourIsWhiteOnAppKitsSelection() },
     ]
 
     private static let kinds = ["ui-list", "ui-outline"]
@@ -28,7 +29,7 @@ enum ListTintTests {
     }
 
     /// A picture of four rows. The second is selected, and the third too for `both`, which only a list can do.
-    private static func picture(_ kind: String, _ attrs: [(String, String)], _ appearance: NSAppearance.Name, focused: Bool, both: Bool = false, text: [(String, String)]? = nil) throws -> NSBitmapImageRep {
+    private static func picture(_ kind: String, _ attrs: [(String, String)], _ appearance: NSAppearance.Name, focused: Bool, both: Bool = false, text: [(String, String)]? = nil, pill: String? = nil) throws -> NSBitmapImageRep {
         var result: NSBitmapImageRep?
         try AlertTests.withHost { host in
             host.primaryWindow.window.appearance = NSAppearance(named: appearance)
@@ -40,7 +41,8 @@ enum ListTintTests {
                 if kind == "ui-outline" { batch += AlertTests.attr("depth", "0", at: row) + AlertTests.attr("disclosure", "leaf", at: row) }
                 if index == 1 || index == 2 && both { batch += AlertTests.attr("selected", "true", at: row) }
                 if let text {
-                    batch += AlertTests.elem("ui-text", row + 1, in: row) + AlertTests.text("MMMM", row + 2, in: row + 1)
+                    if let pill { batch += AlertTests.elem("ui-box", row + 3, in: row) + AlertTests.attr("fill", pill, at: row + 3) }
+                    batch += AlertTests.elem("ui-text", row + 1, in: pill == nil ? row : row + 3) + AlertTests.text("MMMM", row + 2, in: row + 1)
                     for (name, value) in text { batch += AlertTests.attr(name, value, at: row + 1) }
                 } else {
                     batch += AlertTests.elem("ui-box", row + 1, in: row) + AlertTests.attr("height", "fixed:16", at: row + 1)
@@ -152,6 +154,27 @@ enum ListTintTests {
                 let (white, own) = try textPixels(picture)
                 try check(white > 40 && own == 0, "In a \(kind), \(color) text on the tint has \(white) white pixels and \(own) of its own colour.")
             }
+        }
+    }
+
+    /// Red text would be lost on a red accent colour. In a box with a fill of its own it is
+    /// not on the selection, and stays as the app wants it.
+    private static func textOfAnyColourIsWhiteOnAppKitsSelection() throws {
+        for (kind, pill, isWhite) in [("ui-list", nil, true), ("ui-outline", nil, true), ("ui-list", "clear", true), ("ui-list", "adaptive:ffff00:ffff00", false),
+                                      ("ui-list", "gradient:to-bottom:adaptive:ffff00:ffff00,adaptive:ffffa0:ffffa0", false)] as [(String, String?, Bool)] {
+            let attrs = [("color", "adaptive:ff0000:ff0000"), ("weight", "bold")]
+            let picture = try picture(kind, [("style", "full-width")], .aqua, focused: true, text: attrs, pill: pill)
+            let bytes = try require(picture.bitmapData, "No pixels."), samples = picture.samplesPerPixel
+            var white = 0, red = 0
+            // Only the selection is not white at its end.
+            for y in 0..<picture.pixelsHigh where bytes[y * picture.bytesPerRow + (picture.pixelsWide - 4) * samples] < 200 {
+                for x in 0..<picture.pixelsWide {
+                    let at = y * picture.bytesPerRow + x * samples, parts = (0..<3).map { Int(bytes[at + $0]) }
+                    if (parts.min() ?? 0) > 240 { white += 1 }
+                    if parts[0] - max(parts[1], parts[2]) > 120 { red += 1 }
+                }
+            }
+            try check(isWhite ? white > 40 && red == 0 : red > 40, "In a \(kind) on \(pill ?? "the row"), red text has \(white) white pixels and \(red) red ones.")
         }
     }
 }

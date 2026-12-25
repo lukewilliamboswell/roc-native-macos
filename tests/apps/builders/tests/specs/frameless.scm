@@ -9,6 +9,7 @@
     (focus (list "Trees"))
     (press "ArrowDown")
     (expect-selected (within (list "Trees") (list-row "Elm")) true)
+    (screenshot "frameless-list")
     (press "alt+ArrowRight")
     (press "alt+cmd+ArrowRight")
     (expect-focused (list "Trees"))
@@ -30,13 +31,13 @@
                          (list :rows 3 :with-views 3 :selected 1 :height 150 :visible-from 0 :visible-to 2 :columns (tree leaves) :headings ("Tree" "Leaves") :widths (128 100) :background clear :border none
                            (row
                              (text "Oak")
-                             (text "Lobed"))
+                             (text "Lobed" :color accent))
                            (row :selected #t
                              (text "Elm")
-                             (text "Oval"))
+                             (text "Oval" :color accent))
                            (row
                              (text "Ash")
-                             (text "Feathered"))))
+                             (text "Feathered" :color accent))))
                        (box :border line:1:separator :fill adaptive:dcebfa:1d3a57 :frame (286 12 262 150)
                          (outline :rows 3 :with-views 3 :selected 2 :height 150 :visible-from 0 :visible-to 2 :background clear :border none
                            (outline-row :depth 0 :disclosure expanded

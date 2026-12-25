@@ -2108,7 +2108,7 @@ frameless = || {
 							rows(
 								[("Oak", "Lobed"), ("Elm", "Oval"), ("Ash", "Feathered")],
 								|(name, _)| name,
-								|item, { selected, on_select }| Ui.row({ selected, on_select }, [Ui.text(item.map(|(name, _)| name), {}), Ui.text(item.map(|(_, leaves)| leaves), {})]),
+								|item, { selected, on_select }| Ui.row({ selected, on_select }, [Ui.text(item.map(|(name, _)| name), {}), Ui.text(item.map(|(_, leaves)| leaves), { color: Accent })]),
 							),
 						),
 					),

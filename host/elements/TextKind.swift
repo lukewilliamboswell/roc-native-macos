@@ -160,7 +160,7 @@ class Label: NSTextField, LayoutMeasuring {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let cell = cell as? NSTextFieldCell else { return super.draw(dirtyRect) }
-        let text = longText(width: bounds.width), isMarked = isOnTint(cell)
+        let text = longText(width: bounds.width), isMarked = isOnSelection(cell)
         guard text != nil || isMarked else { return super.draw(dirtyRect) }
         let copy = copy(of: cell)
         if isMarked { copy.textColor = .alternateSelectedControlTextColor }
@@ -175,12 +175,16 @@ class Label: NSTextField, LayoutMeasuring {
     /// selection, and leaves another one as it is.
     var hasOwnColor = false
 
-    /// Whether the text could be lost in the colour that the app gave the selection.
-    private func isOnTint(_ cell: NSTextFieldCell) -> Bool {
+    /// Whether the text could be lost in the colour of the selected row that it is on. In
+    /// a box with a fill, a gradient or a material of its own, it is on that.
+    private func isOnSelection(_ cell: NSTextFieldCell) -> Bool {
         guard hasOwnColor, cell.backgroundStyle == .emphasized, currentEditor() == nil else { return false }
         var view = superview
-        while let next = view, !(next is NSTableRowView) { view = next.superview }
-        return view is TintedRowView
+        while let next = view, !(next is NSTableRowView) {
+            if let box = next as? Surface, box.backing != nil || box.shownFill.alphaComponent > 0.5 { return false }
+            view = next.superview
+        }
+        return view != nil
     }
 
     /// The size and baselines of one line. They are the same at any length,

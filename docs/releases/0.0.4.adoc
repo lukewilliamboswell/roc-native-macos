@@ -1268,6 +1268,9 @@ a calm one to read and write in, beside the look of the system.
 `Ui.list` and the other list builders, `Ui.outline`, `Ui.tiles`, `Ui.table_tiles` and `Ui.text_area` take `border: NoBorder`, which leaves
 out AppKit's frame, and a `background` colour.
 
+Text with a colour of the app's own is white on the selected rows of a list that has the keyboard focus, where the accent colour
+could hide it.
+
 The list builders and `Ui.outline` take `grid` for lines between rows and columns, and `min_row_height`. `Ui.outline` takes `stripes`.
 
 Lists and outlines take `tint` for the colour of their selected rows.
