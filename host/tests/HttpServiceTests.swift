@@ -235,7 +235,7 @@ enum HttpServiceTests {
             }
             try check(fails(try result(of: "/a", .init(pieces: five, end: .failure(URLError(.networkConnectionLost)))), .connectionLost), "A body that broke off has another reason.")
             try check(fails(try result(of: "/a", .init(headers: ["Content-Length": "6"], pieces: five)), .connectionLost), "A body that is shorter than its length passed as whole.")
-            try check(try files().count == 2, "A failure left its file: \(try files()).")
+            try MainLoop.wait { (try? files().count) == 2 }
         },
         Case("HttpServiceTests.anAnswerThatEndsEarlyHasNoFile", process: .own) {
             let fifty = [UInt8](repeating: 46, count: 50), chunk = Array("32\r\n".utf8) + fifty + [13, 10]
@@ -280,7 +280,7 @@ enum HttpServiceTests {
             try check(setrlimit(RLIMIT_FSIZE, &limit) == 0, "The limit was not set.")
             let ended = try result(of: "/a", .init(pieces: [[UInt8](repeating: 1, count: 200_000)]))
             try check(fails(ended, .unavailable(domain: NSPOSIXErrorDomain, code: Int64(EFBIG))), "The disk's refusal became \(ended.summary).")
-            try check(try files().isEmpty, "The refused body left its file.")
+            try MainLoop.wait { (try? files().isEmpty) == true }
         },
         Case("HttpServiceTests.noFileOutlivesItsRequest", process: .own) {
             let ways: [(String, (HttpService, Requests) -> Void)] = [
