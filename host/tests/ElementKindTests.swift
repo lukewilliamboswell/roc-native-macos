@@ -143,6 +143,7 @@ enum ElementKindTests {
         case ("ui-box", "fill"): "box_fill"
         case ("ui-box", "radius"): "box_radius"
         case ("ui-drop-zone", "radius"): "drop_radius"
+        case ("ui-drop-zone", "outline"): "drop_outline"
         case ("ui-drop-zone", _): nil
         case ("ui-grid", "columns"): "grid_columns"
         case ("ui-form-grid", "columns"): "form_columns"
@@ -1077,11 +1078,11 @@ enum ElementKindTests {
             view.title == "Send" && view.image != nil && view.target === node.elementKind && view.action != nil
         },
         Fixture("drop-zone", DropZoneView.self, layout: [("padding", "1 2 3 4")],
-                paint: [("fill", "teal"), ("radius", "15"), ("border", "dashed:2:teal")]) { host, node, view in
+                paint: [("fill", "teal"), ("radius", "15"), ("outline", "while-dragging")]) { host, node, view in
             let child = text(host, "Drop files here", in: node)
             host.refresh(node)
             view.draggingExited(nil)
-            guard case .dashed(.systemTeal, 2) = view.shownBorder, view.shownFill == .systemTeal else { return false }
+            guard case .none = view.shownBorder, view.shownFill == .systemTeal else { return false }
             return view.host === host && view.child === child.view && view.radius == 15 && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4)
         },
         Fixture("drag-source", DragSourceView.self, paint: [("drag-out", "Out.txt")]) { host, node, view in

@@ -190,6 +190,7 @@ enum IncomingDropTests {
                 try check(try sizes() == [3, 6], "One file replaced the other: \(try sizes()).")
             }
         },
+        Case("IncomingDropTests.anOutlineCanWaitForTheDrag") { try anOutlineCanWaitForTheDrag() },
         Case("IncomingDropTests.appKitAsksTheSender") { try appKitAsksTheSender() },
         Case("IncomingDropTests.aZoneTakesAFileOfItsOwnApp") { try aZoneTakesAFileOfItsOwnApp() },
         Case("IncomingDropTests.anAppCanAnswerItsOwnDrop") { try anAppCanAnswerItsOwnDrop() },
@@ -203,6 +204,44 @@ enum IncomingDropTests {
             let size = r.u64()
             _ = (r.str(), r.str())
             return size
+        }
+    }
+
+    /// The outline of a drag is the same for both zones, and it leaves with the drag.
+    private static func anOutlineCanWaitForTheDrag() throws {
+        try withZones { host, _ in
+            host.setAttr(host.node(zone), "outline", "while-dragging")
+            for id in [zone, other] { host.setAttr(host.node(id), "radius", "20") }
+            let views = try [zone, other].map { try require(host.node($0).view as? DropZoneView, "Missing drop zone.") }
+            @MainActor func pictures() throws -> [[Bool]] {
+                try views.map { view in
+                    view.frame = NSRect(x: 0, y: 0, width: 80, height: 60)
+                    let layer = try require(view.layer, "The zone has no layer."), side = 4
+                    view.layoutSubtreeIfNeeded()
+                    view.displayIfNeeded()
+                    let bitmap = try require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 60, bitsPerSample: 8, samplesPerPixel: 4,
+                                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), "No bitmap.")
+                    layer.render(in: try require(NSGraphicsContext(bitmapImageRep: bitmap), "No context.").cgContext)
+                    // The middle of the left edge has the line, and the round corner has nothing.
+                    let edge = (0..<side).contains { x in (20..<40).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.5 } }
+                    return [edge, (bitmap.colorAt(x: 1, y: 1)?.alphaComponent ?? 0) > 0]
+                }
+            }
+            let board = Clipboard.ownBoard()
+            defer { board.releaseGlobally() }
+            board.clearContents()
+            try check(board.writeObjects([URL(fileURLWithPath: "/etc/hosts") as NSURL]), "The file was not put there.")
+            let drag = DragInfo(from: nil, with: board)
+            for round in 1...2 {
+                guard case .none = views[0].shownBorder, case .dashed = views[1].shownBorder else { return try check(false, "Round \(round): a zone at rest has the wrong outline.") }
+                try check(try pictures()[0] == [false, false], "Round \(round): the zone shows a line before a drag.")
+                for view in views {
+                    try check(view.draggingEntered(drag) == .copy, "The zone refused a file.")
+                    guard case .solid(.controlAccentColor, 2) = view.shownBorder else { return try check(false, "The zone does not show the drag.") }
+                }
+                try check(try pictures() == [[true, false], [true, false]], "Round \(round): the zones differ under a drag: \(try pictures()).")
+                for view in views { view.draggingExited(drag) }
+            }
         }
     }
 

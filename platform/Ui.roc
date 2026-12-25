@@ -3025,12 +3025,18 @@ Ui := [].{
 			[Engine.text_s(title)],
 		)
 
+	## When a drop zone has an outline: `Always`, dashed until files are over
+	## the zone, or only `WhileDragging` them over it, for a zone around content
+	## that has a look of its own.
+	DropOutline : [Always, WhileDragging]
+
 	## A drop target: a dashed outline, accent while files are dragged over.
 	DropZoneProps(ctx) := {
 		on_drop : Engine.FilesHandler(ctx),
 		folders : [Refuse, Take] ?? Refuse,
 		padding : Insets ?? All(16),
 		radius : U32 ?? 10,
+		outline : DropOutline ?? Always,
 		width : Length ?? Fill,
 		height : Length ?? Auto,
 	}
@@ -3042,7 +3048,8 @@ Ui := [].{
 	## shows a spinner and a Stop button. Keep the zone in the page until then.
 	## With `folders: Take` the folders of the drop come in `folders`, to read in a worker
 	## job as one from `Files.pick_folder`. Otherwise they count in `refused`.
-	## The outline uses the accent colour while the user drags files over it. Requires
+	## The outline, whose corners have the `radius`, uses the accent colour while the
+	## user drags files over it. With `outline: WhileDragging` it shows only then. Requires
 	## `Grants.files`: without it the app stops when it shows the zone.
 	drop_zone : DropZoneProps(ctx), Elem(ctx) -> Elem(ctx)
 	drop_zone = |props, content|
@@ -3052,6 +3059,7 @@ Ui := [].{
 				|> add_set("folders", folders_word(props.folders), "refuse")
 				|> add_set("padding", insets_word(props.padding), usual.drop_padding)
 				|> add_set("radius", props.radius.to_str(), usual.drop_radius)
+				|> add_set("outline", drop_outline_word(props.outline), usual.drop_outline)
 				|> add_frame({ width: props.width, height: props.height, squeeze: Standard }),
 			[content],
 		)
@@ -3811,6 +3819,7 @@ usual = {
 	box_padding: "12 12 12 12",
 	drop_radius: "10",
 	drop_padding: "16 16 16 16",
+	drop_outline: "always",
 	overlay_across: "fill",
 	overlay_down: "bottom",
 	overlay_padding: "16 16 16 16",
@@ -4194,6 +4203,12 @@ pictures_word : [Skip, Take] -> Str
 pictures_word = |pictures| match pictures {
 	Skip => "skip"
 	Take => "take"
+}
+
+drop_outline_word : Ui.DropOutline -> Str
+drop_outline_word = |outline| match outline {
+	Always => "always"
+	WhileDragging => "while-dragging"
 }
 
 folders_word : [Refuse, Take] -> Str

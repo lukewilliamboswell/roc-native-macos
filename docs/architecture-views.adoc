@@ -644,6 +644,9 @@ apply to the system font.
 `radius`::
 `N`. AppKit: the surface's corner radius.
 
+`outline` (drop zone)::
+`always, while-dragging`. AppKit: the dashed stroke of the zone, or none. The stroke while files are over it is the same with both.
+
 `bezel` (button)::
 `push, flexible-push, toolbar, accessory-bar, badge`, `circular, small-square, borderless, help`. AppKit: `NSButton.bezelStyle`. The
 `borderless` bezel sets `isBordered = false`. The `help` bezel moves the

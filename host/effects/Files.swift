@@ -758,7 +758,7 @@ extension Host {
 // MARK: - Views: picking and dropping
 
 /// A drop target for files around one child (`ui-drop-zone`): a dashed
-/// outline, in the accent colour while files are dragged over it. Dropped
+/// outline, or none, and one in the accent colour while files are dragged over it. Dropped
 /// file URLs become a `drop` event.
 @MainActor
 final class DropZoneView: Surface {

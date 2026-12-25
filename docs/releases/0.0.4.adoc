@@ -1229,3 +1229,5 @@ Buttons, sliders, segmented controls, tabs and level indicators take a colour of
 
 Breaking: `Design` no longer has `MonospacedDigits`. Write `digits: Monospaced` where an app has `design: MonospacedDigits`. The
 new `digits` goes with any design, also with the new ones, `Rounded` and `Serif`. See xref:../ui.adoc#ui-looks[Looks].
+
+`Ui.drop_zone` with `outline: WhileDragging` shows no dashed line until files are dragged over it. Contacts uses it for its window.

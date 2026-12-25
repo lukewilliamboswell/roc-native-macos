@@ -10,7 +10,7 @@
                        (content
                          (vstack :views 2
                            (edit-command)
-                           (drop-zone
+                           (drop-zone :outline while-dragging
                              (split :axis side-by-side :primary 560 :collapsed expanded
                                (overlay :horizontal center :vertical center
                                  (list :rows 0 :with-views 0 :selected-count 0 :height 598

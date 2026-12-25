@@ -22,7 +22,7 @@ final class FileElementsKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "fill", "border", "radius": return true
+        case "fill", "border", "radius", "outline": return true
         default: return false
         }
     }
@@ -34,6 +34,14 @@ final class FileElementsKind: ElementHandler, ElementKind {
         if let button = n.view as? NSButton { return host.applyButton(button, n, name, value) }
         guard let surface = n.view as? DropZoneView else { return false }
         if name == "padding" { host.setPadding(n) }
+        if name == "outline" {
+            switch value ?? "always" {
+            case "always": surface.border = surface.usualBorder
+            case "while-dragging": surface.border = .none
+            default: fatal("outline \(value ?? "") is not always or while-dragging")
+            }
+            return true
+        }
         return host.applyBox(surface, name, value)
     }
 

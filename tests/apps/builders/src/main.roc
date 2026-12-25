@@ -1249,7 +1249,7 @@ fixed_children = || {
 	)
 }
 
-## The designs of the system font in everything that takes one.
+## The designs of the system font in everything that takes one, and a zone that shows no outline.
 designs : () -> Elem(Engine.StoreRoot(_))
 designs = || {
 	is_strong = cells.grid_optional.signal()
@@ -1265,6 +1265,7 @@ designs = || {
 			Ui.editable_text("Serif name", { design: Serif, on_commit: Engine.handle(|_| []) }),
 			Ui.text_area(cells.notes.signal(), { label: "Rounded notes", design: Rounded, on_input: Engine.handle(|typed| [cells.notes.set(typed)]), height: Fixed(48) }),
 			Ui.surface(Engine.const([Text({ text: "11:11", at: { x: 60, y: 20 }, size: 24, design: Rounded, digits: Monospaced })]), { description: Decorative, width: Fixed(120), height: Fixed(40) }),
+			Ui.drop_zone({ on_drop: Engine.handle(|_| [cells.file_target.set("Quiet drop zone")]), outline: WhileDragging, radius: 4 }, Ui.text(cells.file_target.signal(), {})),
 		],
 	)
 }

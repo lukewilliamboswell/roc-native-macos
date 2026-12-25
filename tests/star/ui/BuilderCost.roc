@@ -192,6 +192,7 @@ BuilderCost := [].{
 		case("file_button size", (14, 2220, 110), || Ui.file_button("File", { on_files: Engine.handle(|_| []), size: Small })),
 		case("drop_zone", (15, 2332, 102), || Ui.drop_zone({ on_drop: Engine.handle(|_| []) }, Ui.empty())),
 		case("drop_zone radius", (17, 3055, 128), || Ui.drop_zone({ on_drop: Engine.handle(|_| []), radius: 4 }, Ui.empty())),
+		case("drop_zone outline", (17, 3055, 142), || Ui.drop_zone({ on_drop: Engine.handle(|_| []), outline: WhileDragging }, Ui.empty())),
 		case("drag_source", (15, 1994, 114), || Ui.drag_source({ name: Engine.const("Out.txt"), on_drop: Engine.handle(|_| []) }, Ui.empty())),
 		case("paste_files", (9, 1257, 60), || Ui.paste_files({ on_files: Engine.handle(|_| []) })),
 		case("paste_files pictures", (9, 1547, 95), || Ui.paste_files({ on_files: Engine.handle(|_| []), pictures: Take })),

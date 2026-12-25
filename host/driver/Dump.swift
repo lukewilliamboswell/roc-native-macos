@@ -357,6 +357,8 @@ extension WindowHost {
             return ("\(name)\(looks(n, ["horizontal": "fill", "vertical": "bottom"]))", named)
         case let box as GroupBox:
             return ("\(name) \(Host.quote(box.title))", named)
+        case is DropZoneView:
+            return ("\(name)\(looks(n, ["outline": "always"]))", named)
         case is Surface:
             return ("\(name)\(looks(n, ["fill": "control-background", "border": "none"]))", named)
         default:

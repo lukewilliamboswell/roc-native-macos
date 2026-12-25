@@ -135,7 +135,7 @@ content = |region|
 			# The Delete key and Edit > Delete, only while this window is in front.
 			Ui.edit_command(Delete, { on_run: Directory.delete_chosen(), enabled: has_card() }),
 			Ui.drop_zone(
-				{ on_drop: Engine.handle_by(at_import(), receive), padding: Zero, height: Fill },
+				{ on_drop: Engine.handle_by(at_import(), receive), padding: Zero, outline: WhileDragging, height: Fill },
 				Ui.split(
 					{ opening_primary: 560, min_primary: 300, min_secondary: 240, remember: Remember("contacts-card") },
 					{ primary: Directory.table(), secondary: Directory.card(region) },
