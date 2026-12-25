@@ -6,7 +6,7 @@ import Theme
 ## The page that a category of samples stands on.
 Samples := [].{
 
-	## Whether the samples can be used. The switch in the inspector turns them off.
+	## Whether the samples can be used. A setting in the inspector turns them off.
 	enabled : () -> Signal(ctx, Bool)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	enabled = || State.cells.are_samples_on.signal()
@@ -38,6 +38,13 @@ Samples := [].{
 			GroupBox => Ui.group_box({ title: Engine.const(title), width: Fill }, parts)
 			Panel(panel) => Ui.vstack({ spacing: 6, align: Fill, width: Fill }, [Ui.text(Engine.const(title), theme.type.heading), Ui.box(panel, parts)])
 		}
+	}
+
+	## A setting that applies at once, in the way of the theme.
+	setting : Theme, Str, { checked : Signal(ctx, Bool), enabled : Signal(ctx, Bool), on_change : Engine.HandlerOf(ctx, Bool) } -> Elem(ctx)
+	setting = |theme, title, { checked, enabled: usable, on_change }| match theme.control.setting {
+		Switch => Ui.toggle_switch(Engine.const(title), { checked, enabled: usable, size: theme.control.size, label_placement: Leading, on_change })
+		Checkbox => Ui.checkbox(Engine.const(title), { checked, enabled: usable, size: theme.control.size, tint: theme.control.bezel, on_change })
 	}
 
 	## The name of a control beside it.

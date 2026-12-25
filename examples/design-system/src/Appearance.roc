@@ -31,6 +31,7 @@ Appearance := [].{
 						{
 							label: "Background",
 							size: theme.control.size,
+							bezel: theme.control.menu,
 							choices: Engine.const(backgrounds.map(|(label, background)| { key: Ui.encode_window_background(background), label })),
 							on_change: change(|look, key| { ..look, background: Ui.decode_window_background(key) ?? look.background }),
 						},
@@ -43,6 +44,7 @@ Appearance := [].{
 						{
 							label: "Title bar",
 							size: theme.control.size,
+							tint: theme.control.bezel,
 							choices: Engine.const([("Standard", Standard), ("Transparent", Transparent), ("Over the content", OverContent)].map(|(label, title_bar)| { key: Ui.encode_window_title_bar(title_bar), label })),
 							on_change: change(|look, key| { ..look, title_bar: Ui.decode_window_title_bar(key) ?? look.title_bar }),
 						},

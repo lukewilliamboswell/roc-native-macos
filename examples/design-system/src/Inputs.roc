@@ -101,6 +101,7 @@ Inputs := [].{
 						{
 							label: "Tags",
 							size: theme.control.size,
+							style: theme.control.tokens,
 							on_change: change(|held, tags| { ..held, tags: Fields.tags(tags) }),
 							completions: Completing({
 								matches: now.map(|{ typing, tags, .. }| usual.keep_if(|tag| !tags.contains(tag) and tag.with_ascii_lowercased().starts_with(typing.with_ascii_lowercased()))),

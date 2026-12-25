@@ -43,8 +43,10 @@ Theme := {
 	field : { border : Ui.FieldBorder, box : Ui.BoxProps },
 
 	## The size of the controls, the tint of those that show a value, and
-	## the tint of the main action and of a chosen segment, which have a title on it.
-	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint },
+	## the tint of the main action and of what is chosen, which have a white title or
+	## mark on it. Menus and tokens can leave the accent colour out, and a setting is a
+	## switch or a checkbox, because only a checkbox takes a tint.
+	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint, menu : Ui.Bezel, tokens : Ui.TokenStyle, setting : [Switch, Checkbox] },
 }.{
 
 	Name : [System, Studio]
@@ -108,7 +110,7 @@ system = {
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
 	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) } },
-	control: { size: Regular, tint: Standard, bezel: Standard },
+	control: { size: Regular, tint: Standard, bezel: Standard, menu: Push, tokens: Standard, setting: Switch },
 }
 
 ## A tool for pictures and sound: dark first, dense, with small text in quiet greys
@@ -138,7 +140,7 @@ studio = {
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
 		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) } },
-		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)) },
+		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)), menu: FlexiblePush, tokens: PlainSquared, setting: Checkbox },
 	}
 }
 

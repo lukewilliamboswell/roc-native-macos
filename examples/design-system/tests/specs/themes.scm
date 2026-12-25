@@ -23,9 +23,13 @@
     (focus (list "Categories"))
     (press "cmd+3" :heard true)
     (expect-tree (slider "Opacity") (slider :value 80.0 :tint adaptive:00756a:2fd6c3))
+    ; A setting is a checkbox in one theme and a switch in the other.
+    (toggle (checkbox "Samples enabled"))
     (menu "View" "Theme" "System")
+    (expect-tree (switch "Samples enabled") (switch "Samples enabled" :checked #f))
     (expect-focused (list "Categories"))
     (expect-tree (slider "Opacity") (slider :value 80.0))
+    (expect-disabled (slider "Opacity") true)
     (menu "View" "Theme" "Studio")
     (reload)
     (expect-visible (text "Studio. Light or dark as the system"))

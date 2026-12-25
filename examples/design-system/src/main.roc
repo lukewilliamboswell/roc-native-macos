@@ -236,13 +236,13 @@ menus = |only| Ui.menu_bar(
 	],
 )
 
-## When to use each control of the category. The switch turns its samples off, to
+## When to use each control of the category. The setting above turns its samples off, to
 ## see how a control looks when it can't be used.
 inspector : () -> Elem(Engine.StoreRoot(_))
 inspector = || Ui.vstack(
 	{ align: Fill, width: Fill, height: Fill, spacing: 16, padding: All(16) },
 	[
-		Ui.toggle_switch("Samples enabled", { checked: State.cells.are_samples_on.signal(), enabled: State.cells.category.signal().map(Catalog.has_samples), label_placement: Leading, on_change: Engine.handle(|on| [State.cells.are_samples_on.set(on)]) }),
+		Samples.themed(|theme| Samples.setting(theme, "Samples enabled", { checked: State.cells.are_samples_on.signal(), enabled: State.cells.category.signal().map(Catalog.has_samples), on_change: Engine.handle(|on| [State.cells.are_samples_on.set(on)]) })),
 		Ui.divider(),
 		Ui.scroll(
 			{ width: Fill, height: Fill },

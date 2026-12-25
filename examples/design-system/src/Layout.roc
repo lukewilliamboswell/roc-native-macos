@@ -48,7 +48,7 @@ Layout := [].{
 							Samples.label(theme, "Direction"),
 							Ui.radio_group(
 								now.map(|{ is_landscape, .. }| if (is_landscape) "Landscape" else "Portrait"),
-								{ label: "Direction", size: theme.control.size, choices: Engine.const(Ui.choices(["Portrait", "Landscape"])), direction: Horizontal, on_change: sample.set_value(|held, key| { ..held, is_landscape: key == "Landscape" }), enabled: Samples.enabled() },
+								{ label: "Direction", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["Portrait", "Landscape"])), direction: Horizontal, on_change: sample.set_value(|held, key| { ..held, is_landscape: key == "Landscape" }), enabled: Samples.enabled() },
 							),
 						]),
 						Ui.form_row([Samples.label(theme, "Size"), Ui.text(now.map(|{ is_landscape, .. }| if (is_landscape) "297 × 210 mm" else "210 × 297 mm"), theme.type.quiet)]),
@@ -57,7 +57,7 @@ Layout := [].{
 				# What it holds is made when it opens.
 				Ui.disclosure(
 					{ title: "For the printer", size: theme.control.size, expanded: now.map(|{ is_open, .. }| is_open), on_toggle: sample.set_value(|held, is_open| { ..held, is_open }), enabled: Samples.enabled() },
-					|| Ui.checkbox("Let pictures run over the edge", { size: theme.control.size, checked: now.map(|{ has_bleed, .. }| has_bleed), on_change: sample.set_value(|held, has_bleed| { ..held, has_bleed }), enabled: Samples.enabled() }),
+					|| Ui.checkbox("Let pictures run over the edge", { size: theme.control.size, tint: theme.control.bezel, checked: now.map(|{ has_bleed, .. }| has_bleed), on_change: sample.set_value(|held, has_bleed| { ..held, has_bleed }), enabled: Samples.enabled() }),
 				),
 			],
 		)

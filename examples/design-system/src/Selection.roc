@@ -42,7 +42,7 @@ Selection := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	switches = |theme, sample| {
 		now = sample.signal()
-		part = |title, checked, set| Ui.checkbox(Engine.const(title), { size: theme.control.size, checked: now.map(checked), on_change: sample.set_value(set), enabled: Samples.enabled() })
+		part = |title, checked, set| Ui.checkbox(Engine.const(title), { size: theme.control.size, tint: theme.control.bezel, checked: now.map(checked), on_change: sample.set_value(set), enabled: Samples.enabled() })
 		Ui.vstack(
 			{ spacing: theme.space.lines, align: Leading },
 			[
@@ -50,6 +50,7 @@ Selection := [].{
 					"Helpers on the canvas",
 					{
 						size: theme.control.size,
+						tint: theme.control.bezel,
 						state: now.map(|{ grid, guides, rulers, .. }| Ui.check_state([grid, guides, rulers])),
 						on_change: sample.set_value(|held, on| { ..held, grid: on, guides: on, rulers: on }),
 						enabled: Samples.enabled(),
@@ -77,7 +78,7 @@ Selection := [].{
 			[
 				Ui.form_row([
 					Samples.label(theme, "Align"),
-					Ui.radio_group(now.map(|{ align, .. }| align), { label: "Align", size: theme.control.size, choices: Engine.const(Ui.choices(["Leading", "Centre", "Trailing"])), direction: Horizontal, on_change: sample.set_value(|held, align| { ..held, align }), enabled: Samples.enabled() }),
+					Ui.radio_group(now.map(|{ align, .. }| align), { label: "Align", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["Leading", "Centre", "Trailing"])), direction: Horizontal, on_change: sample.set_value(|held, align| { ..held, align }), enabled: Samples.enabled() }),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "View"),
@@ -85,7 +86,7 @@ Selection := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Units"),
-					Ui.dropdown(now.map(|{ unit, .. }| unit), { label: "Units", size: theme.control.size, choices: Engine.const(Ui.choices(["Points", "Pixels", "Millimetres", "Inches"])), on_change: sample.set_value(|held, unit| { ..held, unit }), enabled: Samples.enabled() }),
+					Ui.dropdown(now.map(|{ unit, .. }| unit), { label: "Units", size: theme.control.size, bezel: theme.control.menu, choices: Engine.const(Ui.choices(["Points", "Pixels", "Millimetres", "Inches"])), on_change: sample.set_value(|held, unit| { ..held, unit }), enabled: Samples.enabled() }),
 				]),
 			],
 		)
@@ -98,13 +99,13 @@ Selection := [].{
 	tinted = |theme, sample| {
 		now = sample.signal()
 		size = theme.control.size
-		tint = Tinted(theme.palette.brand)
+		tint = Tinted(theme.palette.brand_bezel)
 		Ui.hstack(
 			{ spacing: 24 },
 			[
 				Ui.checkbox("Print a proof", { checked: now.map(|{ proof, .. }| proof), on_change: sample.set_value(|held, proof| { ..held, proof }), size, tint, enabled: Samples.enabled() }),
 				Ui.radio_group(now.map(|{ paper, .. }| paper), { label: "Paper", choices: Engine.const(Ui.choices(["A4", "Letter"])), direction: Horizontal, on_change: sample.set_value(|held, paper| { ..held, paper }), size, tint, enabled: Samples.enabled() }),
-				Ui.dropdown(now.map(|{ tray, .. }| tray), { label: "Tray", choices: Engine.const(Ui.choices(["Upper tray", "Lower tray"])), on_change: sample.set_value(|held, tray| { ..held, tray }), bezel: Borderless, size, tint, enabled: Samples.enabled() }),
+				Ui.dropdown(now.map(|{ tray, .. }| tray), { label: "Tray", choices: Engine.const(Ui.choices(["Upper tray", "Lower tray"])), on_change: sample.set_value(|held, tray| { ..held, tray }), bezel: Borderless, size, tint: Tinted(theme.palette.brand), enabled: Samples.enabled() }),
 			],
 		)
 	}
