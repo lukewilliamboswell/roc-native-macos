@@ -54,6 +54,7 @@ main = Engine.program_store(
 		"tints" => tints()
 		"choice-looks" => choice_looks()
 		"field-looks" => field_looks()
+		"text-area-sizes" => text_area_sizes()
 		"live-choices" => live_choices()
 		"pickers" => pickers()
 		"toggles" => toggles()
@@ -482,6 +483,21 @@ field_looks = || {
 		],
 	)
 }
+
+## A text area in each size, beside a text field of the same size.
+text_area_sizes : () -> Elem(Engine.StoreRoot(_))
+text_area_sizes = || Ui.vstack(
+	{ padding: All(12), align: Fill },
+	[("Mini", Mini), ("Small", Small), ("Regular", Regular), ("Large", Large)].map(
+		|(name, size)| Ui.hstack(
+			{ align: Top },
+			[
+				Ui.text_field(cells.notes.signal(), { label: Engine.const("${name} field"), size, width: Fixed(160), on_input: Engine.handle(|typed| [cells.notes.set(typed)]) }),
+				Ui.text_area(cells.notes.signal(), { label: Engine.const("${name} notes"), size, width: Fixed(200), height: Fixed(56), on_input: Engine.handle(|typed| [cells.notes.set(typed)]) }),
+			],
+		),
+	),
+)
 
 ## One slider stops at its marks, and the other only shows them.
 slider_marks : () -> Elem(Engine.StoreRoot(_))

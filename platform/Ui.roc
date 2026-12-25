@@ -2122,7 +2122,8 @@ Ui := [].{
 		)
 
 	## A multi-line text area; `on_input` receives the whole text on every edit.
-	## `color` is that of the text while the area is enabled.
+	## `color` is that of the text while the area is enabled. `size` is the size of the
+	## text, as in a `text_field`.
 	TextAreaProps(ctx) := {
 		label : Signal(ctx, Str),
 		label_placement : LabelPlacement ?? Hidden,
@@ -2132,6 +2133,7 @@ Ui := [].{
 		design : Design ?? Inherited,
 		digits : Digits ?? Standard,
 		color : Color ?? Label,
+		size : ControlSize ?? Regular,
 		border : AreaBorder ?? Bezel,
 		background : Color ?? TextBackground,
 		width : Length ?? FillAtLeast(220),
@@ -2143,13 +2145,14 @@ Ui := [].{
 	## VoiceOver names the control from `props.label`.
 	text_area : Signal(ctx, Str), TextAreaProps(ctx) -> Elem(ctx)
 	text_area = |value, props| {
-		labeled = { tag: "ui-text-area", label: props.label, size: Regular, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }), focus_name: props.focus_name }
+		labeled = { tag: "ui-text-area", label: props.label, size: props.size, placement: props.label_placement, enabled: props.enabled, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }), focus_name: props.focus_name }
 		wrap_labeled(
 			labeled,
 			control_attrs(labeled, 1)
 				.append(edited_text(value, props.on_input))
 				|> add_set("design", design_word(props.design, props.digits), usual.design)
 				|> add_set("color", color_word(props.color), usual.color)
+				|> add_set("size", control_size_word(props.size), usual.size)
 				|> add_area(props.border, props.background, usual.text_background)
 				|> add_set_s("enabled", props.enabled.map(bool_word), usual.enabled),
 		)

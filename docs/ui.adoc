@@ -183,6 +183,9 @@ Use `label_placement` to display the same name
 xref:ui.adoc#ui-looks[above or beside a control]. Lists and tabs keep
 their label hidden.
 
+The text of a `text_area` with `size: Small` is as large as that of a `text_field` of the same size. A `text_area` has no prop for
+points or for the weight. Its frame keeps the `width` and the `height`.
+
 In a `text_area` the Tab key types a tab, and Shift-Tab does nothing. Control-Tab goes on to the next control, and
 Control-Shift-Tab back to the one before.
 
@@ -461,7 +464,7 @@ the table gives a different default. Sizes are in points.
 | `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
-| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, color : Color ?? Label, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
+| `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Inherited, digits : Digits ?? Standard, color : Color ?? Label, size : ControlSize ?? Regular, border : AreaBorder ?? Bezel, background : Color ?? TextBackground, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
 | `CheckboxProps(ctx)` | `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)` (required), `enabled, title_display : TitleDisplay ?? Visible, size, tint : Tint ?? Standard, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.

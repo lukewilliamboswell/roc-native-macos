@@ -41,8 +41,9 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         switch name {
         case "value":
             host.updateText(n)
-        case "design":
-            (scroll.documentView as? NSTextView)?.font = FontWords.font(size: NSFont.systemFontSize, weight: "regular", design: host.fonts(of: n).design(value))
+        case "design", "size":
+            let points = NSFont.systemFontSize(for: Host.controlSize(n.attrs["size"] ?? "regular"))
+            (scroll.documentView as? NSTextView)?.font = FontWords.font(size: points, weight: "regular", design: host.fonts(of: n).design(n.attrs["design"]))
         case "border":
             scroll.showBorder(value)
         case "background":

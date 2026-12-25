@@ -1339,3 +1339,5 @@ an outline, never less than `min_width`, and several share it. A width that a pe
 so a column that nobody resized follows the app's next version. The Email column of Contacts fills its window.
 
 `Length` has `FillAtMost(n)`, which takes the room there is up to `n` points. See xref:../ui.adoc#fill-at-most[Take the room up to a limit].
+
+`Ui.text_area` takes the `size` of its text, as the text fields do.

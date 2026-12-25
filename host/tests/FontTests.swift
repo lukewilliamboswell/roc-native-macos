@@ -9,6 +9,7 @@ import AppKit
 enum FontTests {
     static let cases: [Case] = [
         Case("FontTests.everyControlFollows") { try everyControlFollows() },
+        Case("FontTests.areaTextIsAsLargeAsInAField") { try areaTextIsAsLargeAsInAField() },
         Case("FontTests.theNearestDesignWins") { try theNearestDesignWins() },
         Case("FontTests.rowsFollow") { try rowsFollow("ui-list", row: "ui-row") },
         Case("FontTests.outlineRowsFollow") { try rowsFollow("ui-outline", row: "ui-outline-row") },
@@ -80,7 +81,7 @@ enum FontTests {
             ("ui-text", []), ("ui-text", [("size", "small")]), ("ui-editable-text", []), ("ui-status-text", []), ("ui-button", []), ("ui-button", [("size", "large"), ("title", "Export")]),
             ("ui-checkbox", [("tint", "purple")]), ("ui-link", []), ("ui-menu-button", []), ("ui-dropdown", [("choices", "a\nA")]), ("ui-segmented", [("choices", "a\nA")]),
             ("ui-radio-group", [("choices", "a\nA")]), ("ui-text-field", [("placeholder", "Name")]), ("ui-text-field", [("size", "mini")]), ("ui-secure-field", []),
-            ("ui-search-field", []), ("ui-combo-box", []), ("ui-token-field", []), ("ui-date-picker", []), ("ui-time-picker", []), ("ui-text-area", []),
+            ("ui-search-field", []), ("ui-combo-box", []), ("ui-token-field", []), ("ui-date-picker", []), ("ui-time-picker", []), ("ui-text-area", []), ("ui-text-area", [("size", "small")]),
             ("ui-group-box", [("title", "Paper")]), ("ui-list", [("columns", columns)]), ("ui-outline", [("columns", columns)]),
         ]
         try AlertTests.withHost { host in
@@ -103,6 +104,18 @@ enum FontTests {
                 try has("proportional", host, id, "Without a design")
                 let height = host.node(id).item?.measure().height, wanted = host.node(id + 100).item?.measure().height
                 try check(height == wanted, "\(host.node(id).name ?? "") kept the height of another font.")
+            }
+        }
+    }
+
+    private static func areaTextIsAsLargeAsInAField() throws {
+        try AlertTests.withHost { host in
+            host.apply(make([("ui-font", 1, 0, [("design", "rounded")]), ("ui-vstack", 2, 1, []), ("ui-text-field", 3, 2, []), ("ui-text-area", 4, 2, [])]))
+            for size in ["mini", "small", "regular", "large"] {
+                host.apply([0] + AlertTests.attr("size", size, at: 3) + AlertTests.attr("size", size, at: 4))
+                let field = try shown(host, 3).pointSize, area = try shown(host, 4).pointSize
+                try check(area == field, "Text of size \(size) has \(area) points in an area and \(field) in a field.")
+                try has("rounded", host, 4, "In size \(size)")
             }
         }
     }

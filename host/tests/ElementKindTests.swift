@@ -1159,7 +1159,7 @@ enum ElementKindTests {
         field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bare, paint: bareColor) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
-        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("enabled", "false"), ("border", "none")],
+        Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("size", "small"), ("enabled", "false"), ("border", "none")],
                 paint: controlLabel + [("background", "teal"), ("color", "purple")]) { host, _, view in
             host.reconcileText()
             let editor = view.documentView as? NSTextView
