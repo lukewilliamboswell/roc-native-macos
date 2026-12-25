@@ -600,8 +600,13 @@ enum ElementKindTests {
         // would hide what another attribute does to the size.
         let own = fixture.layout + fixture.paint + fixture.model.filter { needed.contains($0.0) || usualKey(fixture.name, $0.0) != nil }
         let framed = try page.look(fixture, own.filter { needed.contains($0.0) }).framed
-        // Ui.tiles takes the places of its tiles as plain values, so they stay.
-        let lasting: Set<String> = fixture.name == "ui-tiles" ? ["spacing", "line-spacing", "padding"] : []
+        // What a builder takes as a plain value stays: the places of tiles, and the tint of a disclosure,
+        // because AppKit decides only once whether the cell or a view of its own draws the triangle.
+        let lasting: Set<String> = switch fixture.name {
+        case "ui-tiles": ["spacing", "line-spacing", "padding"]
+        case "ui-disclosure": ["tint"]
+        default: []
+        }
         for (name, word) in own + (framed ? frame : []) where !needed.contains(name) && !lasting.contains(name) {
             let others = own.filter { $0.0 != name }
             // First, or it could show what the attribute left in the page.
@@ -1126,8 +1131,8 @@ enum ElementKindTests {
         Fixture("switch", NSSwitch.self, layout: [("checked", "true")] + controlLayout, paint: controlLabel) { _, _, view in
             view.state == .on && view.accessibilityLabel() == "Control label" && !view.isEnabled
         },
-        Fixture("disclosure", NSButton.self, layout: [("checked", "true")] + controlLayout, paint: controlLabel) { _, _, view in
-            view.state == .on && view.accessibilityLabel() == "Control label"
+        Fixture("disclosure", NSButton.self, layout: [("checked", "true")] + controlLayout, paint: controlLabel + [("tint", "purple")]) { _, _, view in
+            view.state == .on && view.accessibilityLabel() == "Control label" && (view.cell as? TintedTriangleCell)?.tint == .systemPurple
         },
     ]
 

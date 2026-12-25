@@ -69,6 +69,40 @@ enum DisclosureGroupTests {
             host.setAttr(node, "enabled", "false")
             try check(!triangle.isEnabled, "The engine can disable the triangle.")
         },
+        Case("DisclosureGroupTests.aTintColoursTheTriangleOfAppKit") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            host.apply([[0], AlertTests.elem("ui-vstack", 5, in: 0), AlertTests.elem("ui-disclosure", 1, in: 5), AlertTests.elem("ui-disclosure", 2, in: 5),
+                        AlertTests.attr("label", "Bands", at: 2), AlertTests.attr("checked", "true", at: 2), AlertTests.attr("size", "small", at: 2),
+                        AlertTests.attr("tint", "adaptive:0000ff:0000ff", at: 2)].flatMap { $0 })
+            let plain = try require(host.node(1).view as? NSButton, "Missing the usual triangle."), tinted = try require(host.node(2).view as? NSButton, "Missing the tinted one.")
+            let cell = try require(tinted.cell as? TintedTriangleCell, "A tint gives the triangle no cell that draws it.")
+            try check(!(plain.cell is TintedTriangleCell), "A triangle without a tint isn't AppKit's.")
+            try check(tinted.state == .on && cell.accessibilityLabel() == "Bands" && cell.isAccessibilityExpanded() && cell.accessibilityRole() == .disclosureTriangle && tinted.controlSize == .small
+                && tinted.action == plain.action && tinted.target === plain.target, "The tint changed what the triangle does or says.")
+            host.setAttr(host.node(2), "checked", "false")
+            try check(tinted.intrinsicContentSize == plain.intrinsicContentSize, "The tint changed the size of the triangle.")
+            for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+                for word in ["false", "true"] {
+                    for node in [1, 2] as [UInt32] { host.setAttr(host.node(node), "checked", word) }
+                    for button in [plain, tinted] { button.userInterfaceLayoutDirection = direction }
+                    let (own, colored) = try (shape(plain), shape(tinted))
+                    try check(own.contains(true) && own == colored, "The tinted triangle has another shape, open \(word).")
+                }
+            }
+            let color = try require(cell.tint, "Missing the tint.")
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                let appearance = try require(NSAppearance(named: name), "Missing an appearance.")
+                tinted.isHighlighted = true
+                try check(cell.shown(color, in: appearance) != color, "A held triangle looks like one that isn't in \(name.rawValue).")
+                try check(cell.shown(.black, in: appearance).usingColorSpace(.sRGB)?.redComponent ?? 0 > 0.2, "A held black triangle stays black.")
+                tinted.isHighlighted = false
+            }
+            host.setAttr(host.node(2), "enabled", "false")
+            try check(cell.shown(color, in: tinted.effectiveAppearance).alphaComponent == ButtonFace.disabledOpacity, "A disabled triangle isn't faded.")
+            host.setAttr(host.node(2), "tint", "standard")
+            try check(cell.tint == nil, "The triangle keeps a tint that the app took away.")
+        },
         Case("DisclosureGroupTests.groupBoxPinsFourEdgesAndReleasesItsChild") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
@@ -103,4 +137,13 @@ enum DisclosureGroupTests {
                       "Replacing the child with an empty branch should remove its view and its place.")
         },
     ]
+
+    /// The pixels that a triangle covers.
+    private static func shape(_ button: NSButton) throws -> [Bool] {
+        let content = try require(button.window?.contentView, "Missing the content.")
+        content.layoutSubtreeIfNeeded()
+        let bitmap = try require(button.bitmapImageRepForCachingDisplay(in: button.bounds), "No bitmap.")
+        button.cacheDisplay(in: button.bounds, to: bitmap)
+        return (0..<bitmap.pixelsHigh).flatMap { y in (0..<bitmap.pixelsWide).map { x in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 } }
+    }
 }

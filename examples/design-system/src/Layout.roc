@@ -91,7 +91,7 @@ Layout := [].{
 				),
 				# What it holds is made when it opens.
 				Ui.disclosure(
-					{ title: "For the printer", size: theme.control.size, expanded: now.map(|{ is_open, .. }| is_open), on_toggle: sample.set_value(|held, is_open| { ..held, is_open }), enabled: Samples.enabled() },
+					{ title: "For the printer", size: theme.control.size, tint: theme.control.tint, expanded: now.map(|{ is_open, .. }| is_open), on_toggle: sample.set_value(|held, is_open| { ..held, is_open }), enabled: Samples.enabled() },
 					|| Ui.checkbox("Let pictures run over the edge", { size: theme.control.size, tint: theme.control.bezel, checked: now.map(|{ has_bleed, .. }| has_bleed), on_change: sample.set_value(|held, has_bleed| { ..held, has_bleed }), enabled: Samples.enabled() }),
 				),
 			],

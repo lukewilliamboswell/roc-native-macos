@@ -142,7 +142,7 @@ struct ButtonFace {
     }
 
     /// The relative luminance of a colour, by WCAG 2.
-    private static func luminance(_ color: NSColor) -> Double {
+    static func luminance(_ color: NSColor) -> Double {
         guard let color = color.usingColorSpace(.sRGB) else { return 0 }
         func linear(_ part: Double) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
         return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
@@ -191,7 +191,6 @@ extension NSButton {
             return needsDisplay = true
         }
         guard let face, let old = cell as? NSButtonCell else { return }
-        let refuses = refusesFirstResponder, isDestructive = hasDestructiveAction
         let new: any FacedCell
         if let popup = old as? NSPopUpButtonCell {
             let cell = FacePopupCell(textCell: "", pullsDown: popup.pullsDown), chosen = popup.indexOfSelectedItem
@@ -206,6 +205,15 @@ extension NSButton {
             new.keyEquivalent = old.keyEquivalent
             new.keyEquivalentModifierMask = old.keyEquivalentModifierMask
         }
+        new.bezelStyle = .push
+        new.isBordered = true
+        new.face = face
+        replace(old, with: new)
+    }
+
+    /// Gives the button another cell, which keeps what the app has said of the button.
+    func replace(_ old: NSButtonCell, with new: NSButtonCell) {
+        let refuses = refusesFirstResponder, isDestructive = hasDestructiveAction
         new.imagePosition = old.imagePosition
         new.controlSize = old.controlSize
         new.font = old.font
@@ -214,9 +222,6 @@ extension NSButton {
         new.target = old.target
         new.action = old.action
         new.setAccessibilityLabel(old.accessibilityLabel())
-        new.bezelStyle = .push
-        new.isBordered = true
-        new.face = face
         cell = new
         refusesFirstResponder = refuses
         hasDestructiveAction = isDestructive

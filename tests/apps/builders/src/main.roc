@@ -369,6 +369,7 @@ tints = || {
 							Ui.checkbox(named("check"), { tint, enabled, checked: Engine.const(Bool.True), on_change: Engine.handle(|_| []) }),
 							Ui.aggregate_checkbox(named("some"), { tint, enabled, state: Engine.const(Mixed), on_change: Engine.handle(|_| []) }),
 							Ui.radio_group("Week", { label: named("days"), tint, enabled, choices, direction: Horizontal, on_change: Engine.handle(|_| []) }),
+							Ui.disclosure({ title: named("more"), tint, enabled, expanded: cells.details_open.signal(), on_toggle: Engine.handle(|open| [cells.details_open.set(open)]) }, || Ui.empty()),
 						],
 					),
 				],

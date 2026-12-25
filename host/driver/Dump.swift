@@ -287,7 +287,7 @@ extension WindowHost {
             }
             if n.name == "ui-disclosure" {
                 let label = Host.quote(n.attrs["label"] ?? "")
-                return ("\(name) \(label) :expanded \(b.state == .on ? "#t" : "#f")\(b.isEnabled ? "" : " :enabled #f")", [])
+                return ("\(name) \(label) :expanded \(b.state == .on ? "#t" : "#f")\(tint(n))\(b.isEnabled ? "" : " :enabled #f")", [])
             }
             return ("\(name) \(Host.quote(Host.title(of: b, n)))\(tint(n))\(b.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-text" || n.name == "ui-status-text":

@@ -435,8 +435,8 @@ Ui := [].{
 	## accent colour that the user chose wherever AppKit marks something with it.
 	## `Tinted` is the app's own, for the few controls that stand for something in
 	## the app. AppKit chooses a title that can be read on it, dims it while the
-	## control is disabled and takes it away while the window is inactive. Only
-	## controls that AppKit can tint have the option (docs/ui.adoc, Tints).
+	## control is disabled and takes it away while the window is inactive. The
+	## controls that have the option are in docs/ui.adoc, Tints.
 	Tint : [Standard, Tinted(Color)]
 
 	## What a button means to its window: `Default` answers Return and is
@@ -2242,11 +2242,13 @@ Ui := [].{
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		spacing : U32 ?? 8,
 		size : ControlSize ?? Regular,
+		tint : Tint ?? Standard,
 		width : Length ?? Auto,
 	}
 
 	## A triangle beside its title text. It builds `content()` only while
 	## expanded and disposes that child's state when the section closes.
+	## A `tint` is the colour of the triangle.
 	## The body keeps its width, and a body with `width: Fill` stretches
 	## across the section.
 	disclosure : DisclosureProps(ctx), (() -> Elem(ctx)) -> Elem(ctx)
@@ -2259,6 +2261,7 @@ Ui := [].{
 				Engine.on_checked(props.on_toggle),
 			]
 				|> add_control(props.enabled, props.size)
+				|> add_set("tint", tint_word(props.tint), usual.tint)
 				|> add_focus(props.focus_name),
 			[],
 		)

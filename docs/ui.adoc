@@ -465,7 +465,7 @@ the table gives a different default. Sizes are in points.
 | `ToggleSwitchProps(ctx)` | Required `checked : Signal(ctx, Bool)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular`.
 | `CheckState` | `[Unchecked, Checked, Mixed]`. `check_state` returns `Unchecked` for an empty or entirely false list, `Checked` for a nonempty list of true values, and `Mixed` when both values occur.
 | `AggregateCheckboxProps(ctx)` | Required `state : Signal(ctx, CheckState)` and `on_change : HandlerOf(ctx, Bool)`. Defaults to `enabled: true, size: Regular, tint: Standard`.
-| `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, width, focus_name : FocusName(ctx) ?? Unnamed`
+| `DisclosureProps(ctx)` | `title : Signal(ctx, Str), expanded : Signal(ctx, Bool)` and `on_toggle : HandlerOf(ctx, Bool)` (required), `enabled, spacing : U32 ?? 8, size, tint : Tint ?? Standard, width, focus_name : FocusName(ctx) ?? Unnamed`
 | `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", ticks : SliderTicks ?? NoTicks, enabled, size, tint : Tint ?? Standard, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 }), on_change : HandlerOf(ctx, I64)`. Defaults to `step : Signal(ctx, I64) ?? Engine.const(1), ends: Stops, enabled: true, size: Regular`.
 | `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 })`. Defaults to `style: ContinuousCapacity, warning, critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold), on_change: Ignored, enabled: true, size: Regular, tint: Standard, width: Auto`.
@@ -1135,6 +1135,7 @@ Ui.button("Publish", { on_press: publish, tint: Tinted(Purple) })
 | `slider` | `NSSlider.trackFillColor` | The track up to the thumb. A slider with `ticks` has none
 | `segmented`, `tabs` | `NSSegmentedControl.selectedSegmentBezelColor` | The selected segment
 | `level_indicator` | `NSLevelIndicator.fillColor` | The bar or the stars. From `warning` and `critical` on, the bar has the system's colours. `Relevancy` stays as it is
+| `disclosure` | None. The host gives AppKit's triangle the colour | The triangle, which is grey without a tint. The title keeps the colour of a title
 |===
 
 A tint replaces the accent colour of the default button, so that button looks like any other with
@@ -1148,12 +1149,12 @@ stand near each other a tint, or none.
 AppKit chooses black or white for the title on a tinted bezel. It can choose white on a bright colour such as
 `0x2FD6C3`, where the title is hard to read, so give a bezel a darker one. AppKit makes the colour darker or lighter during
 a press and pale while the control is disabled. The selected segment is then grey, like a checkbox. In a window that is not active, a bezel, a checkbox, a radio button,
-a selected segment and a track are grey, as they are without a tint. A borderless title, a link and a level keep their colour there.
+a selected segment and a track are grey, as they are without a tint. A borderless title, a link, a level and a disclosure triangle keep their colour there.
 A title without a bezel has exactly the colour you give, so choose one that can be read
 on the window in light and dark: `Yellow` cannot in a light one.
 
-These controls have no `tint`, because AppKit has no public property for it: switches, steppers, disclosure
-triangles, progress bars and spinners, combo boxes, tokens, text fields, and date and time pickers. Toolbar items have a
+These controls have no `tint`, because AppKit has no public property for it: switches, steppers,
+progress bars and spinners, combo boxes, tokens, text fields, and date and time pickers. Toolbar items have a
 tint only from macOS 26 on. The buttons of an alert keep the look of every alert. A
 colour well shows the colour that it holds.
 
