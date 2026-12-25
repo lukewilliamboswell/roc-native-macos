@@ -136,7 +136,8 @@ final class Flow: NSView {
     init(_ mode: FlowLayout.Mode) {
         metrics = FlowLayout.Metrics(mode: mode)
         super.init(frame: .zero)
-        clipsToBounds = true
+        // A control's shadow lies outside its frame.
+        clipsToBounds = false
     }
 
     override func accessibilityLabel() -> String? { (menu as? LocalMenu)?.contents?() ?? super.accessibilityLabel() }
@@ -197,6 +198,7 @@ struct LayoutFlow: LayoutContainer {
             guard !child.hidden else { return nil }
             defer { index += 1 }
             let frame = layout.frames[index]
+            child.isWiderThanCell = child.measure(Double(frame.width)).leastWidth > Double(frame.width) + 0.5
             return LayoutFrame(x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), height: Double(frame.height))
         }
     }
@@ -237,8 +239,6 @@ extension Host {
     func arrange(_ flow: Flow, _ owner: Node) {
         guard let item = owner.item else { return }
         let children = owner.children.compactMap(layoutChild)
-        // A cell can be narrower than what is in it.
-        for child in children where !(child.view is NSControl) { child.view.clipsToBounds = true }
         hold(children, in: flow, of: item)
     }
 }

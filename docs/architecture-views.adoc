@@ -1011,7 +1011,8 @@ for paint-only updates. A window measurement adds `layout-pass` and
 `refresh` and `arrange` count dirty owners and stack arrangements.
 
 `Flow` (`host/elements/Flow.swift`) places its children in lines. Its height
-follows from its width. A child wider than its cell is clipped. Hit testing
+follows from its width. A child wider than its cell is clipped, and nothing else is, because
+AppKit draws the shadow of a control outside its frame. Hit testing
 binary-searches the row starts and then the child starts within the row,
 taking O(log N) time for N children.
 

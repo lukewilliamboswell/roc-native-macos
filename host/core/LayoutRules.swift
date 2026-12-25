@@ -164,6 +164,9 @@ package final class LayoutItem {
     /// Set while the content needs more than the author's own length for the
     /// view. The native view then crops it.
     package private(set) var overflow: LayoutOverflow?
+    /// Whether the cell of a grid or a wrap is narrower than what is in it. The
+    /// native view then crops it too, and nobody is told.
+    package var isWiderThanCell = false
     /// The least height in which a leaf's text stays inside its frame. Text
     /// with room for a line ends in an ellipsis by itself.
     package var lineHeight: (() -> Double)?

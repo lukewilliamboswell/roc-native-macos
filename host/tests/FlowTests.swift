@@ -92,8 +92,8 @@ enum FlowTests {
                 let place = button.alignmentRect(forFrame: button.frame)
                 try check(place.minX == 12 && place.width == 200 && box.frame.width == CGFloat(cellWidth),
                           "The \(kind) broke the box's required width or insets. \(box.frame) \(button.frame)")
-                try check(box.superview === flow && box.clipsToBounds,
-                          "The \(kind) did not keep the box attached and clipped at its cell.")
+                try check(box.superview === flow && !flow.clipsToBounds && box.clipsToBounds == (cellWidth < 224),
+                          "The \(kind) did not keep the box attached and clipped only at a cell that is too narrow.")
                 try check(host.primaryWindow.dumpWindow().contains { $0.contains("(box :frame (0 0 \(cellWidth) ") },
                           "The dump did not report the width allocated to the box.")
             }

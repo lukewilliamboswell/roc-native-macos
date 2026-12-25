@@ -368,12 +368,13 @@ extension Host {
         guard let view = item.view as? NSView, view.superview != nil else { return }
         let frame = view.frame(forAlignmentRect: NSRect(x: item.frame.x, y: item.frame.y, width: item.frame.width, height: item.frame.height))
         if view.frame != frame { view.frame = frame }
-        if item.overflow != nil {
+        // A control draws inside its own frame, and only its shadow outside.
+        if item.overflow != nil || item.isWiderThanCell && !(view is NSControl) {
             if !view.clipsToBounds {
                 view.clipsToBounds = true
                 item.cropped = true
             }
-            if !item.isListed {
+            if item.overflow != nil, !item.isListed {
                 item.isListed = true
                 overflowed.append(WeakItem(item: item))
             }
