@@ -216,6 +216,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         if hasColumns {
             let placeholder = table.tableColumns[0]
             table.headerView = NSTableHeaderView()
+            table.colorHeader(over: background)
             table.columnAutoresizingStyle = .noColumnAutoresizing
             hasHorizontalScroller = true
             for (index, spec) in columns.enumerated() {

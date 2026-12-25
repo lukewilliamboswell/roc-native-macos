@@ -2253,8 +2253,13 @@ Ui.box(
 
 A box with a radius and `padding: Zero` cuts its content along the rounded corners, so the
 highlight of the first and the last row follows them. With the style `Inset` the highlight keeps
-away from the edges by itself. The header of a table keeps AppKit's own background. A list in a
-sidebar has no frame and no background already; another colour there covers the pane.
+away from the edges by itself. A list in a sidebar has no frame and no background already;
+another colour there covers the pane.
+
+The header of a table takes the `background` too, a little darker or, in dark mode, lighter. Its
+titles are black or white like the text of the rows. Over `Clear`, or a colour that is not
+opaque, it keeps AppKit's own strip, because the rows pass under it. So give a table in a box
+with a colour that same colour.
 
 A list without a frame shows the keyboard focus as Finder and Mail do. The selected rows have the
 accent colour while the list has the focus, and are grey when it doesn't.

@@ -28,7 +28,7 @@
                    (vstack :views 1
                      (grid :columns 2
                        (box :border line:1:separator :fill adaptive:dcebfa:1d3a57 :frame (12 12 262 150)
-                         (list :rows 3 :with-views 3 :selected 1 :height 150 :visible-from 0 :visible-to 2 :columns (tree leaves) :headings ("Tree" "Leaves") :widths (128 100) :background clear :border none
+                         (list :rows 3 :with-views 3 :selected 1 :height 150 :visible-from 0 :visible-to 2 :columns (tree leaves) :headings ("Tree" "Leaves") :widths (128 100) :background adaptive:dcebfa:1d3a57 :border none
                            (row
                              (text "Oak")
                              (text "Lobed" :color accent))

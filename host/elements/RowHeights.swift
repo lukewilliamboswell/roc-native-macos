@@ -177,6 +177,7 @@ extension NSScrollView {
         paintBackground(word)
         table.backgroundColor = backgroundColor
         joinPane(table, showing: word)
+        table.colorHeader(over: word)
     }
 
     /// The rows of a sidebar lie on the pane itself, without a frame of their own, and
@@ -234,6 +235,16 @@ protocol RowTable: NSTableView {
 extension RowTable {
     /// Whether the rows lie on the pane itself.
     var isSidebar: Bool { isTintedSidebar || effectiveStyle == .sourceList }
+
+    /// Give the header, if there is one, the colour that the app put behind the rows.
+    func colorHeader(over background: String?) {
+        guard let header = headerView else { return }
+        let isColored = background != nil && background != "clear"
+        if isColored != (header is ColumnHeader) {
+            headerView = isColored ? ColumnHeader(frame: header.frame) : NSTableHeaderView(frame: header.frame)
+        }
+        headerView?.needsDisplay = true
+    }
 
     /// The lines and the least height of the rows, which are as the app declared them.
     func showRows(_ owner: Node, _ name: String) {

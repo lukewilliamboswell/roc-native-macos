@@ -792,6 +792,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if hasColumns {
             table.removeTableColumn(table.tableColumns[0])
             table.headerView = NSTableHeaderView()
+            listTable.colorHeader(over: background)
             table.columnAutoresizingStyle = .noColumnAutoresizing
             hasHorizontalScroller = true
             for (index, spec) in columns.enumerated() {

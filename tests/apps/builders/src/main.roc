@@ -2086,7 +2086,8 @@ list_columns = || {
 ## box whose rounded corners it reaches.
 frameless : () -> Elem(Engine.StoreRoot(_))
 frameless = || {
-	framed = |content| Ui.box({ fill: Adaptive({ light: 0xDCEBFA, dark: 0x1D3A57 }), radius: 12, padding: Zero, border: Line({ color: Separator, width: 1 }) }, content)
+	fill = Adaptive({ light: 0xDCEBFA, dark: 0x1D3A57 })
+	framed = |content| Ui.box({ fill: Solid(fill), radius: 12, padding: Zero, border: Line({ color: Separator, width: 1 }) }, content)
 	Engine.state(
 		{ chosen: "Oak", note: "Oaks grow slowly." },
 		|state| {
@@ -2104,7 +2105,7 @@ frameless = || {
 				[
 					framed(
 						Ui.list(
-							{ label: "Trees", columns: Columns([{ key: "tree", heading: "Tree", width: 120 }, { key: "leaves", heading: "Leaves", width: 100 }]), style: FullWidth, border: NoBorder, background: Clear, width: Fill, height: Fixed(150) },
+							{ label: "Trees", columns: Columns([{ key: "tree", heading: "Tree", width: 120 }, { key: "leaves", heading: "Leaves", width: 100 }]), style: FullWidth, border: NoBorder, background: fill, width: Fill, height: Fixed(150) },
 							rows(
 								[("Oak", "Lobed"), ("Elm", "Oval"), ("Ash", "Feathered")],
 								|(name, _)| name,

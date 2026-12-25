@@ -11,6 +11,7 @@ enum ListLookTests {
         Case("ListLookTests.rowsKeepInsideTheCornersOfTheirBox") { try rowsKeepInsideTheCornersOfTheirBox() },
         Case("ListLookTests.rowsHaveALeastHeight") { try rowsHaveALeastHeight() },
         Case("ListLookTests.aSelectedTileHasRoomAndARing") { try aSelectedTileHasRoomAndARing() },
+        Case("ListLookTests.theHeaderTakesTheBackground") { try theHeaderTakesTheBackground() },
         Case("ListLookTests.linesDivideNamedColumns") { try linesDivideNamedColumns() },
     ]
 
@@ -159,6 +160,41 @@ enum ListLookTests {
                     host.apply([0] + AlertTests.elem(kind, 1, in: 0) + AlertTests.attr("grid", "dashed solid", at: 1) + (named ? AlertTests.attr("columns", columns, at: 1) : []))
                     let table = try require((host.node(1).view as? NSScrollView)?.documentView as? NSTableView, "Missing \(kind).")
                     try check(table.gridStyleMask == lines, "A \(kind)\(named ? " with columns" : "") has the lines \(table.gridStyleMask).")
+                }
+            }
+        }
+    }
+
+    /// The header of an opaque list is as green as its rows, with the titles as AppKit draws
+    /// them. Over a clear one, where the rows show under it, the strip is AppKit's.
+    private static func theHeaderTakesTheBackground() throws {
+        for kind in ["ui-list", "ui-outline"] {
+            for (appearance, fill) in [(NSAppearance.Name.aqua, "adaptive:90ff90:104010"), (.darkAqua, "adaptive:90ff90:104010"), (.aqua, "clear")] {
+                try AlertTests.withHost { host in
+                    host.primaryWindow.window.appearance = NSAppearance(named: appearance)
+                    var batch: [UInt8] = [0] + AlertTests.elem(kind, 2, in: 0)
+                    for (name, value) in [("width", "fixed:200"), ("height", "fixed:120"), ("columns", columns), ("style", "full-width"), ("background", fill)] {
+                        batch += AlertTests.attr(name, value, at: 2)
+                    }
+                    host.apply(batch)
+                    host.sync()
+                    let scroll = try require(host.node(2).view as? NSScrollView, "Missing \(kind)."), table = try require(scroll.documentView as? NSTableView, "Missing table.")
+                    scroll.window?.contentView?.layoutSubtreeIfNeeded()
+                    let header = try require(table.headerView, "Missing header.")
+                    try check(header.frame.height > 20, "The header has \(header.frame).")
+                    let picture = try require(header.bitmapImageRepForCachingDisplay(in: header.bounds), "No picture.")
+                    header.cacheDisplay(in: header.bounds, to: picture)
+                    var green = 0, title = 0, all = 0
+                    let isDark = appearance == .darkAqua
+                    for y in stride(from: 4, to: picture.pixelsHigh - 4, by: 2) {
+                        for x in stride(from: 0, to: picture.pixelsWide, by: 1) {
+                            guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.9 else { continue }
+                            all += 1
+                            if color.greenComponent - max(color.redComponent, color.blueComponent) > 0.1 { green += 1 }
+                            if isDark ? color.redComponent > 0.75 : color.greenComponent < 0.35 { title += 1 }
+                        }
+                    }
+                    try check(fill == "clear" ? green == 0 : green * 10 > all * 8 && title > 20, "The header of a \(kind) on \(fill) in \(appearance.rawValue) has \(green) green pixels of \(all), and \(title) in the titles.")
                 }
             }
         }

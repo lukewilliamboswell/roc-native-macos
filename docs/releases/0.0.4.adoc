@@ -1266,7 +1266,7 @@ AppKit Gallery has themes, under View > Theme. *Studio* is a dense look for crea
 a calm one to read and write in, beside the look of the system.
 
 `Ui.list` and the other list builders, `Ui.outline`, `Ui.tiles`, `Ui.table_tiles` and `Ui.text_area` take `border: NoBorder`, which leaves
-out AppKit's frame, and a `background` colour.
+out AppKit's frame, and a `background` colour. The header of a table takes an opaque one too.
 
 Text with a colour of the app's own is white on the selected rows of a list that has the keyboard focus, where the accent colour
 could hide it.
