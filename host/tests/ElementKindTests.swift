@@ -126,6 +126,8 @@ enum ElementKindTests {
 
     /// The name in `usual` of what `element` takes without `attribute`, or nil if
     /// Ui.roc always sends the attribute.
+    private static let fieldNames: Set = ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-token-field", "ui-date-picker", "ui-time-picker"]
+
     private static func usualKey(_ element: String, _ attribute: String) -> String? {
         switch (element, attribute) {
         case (_, "width"), (_, "height"): "length"
@@ -145,6 +147,8 @@ enum ElementKindTests {
         case ("ui-drop-zone", "radius"): "drop_radius"
         case ("ui-drop-zone", "outline"): "drop_outline"
         case ("ui-drop-zone", _): nil
+        case (_, "border") where fieldNames.contains(element): "field_border"
+        case (_, "background") where fieldNames.contains(element): "field_background"
         case ("ui-token-field", "style"): "token_style"
         case ("ui-grid", "columns"): "grid_columns"
         case ("ui-form-grid", "columns"): "form_columns"
@@ -735,13 +739,13 @@ enum ElementKindTests {
             case let level as NSLevelIndicator: words.append("\(level.levelIndicatorStyle.rawValue) \(level.warningValue) \(level.criticalValue) \(String(describing: level.fillColor))")
             case let segments as InputSegments: words.append("\(String(describing: segments.selectedSegmentBezelColor))")
             case let picker as NSDatePicker:
-                words.append("\(String(describing: picker.minDate)) \(String(describing: picker.maxDate)) \(picker.datePickerElements.rawValue) \(picker.datePickerStyle.rawValue)")
+                words.append("\(String(describing: picker.minDate)) \(String(describing: picker.maxDate)) \(picker.datePickerElements.rawValue) \(picker.datePickerStyle.rawValue) \(picker.isBezeled) \(picker.drawsBackground) \(picker.backgroundColor) \(picker.textColor)")
             case let well as NSColorWell: words.append("\(well.colorWellStyle.rawValue)")
             case let radio as RadioGroup: words.append("\(radio.vertical)")
             case let search as NSSearchField:
                 words.append("\(search.stringValue) \(search.placeholderString ?? "") \(search.isBezeled) \(search.bezelStyle.rawValue)")
-            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.tokenStyle.rawValue)")
-            case let field as NSTextField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue)")
+            case let field as TokenField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor)) \(field.tokenStyle.rawValue)")
+            case let field as NSTextField: words.append("\(field.placeholderString ?? "") \(field.isBezeled) \(field.bezelStyle.rawValue) \(field.drawsBackground) \(String(describing: field.backgroundColor)) \(String(describing: field.textColor))")
             case let image as NSImageView: words.append("\(String(describing: image.symbolConfiguration).replacing(#/0x[0-9a-f]+/#, with: "")) \(String(describing: image.contentTintColor))")
             case let picture as RocHost.Picture: words.append(picture.scaling)
             case let flow as Flow: words.append("\(flow.metrics)")
@@ -1102,11 +1106,13 @@ enum ElementKindTests {
 
     private static let fieldLayout: Words = [("value", "New value"), ("placeholder", "Placeholder"), ("bezel", "rounded")]
         + controlLayout
+    private static let bare: Words = [("border", "none")]
+    private static let bareColor: Words = [("background", "teal")]
     private static let fieldPaint: Words = controlLabel + [("selection", "0,2")]
 
-    private static func field<V: NSTextField>(_ name: String, _ type: V.Type, extra: Words = [],
+    private static func field<V: NSTextField>(_ name: String, _ type: V.Type, extra: Words = [], paint: Words = [],
                                                verify: @escaping (V) -> Bool = { _ in true }) -> Fixture {
-        Fixture(name, type, layout: fieldLayout + extra, paint: fieldPaint) { host, node, view in
+        Fixture(name, type, layout: fieldLayout + extra, paint: fieldPaint + paint) { host, node, view in
             host.reconcileText()
             return view.stringValue == "New value" && view.placeholderString == "Placeholder"
                 && view.bezelStyle == .roundedBezel
@@ -1116,9 +1122,9 @@ enum ElementKindTests {
 
     private static let fields: [Fixture] = [
         field("text-field", NSTextField.self) { type(of: $0) == NSTextField.self },
-        field("secure-field", NSSecureTextField.self),
+        field("secure-field", NSSecureTextField.self, extra: bare, paint: bareColor) { !$0.isBezeled && $0.backgroundColor == .systemTeal },
         field("search-field", NSSearchField.self) { $0.sendsWholeSearchString },
-        field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")]) {
+        field("combo-box", NSComboBox.self, extra: [("suggestions", "First\nSecond")] + bare, paint: bareColor) {
             $0.objectValues as? [String] == ["First", "Second"]
         },
         Fixture("text-area", NSScrollView.self, layout: [("value", "First line\nSecond line"), ("design", "monospaced"), ("enabled", "false")],
@@ -1129,8 +1135,8 @@ enum ElementKindTests {
                 && editor?.isEditable == false && editor?.isSelectable == false && editor?.isAccessibilityEnabled() == false
                 && editor?.accessibilityLabel() == "Control label"
         },
-        Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout,
-                paint: controlLabel, model: [("completions", "Brown\nBlack")]) { _, _, view in
+        Fixture("token-field", TokenField.self, layout: [("placeholder", "Add tags"), ("tokens", "Blue\nGreen"), ("style", "squared")] + controlLayout + bare,
+                paint: controlLabel + bareColor, model: [("completions", "Brown\nBlack")]) { _, _, view in
             view.tokenStyle == .squared && view.committed == ["Blue", "Green"] && view.placeholderString == "Add tags" && !view.isEnabled
                 && view.accessibilityLabel() == "Control label"
         },
@@ -1175,8 +1181,8 @@ enum ElementKindTests {
                 && view.levelIndicatorStyle == .discreteCapacity && view.isEditable
         },
         Fixture("date-picker", CivilPicker.self,
-                layout: [("min", "2024-02-28"), ("max", "2024-03-02"), ("value", "2024-02-29"), ("style", "field")] + controlLayout,
-                paint: controlLabel) { _, _, view in
+                layout: [("min", "2024-02-28"), ("max", "2024-03-02"), ("value", "2024-02-29"), ("style", "field")] + controlLayout + bare,
+                paint: controlLabel + bareColor) { _, _, view in
             view.showsDate && PickerWire.dateText(PickerWire.day(at: view.dateValue)) == "2024-02-29"
                 && view.minDate != nil && view.maxDate != nil && view.datePickerStyle == .textField && !view.isEnabled
         },

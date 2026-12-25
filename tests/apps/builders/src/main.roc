@@ -50,6 +50,7 @@ main = Engine.program_store(
 		"slider-marks" => slider_marks()
 		"tints" => tints()
 		"choice-looks" => choice_looks()
+		"field-looks" => field_looks()
 		"live-choices" => live_choices()
 		"pickers" => pickers()
 		"toggles" => toggles()
@@ -417,6 +418,59 @@ choice_looks = || {
 					tokens("Plain tokens", PlainSquared),
 				],
 			),
+		],
+	)
+}
+
+## Every field with its bezel, without one, and in colours of the app's own: with a
+## text, with its placeholder, and disabled.
+field_looks : () -> Elem(Engine.StoreRoot(_))
+field_looks = || {
+	on = Engine.const(Bool.True)
+	off = Engine.const(Bool.False)
+	typed = cells.fruit.signal()
+	write = Engine.handle(|text| [cells.fruit.set(text)])
+	prompt = Engine.const("Prompt")
+	width = Fixed(110)
+	fields = |name, border| {
+		named = |kind| Engine.const("${name} ${kind}")
+		day = |kind, style, enabled| Ui.date_picker(cells.picked_date.signal(), { label: named(kind), style, border, enabled, on_change: Engine.handle(|date| [cells.picked_date.set(date)]) })
+		Ui.group_box(
+			{ title: Engine.const(name) },
+			Ui.vstack(
+				{},
+				[
+					Ui.hstack(
+						{},
+						[
+							Ui.text_field(typed, { label: named("text"), border, placeholder: prompt, enabled: on, width, on_input: write }),
+							Ui.text_field("", { label: named("empty"), border, placeholder: prompt, enabled: on, width, on_input: Engine.does([]) }),
+							Ui.text_field(typed, { label: named("off"), border, placeholder: prompt, enabled: off, width, on_input: write }),
+							Ui.secure_field(typed, { label: named("secret"), border, placeholder: prompt, enabled: on, width, on_input: write }),
+							Ui.token_field(Engine.const(["Ash", "Elm"]), { label: named("tokens"), border, style: PlainSquared, placeholder: prompt, enabled: on, width, on_change: Engine.handle(|_| []) }),
+						],
+					),
+					Ui.hstack(
+						{},
+						[
+							Ui.search_field(typed, { label: named("search"), border, placeholder: prompt, enabled: on, width, on_input: write }),
+							Ui.combo_box(typed, { label: named("combo"), border, suggestions: Engine.const(["Apple", "Pear"]), placeholder: prompt, enabled: on, width, on_input: write }),
+							Ui.combo_box("", { label: named("empty combo"), border, suggestions: Engine.const(["Apple", "Pear"]), placeholder: prompt, enabled: on, width, on_input: Engine.does([]) }),
+							day("day", FieldAndStepper, on),
+							day("day off", Field, off),
+							Ui.time_picker(cells.picked_time.signal(), { label: named("time"), style: Field, border, enabled: on, on_change: Engine.handle(|time| [cells.picked_time.set(time)]) }),
+						],
+					),
+				],
+			),
+		)
+	}
+	Ui.vstack(
+		{ padding: All(12) },
+		[
+			fields("Bezel", Bezel),
+			fields("Bare", NoBorder({})),
+			fields("Own", NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xffe8b0 }), background: Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 }) })),
 		],
 	)
 }

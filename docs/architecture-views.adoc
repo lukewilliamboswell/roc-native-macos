@@ -666,6 +666,11 @@ enabled or disabled.
 Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.
 Empty text clears both. A text change alone skips layout.
 
+`border` (fields, pickers)::
+`bezel, none`. AppKit: `isBezeled` and `isBordered`, and `NSComboBox.isButtonBordered`. Without a bezel, `color` is
+the `textColor` and `background` the `backgroundColor`, for which `clear` turns `drawsBackground` off. A `color`
+also gives the placeholder that colour, with the alpha of `secondaryLabelColor`. A search field draws no background.
+
 `style` (token field)::
 `standard, squared, plain-squared`. AppKit: `NSTokenField.tokenStyle`.
 

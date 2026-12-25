@@ -10,6 +10,9 @@
     (type (secure-field "Password") "sailboat7")
     (expect-visible (text "Fair"))
     (choose (combo-box "Font") "New York")
+    (expect-text (combo-box "Font for the client") "New York")
+    (fill (text-field "Client") "Harbour Trust")
+    (expect-tree (text-field "Client") (text-field "Harbour Trust" :border none :color adaptive:1a3359:bfd9ff))
     (screenshot "inputs")
     ; A tag that is there already is not added again.
     (add-token (token-field "Tags") "Print")

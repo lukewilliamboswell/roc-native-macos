@@ -29,6 +29,7 @@ State := [Gallery].{
 	## The details of a project, which Inputs asks for.
 	Project : {
 		name : Str,
+		client : Str,
 		password : Str,
 		font : Str,
 		tags : List(Str),
@@ -43,7 +44,7 @@ State := [Gallery].{
 	launch = GregorianDate.parse("2027-05-03") ?? crash "A day in the calendar."
 
 	new_project : Project
-	new_project = { name: "Harbour", password: "", font: "SF Pro", tags: ["Poster"], typing: "", notes: "", day: State.launch, time: ClockTime.parse("09:30:00") ?? crash "A time of day." }
+	new_project = { name: "Harbour", client: "", password: "", font: "SF Pro", tags: ["Poster"], typing: "", notes: "", day: State.launch, time: ClockTime.parse("09:30:00") ?? crash "A time of day." }
 
 	store = Engine.store(
 		State.Gallery,

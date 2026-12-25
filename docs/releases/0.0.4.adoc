@@ -1241,3 +1241,6 @@ xref:../specs.adoc#what-a-screenshot-shows[what a screenshot shows].
 
 `Ui.dropdown` takes a `bezel`, and `Ui.token_field` a `style`, for a look without the accent colour
 (xref:../ui.adoc#neutral-controls[Without the accent colour]).
+
+Text fields, combo boxes, token fields and date and time pickers take `border: NoBorder(…)`, with colours for the text
+and the background (xref:../ui.adoc#plain-fields[Fields without a bezel]).

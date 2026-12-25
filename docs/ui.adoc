@@ -448,10 +448,10 @@ the table gives a different default. Sizes are in points.
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Engine.Click)` (required), `enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
 | `SubmitProps(ctx)` | as `ButtonProps` without `on_press` and `role` (it is always the default button)
 | Label placement | `label_placement : LabelPlacement ?? Hidden` on text, caret, secure and search fields, combo boxes, text areas, sliders, steppers, level indicators, switches, colour wells, date and time pickers, dropdowns, segmented controls, radio groups, progress bars and spinners
-| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
+| `TextFieldProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, bezel : [Square, Rounded] ?? Square, border : FieldBorder ?? Bezel, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), height, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `CaretFieldProps(ctx)` | `label : Signal(ctx, Str)`, `on_edit : HandlerOf(ctx, TextState)` and `on_select : HandlerOf(ctx, TextRange)` are required. The optional props are the same as on `TextFieldProps(ctx)`.
-| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
-| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
+| `SecureFieldProps(ctx), SearchFieldProps(ctx)` | `label : Signal(ctx, Str)` and `on_input : Handler(ctx)` (required), `placeholder : Signal(ctx, Str) ?? "", border : FieldBorder ?? Bezel, enabled, size : ControlSize ?? Regular, width : Length ?? AtLeast(220), squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
+| `TokenFieldProps(ctx)` | Required `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, List(Str))`. Defaults to `completions: NoCompletions`, `style: Standard`, `border: Bezel`, `placeholder : Signal(ctx, Str) ?? ""`, `enabled: Engine.const(Bool.True)`, `size: Regular`, `width: FillAtLeast(220)`, `squeeze: Standard`, `focus_name: Unnamed` and `label_placement: Hidden`.
 | `TokenCompletions(ctx)` | For `completions: Completing({ matches, on_typing })`, provide `matches : Signal(ctx, List(Str))` in best-first order and `on_typing : Handler(ctx)` to receive the draft text.
 | `ComboBoxProps(ctx)` | The same props and a required `suggestions : Signal(ctx, List(Str))`
 | `TextAreaProps(ctx)` | `label : Signal(ctx, Str)` (required), `on_input : Handler(ctx)` (required), `enabled, design : Design ?? Proportional, digits : Digits ?? Standard, width : Length ?? FillAtLeast(220), height : Length ?? AtLeast(96), focus_name : FocusName(ctx) ?? Unnamed`
@@ -463,8 +463,8 @@ the table gives a different default. Sizes are in points.
 | `SliderProps(ctx)` | `label : Signal(ctx, Str)` (required), `range : Signal(ctx, { min : I64, max : I64 })` and `on_input : HandlerOf(ctx, I64)` (required), `value_of, spoken : Signal(ctx, Str) ?? "", ticks : SliderTicks ?? NoTicks, enabled, size, tint : Tint ?? Standard, width : Length ?? AtLeast(220), squeeze, focus_name : FocusName(ctx) ?? Unnamed`
 | `StepperProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 }), on_change : HandlerOf(ctx, I64)`. Defaults to `step : Signal(ctx, I64) ?? Engine.const(1), ends: Stops, enabled: true, size: Regular`.
 | `LevelIndicatorProps(ctx)` | Required `label : Signal(ctx, Str), range : Signal(ctx, { min : I64, max : I64 })`. Defaults to `style: ContinuousCapacity, warning, critical : Signal(ctx, LevelThreshold) ?? Engine.const(NoThreshold), on_change: Ignored, enabled: true, size: Regular, tint: Standard, width: Auto`.
-| `DatePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, GregorianDate)` (required), `min, max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit), style : DatePickerStyle ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
-| `TimePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, ClockTime)` (required), `precision : [Minutes, Seconds] ?? Minutes, style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
+| `DatePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, GregorianDate)` (required), `min, max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit), style : DatePickerStyle ?? FieldAndStepper, border : FieldBorder ?? Bezel, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
+| `TimePickerProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, ClockTime)` (required), `precision : [Minutes, Seconds] ?? Minutes, style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper, border : FieldBorder ?? Bezel, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `ColorWellProps(ctx)` | `label : Signal(ctx, Str)` and `on_change : HandlerOf(ctx, U32)` (required), `style : ColorWellStyle ?? Standard, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True), size : ControlSize ?? Regular`
 | `Choice` | `{ key : Str, label : Str }`
 | `ChoiceProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : Signal(ctx, List(Choice))` and `on_change : Handler(ctx)` (required), `enabled, bezel : Bezel ?? Push, tint : Tint ?? Standard, size, width, squeeze, focus_name : FocusName(ctx) ?? Unnamed`
@@ -1027,6 +1027,8 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | `ButtonRole` | `Normal, Default` (answers Return, drawn in the accent colour), `Cancel` (answers Escape), `Destructive`
 | `Icon` | `NoIcon` or `Symbol(name)`: an SF Symbol beside a title. The control gives it its colour, size and weight
 | `DateLimit` | `NoLimit` or `Limit(GregorianDate)` for an inclusive bound
+| `FieldBorder` | `Bezel` or `NoBorder(FieldColors)`: see xref:ui.adoc#plain-fields[Fields without a bezel]
+| `FieldColors` | `color : Color ?? Label, background : Color ?? Clear`
 | `TokenStyle` | `Standard`, `Squared`, or `PlainSquared`
 | `DatePickerStyle` | `FieldAndStepper`, `Field`, or `Calendar`
 | `TitleDisplay` | `Visible` or `Hidden`; a hidden title still names the control to VoiceOver, so an icon-only button keeps one: `Ui.button("Remove", { on_press, icon: Symbol("trash"), title_display: Hidden, bezel: Borderless })`
@@ -1142,6 +1144,38 @@ Ui.token_field(tags, { label: "Tags", on_change: save, style: PlainSquared })
   have no room for the title.
 * `style: PlainSquared` draws tokens without a fill, with a comma between them. They are still tokens: the
   user selects, deletes and drags each one as a whole.
+
+[specs="tests/apps/builders/tests/specs/field-looks.scm, examples/design-system/tests/specs/inputs.scm"]
+[#plain-fields]
+==== Fields without a bezel
+
+`text_field`, `caret_field`, `secure_field`, `search_field`, `combo_box`, `token_field`, `date_picker` and
+`time_picker` take `border: NoBorder(…)`. It leaves AppKit's frame out, and with it the accent colour behind the
+arrow of a combo box. `color` is for the text and, in a faint form, for the placeholder. `background` is
+`Clear` unless you give one. Put the field in a `Ui.box` for a colour with a shape and room at its edges:
+
+[source,roc]
+----
+Ui.box(
+    { fill: Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 }), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) },
+    Ui.text_field(client, {
+        label: "Client",
+        on_input: save,
+        border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }),
+    }),
+)
+----
+
+`NoBorder({})` has AppKit's own colours for text. The colours need `NoBorder`, because AppKit fills only a part of
+a field that has a bezel. AppKit still draws these parts itself, for the light or dark
+xref:ui.adoc#window-appearance[appearance of the window]:
+
+* the magnifying glass, the clear button, the arrows of a combo box and the stepper;
+* the text of a date or time that is disabled, and all the text of `Calendar` and `Clock`;
+* the caret, the selected text and the focus ring, which follows the edge of the field and not of the box.
+
+So use a light background in a light window and a dark one in a dark window. A `background` stands only behind the text of a combo
+box, not behind its arrows, and a search field has none, so give those two a box instead.
 
 VoiceOver does not say a colour, so say with a title, a symbol or a value what a tint stands for.
 

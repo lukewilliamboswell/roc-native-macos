@@ -35,7 +35,7 @@ final class PickerKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label": return true
+        case "label", "color", "background": return true
         default: return false
         }
     }
@@ -52,6 +52,7 @@ final class PickerKind: ElementHandler, ElementKind {
             show(n, picker)
         case "min" where picker.showsDate, "max" where picker.showsDate, "value":
             show(n, picker)
+        case "border", "color", "background": showBorder(n, picker)
         case "size":
             host.applyControlSize(picker, value)
         case "enabled":
@@ -67,6 +68,19 @@ final class PickerKind: ElementHandler, ElementKind {
         guard let control = n.view as? NSControl else { return }
         control.target = nil
         control.action = nil
+    }
+
+    private func showBorder(_ n: Node, _ picker: CivilPicker) {
+        let hasBezel = Host.hasBezel(n)
+        guard hasBezel != picker.isBezeled || !hasBezel else { return }
+        let usual = NSDatePicker(frame: .zero)
+        let background = hasBezel || n.attrs["background"] == "clear" ? nil : n.attrs["background"]
+        // AppKit takes the bezel away with the border.
+        picker.isBordered = false
+        picker.isBezeled = hasBezel
+        picker.drawsBackground = background != nil
+        picker.backgroundColor = background.map(Host.color) ?? usual.backgroundColor
+        picker.textColor = hasBezel ? usual.textColor : n.attrs["color"].map(Host.color) ?? usual.textColor
     }
 
     private func show(_ n: Node, _ picker: CivilPicker) {

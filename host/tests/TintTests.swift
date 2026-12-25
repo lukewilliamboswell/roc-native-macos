@@ -77,6 +77,44 @@ enum TintTests {
                 try check(group.buttons.allSatisfy { $0.contentTintColor == nil }, "The tint stayed.")
             }
         },
+        Case("TintTests.aFieldWithoutABezelHasItsColours") {
+            for kind in ["text-field", "secure-field", "search-field", "combo-box", "token-field"] { try withControl(kind) { host, node in
+                let field = try require(node.view as? NSTextField, "Expected a field."), usual = (field.drawsBackground, field.backgroundColor, field.textColor)
+                host.setAttr(node, "placeholder", "Prompt")
+                host.setAttr(node, "color", "adaptive:1a3359:bfd9ff")
+                try check(field.isBezeled && field.textColor == usual.2 && field.placeholderString == "Prompt", "\(kind) has a colour inside its bezel.")
+                host.setAttr(node, "border", "none")
+                try check(!field.isBezeled && !field.isBordered && !field.drawsBackground, "\(kind) kept its bezel or a background.")
+                try check((field as? NSComboBox)?.isButtonBordered != true, "The combo box kept the bezel of its button.")
+                host.setAttr(node, "size", "small")
+                let prompt = try require(field.placeholderAttributedString, "\(kind) has AppKit's placeholder.")
+                try check(prompt.string == "Prompt" && prompt.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == field.font, "The placeholder of \(kind) has another font.")
+                let faint = try require(prompt.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, "\(kind) has no colour for its placeholder.")
+                for (name, word) in [(NSAppearance.Name.aqua, "1a3359"), (.darkAqua, "bfd9ff")] {
+                    let own = try require(ColorWords.rgb(word), "No colour.").usingColorSpace(.sRGB)
+                    var shown: [NSColor?] = [nil, nil]
+                    NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                        shown = [faint.usingColorSpace(.sRGB), own?.withAlphaComponent(NSColor.secondaryLabelColor.usingColorSpace(.sRGB)?.alphaComponent ?? 0)]
+                    }
+                    try check(shown[0] != nil && shown[0]?.redComponent == shown[1]?.redComponent && shown[0]?.alphaComponent == shown[1]?.alphaComponent,
+                              "In \(name.rawValue) the placeholder has \(shown).")
+                }
+                host.setAttr(node, "background", "teal")
+                try check(field.drawsBackground == !(field is NSSearchField) && field.backgroundColor == .systemTeal, "\(kind) has no background.")
+                for name in ["border", "color", "background"] { host.setAttr(node, name, nil) }
+                try check(field.isBezeled && field.drawsBackground == usual.0 && field.backgroundColor == usual.1 && field.textColor == usual.2
+                          && field.placeholderString == "Prompt", "\(kind) kept a colour with its bezel.")
+            } }
+        },
+        Case("TintTests.aPickerWithoutABezelHasItsColours") {
+            for kind in ["date-picker", "time-picker"] { try withControl(kind) { host, node in
+                let picker = try require(node.view as? NSDatePicker, "Expected a picker."), usual = (picker.drawsBackground, picker.backgroundColor, picker.textColor)
+                for (name, word) in [("border", "none"), ("color", "purple"), ("background", "teal")] { host.setAttr(node, name, word) }
+                try check(!picker.isBezeled && picker.drawsBackground && picker.backgroundColor == .systemTeal && picker.textColor == .systemPurple, "\(kind) has not its colours.")
+                host.setAttr(node, "border", nil)
+                try check(picker.isBezeled && picker.drawsBackground == usual.0 && picker.backgroundColor == usual.1 && picker.textColor == usual.2, "\(kind) kept a colour with its bezel.")
+            } }
+        },
         Case("TintTests.aLevelKeepsTheColoursOfItsLimits") {
             try withControl("level") { host, node in
                 let level = try require(node.view as? NSLevelIndicator, "Expected a level.")

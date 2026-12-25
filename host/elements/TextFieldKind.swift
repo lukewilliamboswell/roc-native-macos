@@ -46,7 +46,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection": return true
+        case "label", "selection", "color", "background": return true
         default: return false
         }
     }
@@ -133,18 +133,80 @@ extension Host {
         switch name {
         case "value", "selection": updateText(n)
         case "label": applyControlLabel(field, value)
-        case "placeholder": field.placeholderString = value
-        case "size": applyControlSize(field, value)
+        case "placeholder": showPlaceholder(field, n)
+        case "border":
+            showBorder(field, n)
+            showPlaceholder(field, n)
+            (field as? TokenField)?.forgetLines()
+        case "color":
+            showBorder(field, n)
+            showPlaceholder(field, n)
+        case "background": showBorder(field, n)
+        case "size":
+            applyControlSize(field, value)
+            showPlaceholder(field, n)
         case "enabled": applyControlEnabled(field, n, value)
         case "bezel":
-            field.isBezeled = true
             switch value ?? (field is NSSearchField ? "rounded" : "square") {
             case "square": field.bezelStyle = .squareBezel
             case "rounded": field.bezelStyle = .roundedBezel
             case let other: fatal("text field bezel \(other) is not square or rounded")
             }
+            showBorder(field, n)
         default: return false
         }
         return true
+    }
+
+    /// Whether an app leaves the bezel of a field out. Only then does it give colours.
+    static func hasBezel(_ n: Node) -> Bool {
+        switch n.attrs["border"] ?? "bezel" {
+        case "bezel": return true
+        case "none": return false
+        case let other: fatal("field border \(other) is not bezel or none")
+        }
+    }
+
+    private func showBorder(_ field: NSTextField, _ n: Node) {
+        let combo = field as? NSComboBox
+        if Self.hasBezel(n) {
+            guard !field.isBezeled else { return }
+            combo?.isButtonBordered = true
+            field.isBezeled = true
+            field.drawsBackground = !(field is NSSearchField)
+            field.backgroundColor = field is NSSecureTextField ? .controlBackgroundColor : .textBackgroundColor
+            field.textColor = .controlTextColor
+        } else {
+            let background = n.attrs["background"] ?? "clear"
+            combo?.isButtonBordered = false
+            field.isBezeled = false
+            field.isBordered = false
+            // AppKit draws none behind a search field, whatever it is told.
+            field.drawsBackground = background != "clear" && !(field is NSSearchField)
+            field.backgroundColor = Self.color(background)
+            field.textColor = n.attrs["color"].map(Self.color) ?? .controlTextColor
+        }
+    }
+
+    /// AppKit's placeholder can't be read on every background, so with a colour for the
+    /// text it has that colour, as faint as a secondary label is beside a label.
+    private func showPlaceholder(_ field: NSTextField, _ n: Node) {
+        let text = n.attrs["placeholder"]
+        guard !Self.hasBezel(n), let color = n.attrs["color"].map(Self.color), let text, let font = field.font else {
+            field.placeholderString = text
+            return
+        }
+        field.placeholderAttributedString = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: Self.faint(color)])
+    }
+
+    private static func faint(_ color: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            var shown = color
+            appearance.performAsCurrentDrawingAppearance {
+                guard let own = color.usingColorSpace(.sRGB), let usual = NSColor.secondaryLabelColor.usingColorSpace(.sRGB) else { return }
+                shown = own.withAlphaComponent(own.alphaComponent * usual.alphaComponent)
+            }
+            return shown
+        }
     }
 }

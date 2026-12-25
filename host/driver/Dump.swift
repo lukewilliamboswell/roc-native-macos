@@ -292,10 +292,10 @@ extension WindowHost {
         case let field as TokenField:
             let label = Host.quote(n.controlLabel)
             let tokens = field.committed.map(Host.quote).joined(separator: " ")
-            return ("\(name) \(label) :tokens (\(tokens))\(looks(n, ["style": "standard"]))\(field.isEnabled ? "" : " :enabled #f")", [])
+            return ("\(name) \(label) :tokens (\(tokens))\(looks(n, Self.fieldLook.merging(["style": "standard"]) { own, _ in own }))\(field.isEnabled ? "" : " :enabled #f")", [])
         case let f as NSTextField where n.name == "ui-secure-field":
             let label = Host.quote(n.controlLabel)
-            return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")", [])
+            return ("\(name) \(label) :filled \(f.stringValue.isEmpty ? "#f" : "#t")\(looks(n, Self.fieldLook))", [])
         case let f as NSTextField:
             var selection = ""
             if n.attrs["selection"] != nil, let editor = f.currentEditor() as? NSTextView,
@@ -303,12 +303,12 @@ extension WindowHost {
                 let range = ScalarSelection(range: editor.selectedRange(), in: editor.string)
                 selection = " :selection (\(range.start) \(range.end))"
             }
-            return ("\(name) \(Host.quote(f.stringValue))\(selection)", [])
+            return ("\(name) \(Host.quote(f.stringValue))\(selection)\(looks(n, Self.fieldLook))", [])
         case let picker as CivilPicker:
             let label = Host.quote(n.controlLabel)
             let field = picker.showsDate ? "date" : "time"
             let disabled = picker.isEnabled ? "" : " :enabled #f"
-            return ("\(name) \(label) :\(field) \(picker.observation())\(disabled)", [])
+            return ("\(name) \(label) :\(field) \(picker.observation())\(looks(n, Self.fieldLook))\(disabled)", [])
         case let well as NSColorWell:
             let label = Host.quote(n.controlLabel)
             let value = Host.colorWellText(well.color) ?? ""
@@ -374,6 +374,8 @@ extension WindowHost {
 
     /// The look attributes among `usual`'s keys whose value is not the
     /// usual one, as ` :name value …`, so a dump shows what the app styled.
+    private static let fieldLook = ["border": "bezel", "color": "label", "background": "clear"]
+
     private func tint(_ n: Node) -> String { looks(n, ["tint": "standard"]) }
 
     func looks(_ n: Node, _ usual: [String: String]) -> String {

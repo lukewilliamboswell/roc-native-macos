@@ -12,6 +12,7 @@ Inputs := [].{
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	view = || Samples.page([
 		Samples.group("One line", [lines()]),
+		Samples.group("In colours of the app’s own", [plain()]),
 		Samples.group("Several words or lines", [longer()]),
 		Samples.group("Dates and times", [dates()]),
 	])
@@ -60,6 +61,24 @@ Inputs := [].{
 					Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font", suggestions: Engine.const(["SF Pro", "SF Mono", "New York", "Avenir Next", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled() }),
 					Ui.empty(),
 				]),
+			],
+		)
+	}
+
+	## Without its bezel a field shows the box behind it, which gives it a colour, a
+	## shape and room at its edges. Both colours have a form for light and for dark,
+	## because AppKit draws the arrows for the appearance of the window.
+	plain : () -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	plain = || {
+		now = State.cells.project.signal()
+		ink = Adaptive({ light: 0x1a3359, dark: 0xbfd9ff })
+		around = |field| Ui.box({ fill: Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 }), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) }, field)
+		Ui.hstack(
+			{ spacing: 12 },
+			[
+				around(Ui.text_field(now.map(|{ client, .. }| client), { label: "Client", placeholder: "Client", border: NoBorder({ color: ink }), on_input: change(|held, client| { ..held, client }), enabled: Samples.enabled(), width: Fixed(200) })),
+				around(Ui.combo_box(now.map(|{ font, .. }| font), { label: "Font for the client", border: NoBorder({ color: ink }), placeholder: "Font", suggestions: Engine.const(["SF Pro", "New York", "Georgia"]), on_input: change(|held, font| { ..held, font }), enabled: Samples.enabled(), width: Fixed(160) })),
 			],
 		)
 	}

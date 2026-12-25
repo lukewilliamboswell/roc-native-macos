@@ -1707,6 +1707,18 @@ Ui := [].{
 	## `Hidden` names the control for VoiceOver. `Above` and `Leading` also show the label beside it.
 	LabelPlacement : [Hidden, Above, Leading]
 
+	## The frame of a field. `Bezel` is AppKit's own, with AppKit's colours.
+	## `NoBorder` leaves it out, and only then do the colours apply, because AppKit
+	## doesn't fill the whole of a field that has a bezel.
+	FieldBorder : [Bezel, NoBorder(FieldColors)]
+
+	## The colours of a field without a border. The placeholder has a faint form
+	## of `color`. With `Clear`, what lies behind the field shows through.
+	FieldColors := {
+		color : Color ?? Label,
+		background : Color ?? Clear,
+	}
+
 	## A single-line text field; `on_input` receives the text on every edit.
 	TextFieldProps(ctx) := {
 		label : Signal(ctx, Str),
@@ -1716,6 +1728,7 @@ Ui := [].{
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : [Square, Rounded] ?? Square,
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		height : Length ?? Auto,
@@ -1741,6 +1754,7 @@ Ui := [].{
 					},
 					usual.field_bezel,
 				)
+				|> add_field_border(props.border)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -1768,6 +1782,7 @@ Ui := [].{
 		style : TokenStyle ?? Standard,
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 		width : Length ?? FillAtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -1785,6 +1800,7 @@ Ui := [].{
 				UiWords.parse_token_lines(word))))
 			|> add_set("style", token_style_word(props.style), usual.token_style)
 			|> add_set_s("placeholder", props.placeholder, usual.placeholder)
+			|> add_field_border(props.border)
 			|> add_control(props.enabled, props.size)
 		wrap_labeled(
 			labeled,
@@ -1819,6 +1835,7 @@ Ui := [].{
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
 		bezel : [Square, Rounded] ?? Square,
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		height : Length ?? Auto,
@@ -1855,6 +1872,7 @@ Ui := [].{
 					},
 					usual.field_bezel,
 				)
+				|> add_field_border(props.border)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -1867,6 +1885,7 @@ Ui := [].{
 		on_input : Handler(ctx),
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -1878,7 +1897,7 @@ Ui := [].{
 		labelled_field(
 			"ui-secure-field",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			NoSuggestions,
 		)
 
@@ -1890,6 +1909,7 @@ Ui := [].{
 		on_input : Handler(ctx),
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -1901,7 +1921,7 @@ Ui := [].{
 		labelled_field(
 			"ui-search-field",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			NoSuggestions,
 		)
 
@@ -1914,6 +1934,7 @@ Ui := [].{
 		on_input : Handler(ctx),
 		placeholder : Signal(ctx, Str) ?? "",
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 		width : Length ?? AtLeast(220),
 		squeeze : Squeeze ?? Standard,
@@ -1925,7 +1946,7 @@ Ui := [].{
 		labelled_field(
 			"ui-combo-box",
 			value,
-			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
+			{ label: props.label, label_placement: props.label_placement, on_input: props.on_input, placeholder: props.placeholder, border: props.border, enabled: props.enabled, size: props.size, width: props.width, squeeze: props.squeeze, focus_name: props.focus_name },
 			Suggesting(props.suggestions),
 		)
 
@@ -2260,6 +2281,7 @@ Ui := [].{
 		max : Signal(ctx, DateLimit) ?? Engine.const(NoLimit),
 		style : DatePickerStyle ?? FieldAndStepper,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 	}
 
@@ -2283,6 +2305,7 @@ Ui := [].{
 				|> add_set_s("min", props.min.map(date_limit_word), usual.limit)
 				|> add_set_s("max", props.max.map(date_limit_word), usual.limit)
 				|> add_set("style", style, usual.picker_style)
+				|> add_field_border(props.border)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -2296,6 +2319,7 @@ Ui := [].{
 		precision : [Minutes, Seconds] ?? Minutes,
 		style : [FieldAndStepper, Field, Clock] ?? FieldAndStepper,
 		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+		border : FieldBorder ?? Bezel,
 		size : ControlSize ?? Regular,
 	}
 
@@ -2320,6 +2344,7 @@ Ui := [].{
 					ClockTime.parse(word) ?? crash "Ui.time_picker: host sent invalid time ${Str.inspect(word)}")))
 				|> add_set("style", style, usual.picker_style)
 				|> add_set("precision", precision, usual.precision)
+				|> add_field_border(props.border)
 				|> add_control(props.enabled, props.size),
 		)
 	}
@@ -3893,6 +3918,8 @@ usual = {
 	ticks: "none",
 	field_bezel: "square",
 	token_style: "standard",
+	field_border: "bezel",
+	field_background: "clear",
 	placement: "leading",
 	step: "1",
 	stepper_ends: "stops",
@@ -4186,7 +4213,7 @@ button_attrs = |role, own, props|
 		|> add_frame({ width: props.width, height: props.height, squeeze: props.squeeze })
 		|> add_focus(props.focus_name)
 
-FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
+FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Signal(ctx, Str), border : Ui.FieldBorder, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
 ## The text of a field and the edits the user makes to it, as one pair, so
 ## that text stored as it was typed is not sent back to the field.
@@ -4199,6 +4226,7 @@ labelled_field = |name, value, props, suggestions| {
 	attrs = control_attrs(labeled, 1)
 		.append(edited_text(value, props.on_input))
 		|> add_set_s("placeholder", props.placeholder, usual.placeholder)
+		|> add_field_border(props.border)
 		|> add_control(props.enabled, props.size)
 	wrap_labeled(
 		labeled,
@@ -4207,6 +4235,17 @@ labelled_field = |name, value, props, suggestions| {
 			Suggesting(words) => attrs.append(Engine.attr_s("suggestions", words.map(UiWords.lines)))
 		},
 	)
+}
+
+## Add the frame of a field, and its colours when it has none.
+add_field_border : List(Engine.Attr(ctx)), Ui.FieldBorder -> List(Engine.Attr(ctx))
+add_field_border = |attrs, border| match border {
+	Bezel => attrs
+	NoBorder({ color, background }) =>
+		attrs
+			|> add_set("border", "none", usual.field_border)
+			|> add_set("color", color_word(color), usual.color)
+			|> add_set("background", color_word(background), usual.field_background)
 }
 
 token_style_word : Ui.TokenStyle -> Str

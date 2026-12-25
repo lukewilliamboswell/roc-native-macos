@@ -70,7 +70,7 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection": return true
+        case "label", "selection", "color", "background": return true
         default: return false
         }
     }
