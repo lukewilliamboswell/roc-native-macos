@@ -19,6 +19,8 @@
     (expect-tree (slider "Opacity") (slider :value 80.0 :tint adaptive:00756a:2fd6c3))
     (focus (list "Categories"))
     (menu "View" "Theme" "System")
+    ; The sidebar is new too, for its tint, and Tab goes back to it.
+    (press "Tab")
     (expect-focused (list "Categories"))
     (expect-checked (switch "Samples enabled") false)
     (expect-disabled (slider "Opacity") true)

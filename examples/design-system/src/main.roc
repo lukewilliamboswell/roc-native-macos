@@ -119,24 +119,26 @@ sidebar = || {
 	Engine.when(
 		found.map(|entries| entries.is_empty()),
 		|| Ui.vstack({ padding: All(16), width: Fill }, [Samples.text(State.cells.search.signal().map(|typed| "No control matches “${typed.trim()}”."), |theme| theme.type.summary)]),
-		|| Ui.list(
-			{ label: "Categories", style: SourceList, focus_name: Named("categories"), width: Fill, height: Fill },
-			Engine.each(
-				found.map(|entries| Engine.Rows.distinct(entries, |{ entry, .. }| entry.title)),
-				|line| {
-					item = line.item()
-					Ui.row(
-						{
-							selected: item.map2(State.cells.category.signal(), |{ entry, .. }, chosen| if (entry.category == chosen) Selected else Unselected),
-							on_select: Engine.handle_by(item, |{ entry, .. }, _| State.show(entry.category)),
-						},
-						[
-							Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image_s(Catalog.about(shown).symbol, State.cells.theme.signal().map(|name| { color: Theme.named(name).palette.symbol }))),
-							Ui.text(item.map(|{ entry, .. }| entry.title), {}),
-							Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { ..Theme.in_row.quiet, style: Caption1 }),
-						],
-					)
-				},
+		|| Samples.themed(
+			|theme| Ui.list(
+				{ label: "Categories", style: SourceList, tint: theme.rows.tint, min_row_height: theme.rows.least_height, focus_name: Named("categories"), width: Fill, height: Fill },
+				Engine.each(
+					found.map(|entries| Engine.Rows.distinct(entries, |{ entry, .. }| entry.title)),
+					|line| {
+						item = line.item()
+						Ui.row(
+							{
+								selected: item.map2(State.cells.category.signal(), |{ entry, .. }, chosen| if (entry.category == chosen) Selected else Unselected),
+								on_select: Engine.handle_by(item, |{ entry, .. }, _| State.show(entry.category)),
+							},
+							[
+								Engine.switch(item.map(|{ entry, .. }| entry.category), Catalog.all, |shown| Ui.image_s(Catalog.about(shown).symbol, State.cells.theme.signal().map(|name| { color: Theme.named(name).palette.symbol }))),
+								Ui.text(item.map(|{ entry, .. }| entry.title), {}),
+								Ui.text(item.map(|{ matching, .. }| Str.join_with(matching, ", ")), { ..Theme.in_row.quiet, style: Caption1 }),
+							],
+						)
+					},
+				),
 			),
 		),
 	)

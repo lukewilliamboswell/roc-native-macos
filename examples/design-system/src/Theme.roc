@@ -52,7 +52,7 @@ Theme := {
 
 	## How a list, an outline and tiles stand on the page: in AppKit’s frame, or up to
 	## the edges of a box of the theme, whose fill is their background too. The tint is that
-	## of the selected rows, on which AppKit writes in white. Tiles have the tint of `control`,
+	## of the selected rows, also in the sidebar, on which AppKit writes in white. Tiles have the tint of `control`,
 	## because it is a ring around them. `grid` has the lines between rows, and no row is lower
 	## than `least_height`.
 	rows : { frame : [Native, Framed(Ui.BoxProps)], border : Ui.AreaBorder, background : Ui.Color, grid : Ui.GridLines, tint : Ui.Tint, least_height : U32, padding : Ui.Insets },
