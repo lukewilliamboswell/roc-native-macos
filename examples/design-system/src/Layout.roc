@@ -69,7 +69,7 @@ Layout := [].{
 		{
 			label: "Parts of the document",
 			size: theme.control.size,
-			tint: theme.control.tint,
+			tint: theme.control.bezel,
 			choices: Ui.choices(["Page", "Text", "Export"]),
 			on_change: sample.set_value(|held, page| { ..held, page }),
 			page: |key| Ui.text(

@@ -39,7 +39,7 @@ Collections := [].{
 							Ui.spacer(),
 							Ui.segmented(
 								State.cells.layout.signal().map(|layout| if (layout == AsList) "List" else "Tiles"),
-								{ label: "Show the palette as", size: theme.control.size, tint: theme.control.tint, choices: Engine.const(Ui.choices(["List", "Tiles"])), on_change: Engine.handle(|key| [State.cells.layout.set(if (key == "List") AsList else AsTiles)]) },
+								{ label: "Show the palette as", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["List", "Tiles"])), on_change: Engine.handle(|key| [State.cells.layout.set(if (key == "List") AsList else AsTiles)]) },
 							),
 							Ui.button(
 								"Add Colour",

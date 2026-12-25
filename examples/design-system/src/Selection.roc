@@ -81,7 +81,7 @@ Selection := [].{
 				]),
 				Ui.form_row([
 					Samples.label(theme, "View"),
-					Ui.segmented(now.map(|{ view: shown, .. }| shown), { label: "View", size: theme.control.size, tint: theme.control.tint, choices: Engine.const(Ui.choices(["Canvas", "Outline", "Preview"])), on_change: sample.set_value(|held, shown| { ..held, view: shown }), enabled: Samples.enabled() }),
+					Ui.segmented(now.map(|{ view: shown, .. }| shown), { label: "View", size: theme.control.size, tint: theme.control.bezel, choices: Engine.const(Ui.choices(["Canvas", "Outline", "Preview"])), on_change: sample.set_value(|held, shown| { ..held, view: shown }), enabled: Samples.enabled() }),
 				]),
 				Ui.form_row([
 					Samples.label(theme, "Units"),

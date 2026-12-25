@@ -29,7 +29,7 @@ Buttons := [].{
 	roles = |theme, sample| Ui.wrap(
 		{},
 		[("Export", Default), ("Duplicate", Normal), ("Cancel", Cancel), ("Delete", Destructive)].map(
-			|(title, role)| Ui.button(Engine.const(title), { role, size: theme.control.size, tint: if (role == Default) theme.control.main else Standard, on_press: did(sample, title), enabled: Samples.enabled() }),
+			|(title, role)| Ui.button(Engine.const(title), { role, size: theme.control.size, tint: if (role == Default) theme.control.bezel else Standard, on_press: did(sample, title), enabled: Samples.enabled() }),
 		),
 	)
 
@@ -46,20 +46,21 @@ Buttons := [].{
 		]),
 	)
 
-	## The colour marks what belongs together here. AppKit picks a title that can be
-	## read on it, and each control still says in words what it does.
+	## The colour marks what belongs together here. AppKit writes a
+	## white or a black title on it, and each control still says in words what it does.
 	tints : Theme, Engine.State(ctx, Sample) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	tints = |theme, sample| {
 		tint = Tinted(theme.palette.brand)
+		bezel_tint = Tinted(theme.palette.brand_bezel)
 		size = theme.control.size
 		now = sample.signal()
 		Ui.wrap(
 			{ spacing_x: theme.space.controls, spacing_y: theme.space.controls },
 			[
-				Ui.button("Publish", { tint, size, on_press: did(sample, "Publish"), enabled: Samples.enabled() }),
+				Ui.button("Publish", { tint: bezel_tint, size, on_press: did(sample, "Publish"), enabled: Samples.enabled() }),
 				Ui.button("Favourite", { tint, size, bezel: Borderless, icon: Symbol("star.fill"), on_press: did(sample, "Favourite"), enabled: Samples.enabled() }),
-				Ui.segmented(now.map(|{ span, .. }| span), { label: "Span", tint, size, choices: Engine.const(Ui.choices(["Day", "Week", "Month"])), on_change: sample.set_value(|held, span| { ..held, span }), enabled: Samples.enabled() }),
+				Ui.segmented(now.map(|{ span, .. }| span), { label: "Span", tint: bezel_tint, size, choices: Engine.const(Ui.choices(["Day", "Week", "Month"])), on_change: sample.set_value(|held, span| { ..held, span }), enabled: Samples.enabled() }),
 				Ui.slider(now.map(|{ volume, .. }| volume), { label: "Volume", tint, size, range: Engine.const({ min: 0, max: 100 }), on_input: sample.set_value(|held, volume| { ..held, volume }), enabled: Samples.enabled(), width: Fixed(140) }),
 				Ui.level_indicator(now.map(|{ volume, .. }| volume), { label: "Loudness", tint, size, range: Engine.const({ min: 0, max: 100 }), enabled: Samples.enabled(), width: Fixed(100) }),
 			],

@@ -55,7 +55,7 @@ Appearance := [].{
 						{
 							label: "Size",
 							size: theme.control.size,
-							tint: theme.control.tint,
+							tint: theme.control.bezel,
 							choices: Engine.const([{ key: "compact", label: "Compact" }, { key: "standard", label: "Standard" }, { key: "any", label: "Any" }]),
 							on_change: change(|look, key| { ..look, limits: State.limits_from(key) ?? look.limits }),
 						},

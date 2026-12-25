@@ -8,7 +8,7 @@ Theme := {
 	## The colours of text on a group, of the lines, and of what a sign says. `raised`
 	## is the ground of a panel that stands out, `brand` the one colour of the app’s own, and
 	## `board` has the two of a chequered sheet.
-	palette : { secondary : Ui.Color, line : Ui.Color, raised : Ui.Color, brand : Ui.Color, danger : Ui.Color, symbol : Ui.Color, board : { one : Ui.Color, other : Ui.Color } },
+	palette : { secondary : Ui.Color, line : Ui.Color, raised : Ui.Color, brand : Ui.Color, brand_bezel : Ui.Color, danger : Ui.Color, symbol : Ui.Color, board : { one : Ui.Color, other : Ui.Color } },
 
 	## The texts, by what they are for.
 	type : {
@@ -42,9 +42,9 @@ Theme := {
 	## How a field without a bezel draws its text, and the box that gives it an edge.
 	field : { border : Ui.FieldBorder, box : Ui.BoxProps },
 
-	## The size of the controls, the tint of those that show a value or a choice, and
-	## the tint of the main action.
-	control : { size : Ui.ControlSize, tint : Ui.Tint, main : Ui.Tint },
+	## The size of the controls, the tint of those that show a value, and
+	## the tint of the main action and of a chosen segment, which have a title on it.
+	control : { size : Ui.ControlSize, tint : Ui.Tint, bezel : Ui.Tint },
 }.{
 
 	Name : [System, Studio]
@@ -87,7 +87,7 @@ Theme := {
 ## AppKit’s own look. It follows the accent colour and every setting of the person.
 system : Theme
 system = {
-	palette: { secondary: SecondaryLabel, line: Separator, raised: TextBackground, brand: Purple, danger: Red, symbol: Accent, board: { one: ControlBackground, other: UnderPageBackground } },
+	palette: { secondary: SecondaryLabel, line: Separator, raised: TextBackground, brand: Purple, brand_bezel: Purple, danger: Red, symbol: Accent, board: { one: ControlBackground, other: UnderPageBackground } },
 	type: {
 		title: { style: LargeTitle, weight: Bold },
 		summary: { color: SecondaryLabel, overflow: Wrap, width: Fill },
@@ -108,7 +108,7 @@ system = {
 	card: { border: Line({ color: Separator, width: 1 }) },
 	tag: { radius: 10, padding: Axes({ horizontal: 10, vertical: 3 }), border: Line({ color: Separator, width: 1 }) },
 	field: { border: NoBorder({ color: Adaptive({ light: 0x1a3359, dark: 0xbfd9ff }) }), box: { fill: Solid(Adaptive({ light: 0xd6e6ff, dark: 0x1a3359 })), radius: 8, padding: Each({ top: 6, leading: 10, bottom: 6, trailing: 10 }) } },
-	control: { size: Regular, tint: Standard, main: Standard },
+	control: { size: Regular, tint: Standard, bezel: Standard },
 }
 
 ## A tool for pictures and sound: dark first, dense, with small text in quiet greys
@@ -117,7 +117,7 @@ studio : Theme
 studio = {
 	quiet = Ui.TextProps.{ style: Subheadline, color: of(studio_shades.secondary) }
 	{
-		palette: { secondary: of(studio_shades.secondary), line: of(studio_shades.line), raised: of(studio_shades.raised), brand: of(studio_shades.brand), danger: of(studio_shades.danger), symbol: of(studio_shades.brand), board: { one: of(studio_shades.panel), other: of(studio_shades.raised) } },
+		palette: { secondary: of(studio_shades.secondary), line: of(studio_shades.line), raised: of(studio_shades.raised), brand: of(studio_shades.brand), brand_bezel: of(studio_shades.bezel), danger: of(studio_shades.danger), symbol: of(studio_shades.brand), board: { one: of(studio_shades.panel), other: of(studio_shades.raised) } },
 		type: {
 			title: { style: Title2, weight: Semibold, color: of(studio_shades.label) },
 			summary: { ..quiet, overflow: Wrap, width: Fill },
@@ -138,7 +138,7 @@ studio = {
 		card: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 10, vertical: 6 }) },
 		tag: { fill: Solid(of(studio_shades.raised)), radius: 4, padding: Axes({ horizontal: 8, vertical: 3 }) },
 		field: { border: NoBorder({ color: of(studio_shades.label) }), box: { fill: Solid(of(studio_shades.raised)), border: Line({ color: of(studio_shades.line), width: 1 }), radius: 4, padding: Axes({ horizontal: 8, vertical: 4 }) } },
-		control: { size: Small, tint: Tinted(of(studio_shades.brand)), main: Tinted(of(studio_shades.brand)) },
+		control: { size: Small, tint: Tinted(of(studio_shades.brand)), bezel: Tinted(of(studio_shades.bezel)) },
 	}
 }
 
@@ -149,7 +149,7 @@ of : Shade -> Ui.Color
 of = |shade| Adaptive(shade)
 
 ## The window keeps AppKit’s grey, so the panels are what a person looks at.
-studio_shades : { panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, danger : Shade }
+studio_shades : { panel : Shade, raised : Shade, line : Shade, label : Shade, secondary : Shade, brand : Shade, bezel : Shade, danger : Shade }
 studio_shades = {
 	panel: { light: 0xFAFAFB, dark: 0x1E1E20 },
 	raised: { light: 0xEDEEF0, dark: 0x2C2C30 },
@@ -157,6 +157,7 @@ studio_shades = {
 	label: { light: 0x1C1C1F, dark: 0xEDEDF0 },
 	secondary: { light: 0x55565E, dark: 0xA9A9B2 },
 	brand: { light: 0x00756A, dark: 0x2FD6C3 },
+	bezel: { light: 0x00756A, dark: 0x0A8074 },
 	danger: { light: 0xC4281C, dark: 0xFF7369 },
 }
 
@@ -173,6 +174,12 @@ can_read = |texts, grounds| texts.all(
 expect {
 	{ panel, raised, label, secondary, brand, danger, .. } = studio_shades
 	can_read([label, secondary, brand, danger], [panel, window]) and can_read([label, secondary], [raised])
+}
+
+## AppKit writes a white title on the bezel in both looks, and the bezel stands out from the panel.
+expect {
+	{ panel, bezel, .. } = studio_shades
+	can_read([{ light: 0xFFFFFF, dark: 0xFFFFFF }], [bezel]) and Palette.contrast(bezel.light, panel.light) >= 3 and Palette.contrast(bezel.dark, panel.dark) >= 3
 }
 
 expect Theme.names.all(|name| Theme.from_word(Theme.word(name)) == Ok(name)) and Theme.from_word("Neon") == Err(UnknownTheme("Neon"))
