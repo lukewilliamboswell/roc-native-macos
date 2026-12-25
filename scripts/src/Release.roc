@@ -214,13 +214,25 @@ Release := [].{
 		"| [${name}](examples/${name}/README.md) | ${cell} | [The examples](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#browse-examples) |"
 	}
 
+	## The name and bundle identifier of an example that has no `macos.json` in
+	## the checkout, because `init` writes one for each new app.
+	scaffold_metadata : Str -> { name : Str, id : Str }
+	scaffold_metadata = |name| {
+		display_name = match name {
+			"starter" => "Music"
+			"counter" => "Counter"
+			_ => name
+		}
+		{ name: display_name, id: "dev.roc.native.${name}" }
+	}
+
 	## The archive copy gets default metadata while the checkout lacks its own.
 	example_metadata : Str, Str -> Str
 	example_metadata = |name, version| {
-		display_name = if (name == "starter") "Music" else name
+		given = Release.scaffold_metadata(name)
 		\\{
-		\\  "name": "${display_name}",
-		\\  "id": "dev.roc.native.${name}",
+		\\  "name": "${given.name}",
+		\\  "id": "${given.id}",
 		\\  "version": "${version}",
 		\\  "category": "public.app-category.utilities",
 		\\  "copyright": "© Roc native macOS contributors"
@@ -724,13 +736,13 @@ expect Release.number_part("0.2.0-rc1") == "0.2.0" and Release.number_part("0.2.
 ## The archive index uses a README's first sentence and keeps the Markdown table intact.
 expect Release.example_row("counter", "Count by hand. Reset as needed.") == "| [counter](examples/counter/README.md) | Count by hand. | [The examples](https://lukewilliamboswell.github.io/roc-native-macos/examples.html#browse-examples) |"
 
-## The Music scaffold uses its app name in the archive and its directory for the bundle ID.
+## A scaffold uses its app name in the archive and its directory for the bundle ID.
 expect {
 	music = Release.example_metadata("starter", "0.0.1")
 	counter = Release.example_metadata("counter", "0.0.1")
 	music.contains("\"name\": \"Music\"")
 		and music.contains("\"id\": \"dev.roc.native.starter\"")
-		and counter.contains("\"name\": \"counter\"")
+		and counter.contains("\"name\": \"Counter\"")
 }
 
 suite_path = "examples/counter/src/main.roc"

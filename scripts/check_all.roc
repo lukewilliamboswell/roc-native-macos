@@ -474,7 +474,7 @@ pins! = || {
 	# walker also sees ignored files. Skip build products and local worktrees.
 	policies = [
 		Jobs.step("roc-policy", ["check", "--root", "."]),
-		Jobs.step("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**"]),
+		Jobs.step("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**", "--exclude", "**/.macos/**"]),
 		Jobs.step("python3", ["tests/tool/host_timings.py"]),
 		Jobs.step("python3", ["tests/tool/roc_code.py"]),
 	]

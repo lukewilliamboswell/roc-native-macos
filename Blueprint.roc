@@ -48,6 +48,8 @@ roc_docs_program = Fetch("roc-docs", Recipes.file("https://github.com/lukewillia
 repository_policy = {
 	schema_version: 2,
 	roots: ["platform", "examples", "bench", "glue", "cli", "scripts", "tests"],
+	# The app tool's build output, whose development bundles are symlinks.
+	exclude: ["**/.macos/**"],
 	profiles: [{ name: "repository", path: "scripts/repository-policy.roc.txt", definition: "profile", sha256: "9ba410a28f7d711a41ad250e55af4e11d96594e99058ef529aa7fdbaeb4222bd" }],
 	rules: [{ id: "tooling/pin", kind: CompilerPin, include: ["scripts/**/*.roc"], value: tooling.compiler }],
 	overrides: [],
@@ -129,8 +131,9 @@ config = [
 	# The producer of the macOS linker inputs (scripts/link_inputs.roc):
 	# `-- build DIR`, `-- stubs DIR`, `-- fingerprint`.
 	Task("link-inputs", [Use("dev"), Run(["scripts/link_inputs.roc", "--"])]),
-	# One example from the checkout, `roc src/main.roc` in its directory,
-	# bringing the host up to date first (scripts/example.roc):
+	# One example from the checkout as an app with its name and icon, through
+	# the app tool's `dev --bundle`, bringing the host up to date first
+	# (scripts/example.roc):
 	# `-- NAME`, such as `blueprint run example -- counter`.
 	Task("example", [Use("dev"), Run(["scripts/example.roc", "--"])]),
 	Task("test-models", [Use("dev"), Run(["scripts/models.roc", "--"])]),

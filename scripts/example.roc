@@ -2,7 +2,6 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	roc: "0.1.0",
-	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
@@ -10,19 +9,22 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
-import tool.VariantFiles
+import src/Meta
+import src/Release
 
-## The `example` task: start one example from the checkout, as `roc src/main.roc`
-## from the example's directory, so it finds its `assets/` and reloads as
-## you save:
+## The `example` task: start one example from the checkout as an app, with its
+## name and icon in the Dock:
 ##
 ##     blueprint run example -- counter
 ##
 ## It first makes the linker inputs from this checkout's catalog, so it needs no
 ## linker-input release, and brings the platform's host for this Mac up to date
-## with them (`scripts/build.roc -- --platform --native --link-inputs DIR`). It
-## runs the `roc` on PATH, the release pinned by Blueprint. With no name, or a
-## name that is not an example, it lists the examples.
+## with them (`scripts/build.roc -- --platform --native --link-inputs DIR`). Then
+## the checkout's app tool takes over, as `dev --bundle` in the example's
+## directory: it builds `.macos/dev/<name>.app` and starts it, and Command-R
+## rebuilds and relaunches it. The tool runs with the `roc` on PATH, the release
+## pinned by Blueprint. With no name, or a name that is not an example, it lists
+## the examples.
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
 	args = raw.map(OsStr.display).drop_if(|arg| arg == "--")
@@ -49,10 +51,16 @@ main! = |raw| {
 		Stderr.line!("example: the platform did not build")?
 		return Err(Exit(1))
 	}
-	selection = VariantFiles.select_in!("examples/${name}", DevCmd, DefaultVariant)?
-	VariantFiles.verify!(selection)?
-	Stdout.line!("example: roc src/main.roc in examples/${name}")?
-	ran = Cmd.new("roc").args(["src/main.roc"]).cwd(Path.utf8("examples/${name}")).inherit_stdio().run!()?
+	directory = Path.utf8("examples/${name}")
+	# A scaffold example gets its macos.json from `init` or a release.
+	metadata = if Path.exists!(directory.join(Meta.file))? {
+		[]
+	} else {
+		given = Release.scaffold_metadata(name)
+		["--name", given.name, "--id", given.id]
+	}
+	Stdout.line!("example: dev --bundle in examples/${name}")?
+	ran = Cmd.new("roc").args(["../../cli/main.roc", "--", "dev", "--bundle"].concat(metadata).map(OsStr.from_str)).cwd(directory).inherit_stdio().run!()?
 	match ran.status {
 		Exited(0) => Ok({})
 		Exited(code) => Err(Exit(code))

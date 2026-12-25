@@ -54,8 +54,10 @@ the release's prebuilt host, with no checkout and no Xcode.
 For contributors building from source, Blueprint runs one example from the
 checkout. It first brings the host for this Mac up to date, with linker stubs
 made from the checkout's own catalog, so it needs no linker-input release. Then it
-selects the example's configuration as `dev` does and runs `roc src/main.roc` in
-the example's directory, so the example finds its `assets/` and reloads as you save. Name no example to list them. With Nix,
+runs the checkout's app tool in the example's directory, as
+xref:develop.adoc#develop-inside-the-bundle[`dev --bundle`]. The example starts as
+`.macos/dev/<name>.app`, with its name and icon in the Dock, and Command-R rebuilds
+and relaunches it after you save. Name no example to list them. With Nix,
 Blueprint needs no install, but the host still needs Xcode 26.3:
 
 [source,sh]
