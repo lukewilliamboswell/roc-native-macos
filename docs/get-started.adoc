@@ -128,7 +128,7 @@ signal level from the analysis subscription. See
 xref:controls.adoc#show-a-measured-level[Show a measured level].
 
 A preset may carry its own Metal shaders
-(xref:ui.adoc#shaders[Shaders]) with params bound to the sound: fifteen
+(xref:ui.adoc#shaders[Shaders]) with params bound to the sound: sixteen
 built-ins, twelve of them shaded presets, with
 Orb Garden the default, and each preset's layers its Core Graphics
 fallback, where the window says "Simple visuals". The editor shows a

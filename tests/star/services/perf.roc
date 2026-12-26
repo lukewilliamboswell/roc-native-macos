@@ -1,5 +1,5 @@
 app [target] {
-	engine: "../../../../wt-signals-0f18e430/engine/main.roc",
+	engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst",
 	pf: "../../../build/star/platform/test.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }

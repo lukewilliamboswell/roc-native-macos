@@ -80,8 +80,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
         host.forgetTextControl(n)
         guard let field = n.view as? NSTextField else { return }
         field.delegate = nil
-        field.target = nil
-        field.action = nil
+        detachControl(n)
     }
 
     @objc func searchAction(_ field: NSSearchField) {

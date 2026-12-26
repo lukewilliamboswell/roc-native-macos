@@ -258,27 +258,61 @@ package final class FolderListing: ExclusiveResource, Sendable {
     static func encode(_ count: Int, from bytes: UnsafeRawBufferPointer, withHidden: Bool) -> [UInt8] {
         var entries: [UInt8] = [], unreadable = 0, hidden = 0, listed = 0
         entries.reserveCapacity(bytes.count)
+        let headerSize = MemoryLayout<UInt32>.size + MemoryLayout<attribute_set_t>.size
         var start = 0
         for _ in 0..<count {
-            var at = start
-            func take<Value: BitwiseCopyable>(_: Value.Type) -> Value {
+            guard bytes.count - start >= headerSize else {
+                unreadable += 1
+                break
+            }
+            let length = Int(bytes.loadUnaligned(fromByteOffset: start, as: UInt32.self))
+            guard length >= headerSize, bytes.count - start >= length else {
+                unreadable += 1
+                break
+            }
+            let entryStart = start
+            let entryEnd = entryStart + length
+            start = entryEnd
+            var at = entryStart
+            func take<Value: BitwiseCopyable>(_: Value.Type) -> Value? {
+                guard entryEnd - at >= MemoryLayout<Value>.size else { return nil }
                 defer { at += MemoryLayout<Value>.size }
                 return bytes.loadUnaligned(fromByteOffset: at, as: Value.self)
             }
-            let length = Int(take(UInt32.self)), has = take(attribute_set_t.self)
-            func hasCommon(_ attribute: UInt32) -> Bool { has.commonattr & attribute != 0 }
-            let error = hasCommon(UInt32(ATTR_CMN_ERROR)) ? take(UInt32.self) : 0
-            var name: String?
-            if hasCommon(UInt32(ATTR_CMN_NAME)) {
-                let place = at, reference = take(attrreference_t.self)
-                // Its length counts the zero at the end.
-                let first = place + Int(reference.attr_dataoffset), end = first + Int(reference.attr_length)
-                if first >= at, first < end, end <= start + length { name = String(validating: bytes[first..<end - 1], as: UTF8.self) }
+            guard take(UInt32.self) != nil, let has = take(attribute_set_t.self) else {
+                unreadable += 1
+                continue
             }
-            let type = hasCommon(UInt32(ATTR_CMN_OBJTYPE)) ? take(UInt32.self) : nil
-            let flags = hasCommon(UInt32(ATTR_CMN_FLAGS)) ? take(UInt32.self) : 0
-            let size = has.fileattr & UInt32(ATTR_FILE_DATALENGTH) != 0 ? take(Int64.self) : nil
-            start += length
+            func hasCommon(_ attribute: UInt32) -> Bool { has.commonattr & attribute != 0 }
+            let error: UInt32? = hasCommon(UInt32(ATTR_CMN_ERROR)) ? take(UInt32.self) : 0
+            var name: String?
+            var nameOK = true
+            if hasCommon(UInt32(ATTR_CMN_NAME)) {
+                let place = at
+                guard let reference = take(attrreference_t.self) else {
+                    unreadable += 1
+                    continue
+                }
+                // Its length counts the zero at the end.
+                let offset = Int(reference.attr_dataoffset), refLength = Int(reference.attr_length)
+                if offset >= 0, refLength > 0, entryEnd - place >= offset {
+                    let first = place + offset
+                    if first >= at, entryEnd - first >= refLength {
+                        name = String(validating: bytes[first..<(first + refLength - 1)], as: UTF8.self)
+                    } else {
+                        nameOK = false
+                    }
+                } else {
+                    nameOK = false
+                }
+            }
+            let type: UInt32?? = hasCommon(UInt32(ATTR_CMN_OBJTYPE)) ? take(UInt32.self).map(Optional.some) : Optional.some(nil)
+            let flags: UInt32? = hasCommon(UInt32(ATTR_CMN_FLAGS)) ? take(UInt32.self) : 0
+            let size: Int64?? = has.fileattr & UInt32(ATTR_FILE_DATALENGTH) != 0 ? take(Int64.self).map(Optional.some) : Optional.some(nil)
+            guard let error, nameOK, let type, let flags, let size else {
+                unreadable += 1
+                continue
+            }
 
             let isFile = type == VREG.rawValue
             guard error == 0, let name, let type, !isFile || (size ?? -1) >= 0 else {

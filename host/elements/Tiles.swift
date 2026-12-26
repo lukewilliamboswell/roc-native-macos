@@ -539,15 +539,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     }
 
     func selectionWord(for row: Node) -> String? {
-        guard let host, let shown = host.shownNode(row.lazy?.template.root ?? row), shown.name == "ui-tile" else { return nil }
-        if let lazy = row.lazy {
-            for (index, hole) in lazy.template.holes.enumerated() where hole.attr == "selected" {
-                var target = lazy.template.root
-                for offset in hole.path { target = target.children[offset] }
-                if target === shown { return lazy.values[index] }
-            }
-        }
-        return shown.attrs["selected"]
+        host?.rowAttribute("selected", for: row, named: "ui-tile")
     }
 
     func isSelectable(_ row: Node) -> Bool {

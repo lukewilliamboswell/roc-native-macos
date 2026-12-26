@@ -7,14 +7,15 @@ import Hosted
 import WaitHost
 
 ## Saving a file where the user chooses, the files an app stores between
-## launches, and building a file in a worker task's job (design.md, "Workers"). A job
+## launches, and building a file in a worker task's job (see
+## docs/architecture-services.adoc, "Workers"). A job
 ## reads the files it was sent, and writes to a builder, with methods
 ## (`file.read!(...)`, `out.append!(...)`, `out.finish!()`): those files
 ## and builders carry the job's effects. Opening a builder has no file to
 ## carry them, so it is the one effect a task calls through this module.
 ##
 ## `Files` is part of the platform alone. An app module that imports it
-## builds for the browser and as the native spec runner, which serve the
+## builds for macOS and as the native spec runner, which serve the
 ## effects, but not into a fuzz target, which depends on the engine as a
 ## package: a target fuzzes such an app's pure parts instead.
 Files := [].{
@@ -179,9 +180,8 @@ Files := [].{
 	pick_files : PickFilesProps -> Engine.Ask(PickFilesResult, PickFilesError)
 	pick_files = GivenInternal.pick_files
 
-	## A folder that the user chose, or one inside it. Its methods are at
-	## `FolderInternal.Folder`: `name`, and in a worker task's job `entries`,
-	## `open_file!` and `open_folder!`.
+	## A folder that the user chose, or one inside it. Its methods are `name`,
+	## and in a worker task's job `entries`, `open_file!` and `open_folder!`.
 	Folder : FolderInternal.Folder
 
 	## Whether `folder.entries` lists the entries that Finder hides.
@@ -308,20 +308,7 @@ Files := [].{
 	stored! = |key| {
 		_ = Hosted.stored!(key.to_utf8())
 		_ = WaitHost.stored!()
-		handle = Hosted.mint!()
-		token = Box.unbox(handle)
-		match Hosted.answer_stored!(token) {
-			0 => {
-				size = Hosted.size!(token)
-				mime = Str.from_utf8(Hosted.mime!(token)) ?? crash "internal: a file's media type is not UTF-8"
-				Ok(FileInternal.stored_in_job(Effects.job, handle, { name: key, mime, size }))
-			}
-			3 => Err(Unavailable)
-			6 => Err(Missing)
-			7 => Err(TooManyHandles)
-			8 => Err(KeyTooLong)
-			status => crash "internal: Files.stored! received unexpected host status ${status.to_str()}"
-		}
+		finish_opened!("Files.stored!", key)
 	}
 
 	## As `asset`, in a worker job, and not in a preparation. A name that leads to no file
@@ -330,18 +317,13 @@ Files := [].{
 	asset! = |path| {
 		_ = Hosted.asset!(path.to_utf8())
 		_ = WaitHost.stored!()
-		handle = Hosted.mint!()
-		token = Box.unbox(handle)
-		match Hosted.answer_stored!(token) {
-			0 => {
-				size = Hosted.size!(token)
-				mime = Str.from_utf8(Hosted.mime!(token)) ?? crash "internal: a file's media type is not UTF-8"
-				name = path.split_on("/").last() ?? path
-				Ok(FileInternal.stored_in_job(Effects.job, handle, { name, mime, size }))
-			}
-			3 => Err(Unavailable)
-			7 => Err(TooManyHandles)
-			status => crash "internal: Files.asset! received unexpected host status ${status.to_str()}"
+		name = path.split_on("/").last() ?? path
+		match finish_opened!("Files.asset!", name) {
+			Ok(file) => Ok(file)
+			Err(Unavailable) => Err(Unavailable)
+			Err(TooManyHandles) => Err(TooManyHandles)
+			Err(Missing) => crash "internal: Files.asset! received unexpected host status 6"
+			Err(KeyTooLong) => crash "internal: Files.asset! received unexpected host status 8"
 		}
 	}
 
@@ -356,5 +338,23 @@ Files := [].{
 			8 => Err(KeyTooLong)
 			status => crash "internal: Files.remove! received unexpected host status ${status.to_str()}"
 		}
+	}
+}
+
+finish_opened! : Str, Str => Try(FileInternal.File, [KeyTooLong, Missing, TooManyHandles, Unavailable])
+finish_opened! = |what, name| {
+	handle = Hosted.mint!()
+	token = Box.unbox(handle)
+	match Hosted.answer_stored!(token) {
+		0 => {
+			size = Hosted.size!(token)
+			mime = Str.from_utf8(Hosted.mime!(token)) ?? crash "internal: a file's media type is not UTF-8"
+			Ok(FileInternal.stored_in_job(Effects.job, handle, { name, mime, size }))
+		}
+		3 => Err(Unavailable)
+		6 => Err(Missing)
+		7 => Err(TooManyHandles)
+		8 => Err(KeyTooLong)
+		status => crash "internal: ${what} received unexpected host status ${status.to_str()}"
 	}
 }

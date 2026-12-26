@@ -112,7 +112,10 @@ Cases := [].{
 			# Only a wait that the recording could not explain runs again, and
 			# only when nothing else failed.
 			{ capture, judged, result: { outcome, reported, held, shots, stderr } } = if (first.judged.unsure) judged_run!(run, path, observing)? else first
-			$kept = $kept.append({ file: SpecFile.source_file(spec), held: first.result.held }).append({ file: SpecFile.source_file(spec), held })
+			if first.judged.unsure {
+				$kept = $kept.append({ file: SpecFile.source_file(spec), held: first.result.held })
+			}
+			$kept = $kept.append({ file: SpecFile.source_file(spec), held })
 			measurements = match outcome {
 				Measured(lines) => lines
 				_ => []

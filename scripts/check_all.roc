@@ -2123,18 +2123,6 @@ run_with! = |command, shown| {
 	}
 }
 
-compare_str : Str, Str -> [Before, Same, After]
-compare_str = |a, b| compare_bytes(a.to_utf8(), b.to_utf8())
-
-compare_bytes : List(U8), List(U8) -> [Before, Same, After]
-compare_bytes = |a, b|
-	match (a, b) {
-		([], []) => Same
-		([], _) => Before
-		(_, []) => After
-		([x, .. as xs], [y, .. as ys]) => if (x < y) Before else if (x > y) After else compare_bytes(xs, ys)
-	}
-
 note! : Str => {}
 note! = |line| Stdout.line!(line) ?? {}
 

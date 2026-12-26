@@ -67,11 +67,7 @@ private final class FolderCall: WaitingCall {
         }
         let bytes: [UInt8] = switch found {
         case .file(let file):
-            minted(file, .file) {
-                Wire.putU64(&$0, file.size)
-                Wire.putStr(&$0, file.name)
-                Wire.putStr(&$0, file.mime)
-            }
+            minted(file, .file) { file.putMetadata(into: &$0) }
         case .folder(let folder): minted(folder, .folder) { Wire.putStr(&$0, folder.name) }
         case .piece(let piece, let listing?): minted(listing, .listing) { $0 += piece }
         case .piece(let piece, nil): [0] + piece

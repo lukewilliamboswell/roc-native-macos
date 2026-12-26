@@ -76,11 +76,7 @@ final class ButtonKind: ElementHandler, ElementKind {
         if let button = n.view as? NSButton { host.showTitle(button, n) }
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func pressed(_ sender: NSButton) {
         guard let host else { return }
@@ -106,18 +102,9 @@ extension Host {
         case "submit":
             setRole(button, n, n.attrs["role"] ?? "normal")
         case "icon":
-            let icon = value ?? "none"
-            if icon == "none" {
-                button.image = nil
-            } else if icon.hasPrefix("symbol:") {
-                let symbol = String(icon.dropFirst("symbol:".count))
-                button.image = symbolImage(symbol)
-            } else {
-                fatal("icon \(icon) is not none or symbol:NAME")
-            }
+            button.image = Self.iconImage(value)
         case "title-display":
-            let word = value ?? "visible"
-            guard word == "visible" || word == "hidden" else { fatal("title display \(word) is not visible or hidden") }
+            Self.validateTitleDisplay(value)
         case "size":
             applyControlSize(button, n, value)
         case "enabled":
@@ -191,7 +178,19 @@ extension Host {
     /// The title that the app gave a button, whether the button shows it or not.
     static func title(of button: NSButton, _ n: Node) -> String { hidesTitle(button, n) ? n.buttonTitle : button.title }
 
-    private static func hidesTitle(_ button: NSButton, _ n: Node) -> Bool {
+    static func iconImage(_ value: String?) -> NSImage? {
+        let icon = value ?? "none"
+        if icon == "none" { return nil }
+        if icon.hasPrefix("symbol:") { return symbolImage(String(icon.dropFirst("symbol:".count))) }
+        fatal("icon \(icon) is not none or symbol:NAME")
+    }
+
+    static func validateTitleDisplay(_ value: String?) {
+        let word = value ?? "visible"
+        guard word == "visible" || word == "hidden" else { fatal("title display \(word) is not visible or hidden") }
+    }
+
+    static func hidesTitle(_ button: NSButton, _ n: Node) -> Bool {
         button.bezelStyle == .helpButton || n.attrs["title-display"] == "hidden"
     }
 }

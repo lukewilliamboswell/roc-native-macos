@@ -90,11 +90,7 @@ final class DropdownKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func chose(_ sender: Popup) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)], let choice = sender.chosen else { return }

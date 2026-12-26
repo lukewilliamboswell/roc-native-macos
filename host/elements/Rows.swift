@@ -166,6 +166,33 @@ extension RowContainer {
     func select(_ row: Node) { select(row, gesture: .plain) }
 }
 
+extension Host {
+    /// Apply `"opening-height"`, and on windowed row containers (`ui-list`,
+    /// `ui-tiles`) `"window-start"` and `"view-rows"`.
+    func setRowWindowAttr(_ box: Box & RowContainer, _ n: Node, _ name: String, _ value: String?, element: String,
+                          windowed: Bool = true) -> Bool {
+        switch name {
+        case "opening-height":
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? type(of: box).usualOpeningHeight
+            return true
+        case "window-start" where windowed:
+            let text = value ?? ""
+            guard let at = UInt32(text) else { fatal("\(element) window-start \(text) is not a row number") }
+            box.rowModel.windowStart(Int(at), owner: n)
+            markChildren(n)
+            return true
+        case "view-rows" where windowed:
+            let text = value ?? ""
+            guard let count = UInt32(text) else { fatal("\(element) view-rows \(text) is not a row count") }
+            box.rowModel.viewRows(Int(count))
+            markChildren(n)
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 /// The row views of a table, used again in an order that depends only on what
 /// the table showed. AppKit's own order differs from run to run.
 @MainActor

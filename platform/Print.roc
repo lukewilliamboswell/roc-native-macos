@@ -69,12 +69,15 @@ Print := [].{
 		## or the job more than its `maxOutputBytes`. Nothing is appended then.
 		append! : Builder, List(Print.Block) => Try({}, [TooLarge])
 		append! = |Builder.({ out }), blocks| {
-			bytes = blocks.fold([], |so_far, block| write_block(so_far, U64.highest, block))
-			if FileInternal.built_size!(out) + bytes.len() > max_built {
-				Err(TooLarge)
-			} else {
-				out.append!(bytes)
+			room = max_built.minus_saturated(FileInternal.built_size!(out))
+			var $bytes = []
+			for block in blocks {
+				$bytes = write_block($bytes, room, block)
+				if $bytes.len() > room {
+					return Err(TooLarge)
+				}
 			}
+			out.append!($bytes)
 		}
 
 		## The document with everything that was appended, in order.

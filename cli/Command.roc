@@ -420,7 +420,7 @@ Command := [].{
 	## Why a field's value is refused.
 	bad_field : Str, Str, [File, Flag] -> Str
 	bad_field = |field, value, from| {
-		given = "${Command.source(field, from)}, \"${value}\","
+		given = "${Command.source(field, from)}, ${Command.quote(value)},"
 		match field {
 			"id" => "${given} is not a bundle identifier: it needs two or more parts separated by dots, made of letters, digits and hyphens, such as com.example.counter."
 			"version" => "${given} is not a version: write one to three whole numbers separated by dots, such as 1.2.0, with no v, and optionally a pre-release suffix, such as 1.2.0-beta.1."
@@ -491,18 +491,18 @@ Command := [].{
 				{ code: 1, text: "${Meta.file}'s sandbox lists ${Str.inspect(value)} on line ${U64.to_str(line)}, which ${reason}." }
 			}
 			SandboxUnsigned => { code: 1, text: "${Meta.file} sets `sandbox`, and only a signature turns the App Sandbox on, but neither codesign nor rcodesign is on PATH: install rcodesign, or package on a Mac." }
-			BadSignTool(tool) => { code: 1, text: "MACOS_SIGN_TOOL is \"${tool}\", and the signing tools are codesign and rcodesign: set it to one of them, or unset it to use the one here." }
+			BadSignTool(tool) => { code: 1, text: "MACOS_SIGN_TOOL is ${Command.quote(tool)}, and the signing tools are codesign and rcodesign: set it to one of them, or unset it to use the one here." }
 			SignToolMissing(tool) => { code: 1, text: "MACOS_SIGN_TOOL names ${tool}, which is not ${if (tool == "codesign") "here: codesign is on Macs only" else "on PATH"}: install it, or unset MACOS_SIGN_TOOL." }
 			NoDeveloperId(why) => { code: 1, text: "Signing with a Developer ID needs your certificate: ${why}. `${Command.tool_name} package --help` describes it." }
-			NoP12File(path) => { code: 1, text: "MACOS_SIGN_P12 names ${path}, and there is no such file: it is the path of your Developer ID Application certificate, exported as a .p12 file." }
+			NoP12File(path) => { code: 1, text: "MACOS_SIGN_P12 names ${Command.quote(path)}, and there is no such file: it is the path of your Developer ID Application certificate, exported as a .p12 file." }
 			NoP12Password => { code: 1, text: "MACOS_SIGN_P12 names a certificate, but MACOS_SIGN_P12_PASSWORD is not set: set it to the password the .p12 file was exported with." }
 			NoNotaryKey(missing) => { code: 1, text: "Notarizing needs an App Store Connect API key, and ${Str.join_with(missing, ", ")} ${if (missing.len() == 1) "is" else "are"} not set. `${Command.tool_name} package --help` describes them." }
-			NoNotaryKeyFile(path) => { code: 1, text: "MACOS_NOTARY_KEY names ${path}, and there is no such file: set it to your API key's .p8 file, or to the file's contents." }
+			NoNotaryKeyFile(path) => { code: 1, text: "MACOS_NOTARY_KEY names ${Command.quote(path)}, and there is no such file: set it to your API key's .p8 file, or to the file's contents." }
 			NotaryToolMissing => { code: 1, text: "Notarizing from the keychain uses xcrun notarytool, which is not on PATH: install Xcode's command line tools (xcode-select --install), or sign with MACOS_SIGN_P12 and rcodesign instead." }
-			BadSourceDateEpoch(text) => { code: 1, text: "SOURCE_DATE_EPOCH is \"${text}\", which is not a number of seconds since 1970: set it to one, such as the last commit's time (git log -1 --format=%ct), or unset it." }
+			BadSourceDateEpoch(text) => { code: 1, text: "SOURCE_DATE_EPOCH is ${Command.quote(text)}, which is not a number of seconds since 1970: set it to one, such as the last commit's time (git log -1 --format=%ct), or unset it." }
 			StepFailed(shown) => { code: 1, text: "Packaging stopped: `${shown}` failed, with its report above." }
 			CannotZip(why) => { code: 1, text: "package could not zip the app: roc-zip refused it with ${why}." }
-			NoReleaseVersion(ref) => { code: 1, text: "ci package needs a version, and this run has none: it is for ${ref}, not a tag such as v1.0.0. Push a tag, or give one with --version or RELEASE_VERSION." }
+			NoReleaseVersion(ref) => { code: 1, text: "ci package needs a version, and this run has none: it is for ${Command.quote(ref)}, not a tag such as v1.0.0. Push a tag, or give one with --version or RELEASE_VERSION." }
 			PartialNotaryKey(missing) => { code: 1, text: "Some of the notary key's secrets are set, but not ${Str.join_with(missing, " or ")}: set all three to notarize, or none to sign without notarizing." }
 			BadP12Base64 => { code: 1, text: "MACOS_SIGN_P12_BASE64 is not base64: set it to the .p12 file's base64, as `base64 -i developer-id.p12` prints it." }
 			NoRcodesignHere => { code: 1, text: "Signing here needs rcodesign, and it is not released for this system: install it and put it on PATH." }
@@ -573,7 +573,7 @@ Command := [].{
 			BadIcon(UnsupportedSize(size)) => { code: 1, text: "assets/icon.png is ${U32.to_str(size)} pixels square, and an app's icon is 16, 32, 64, 128, 256, 512 or 1024: make it 1024 by 1024 pixels." }
 			BadIcon(NotIcns) => { code: 1, text: "assets/icon.icns is not an .icns file, so it cannot be the app's icon: use a 1024 by 1024 pixel assets/icon.png instead." }
 			ToolInstallManifestMissing => { code: 1, text: "Install this release with `roc install macos URL` from its release notes before running `${Command.tool_name} init`." }
-			InitWouldOverwrite(path) => { code: 1, text: "${path} already exists, so init changed nothing: it only creates files that are not there yet. Choose a new directory, for example `${Command.tool_name} init my-app`." }
+			InitWouldOverwrite(path) => { code: 1, text: "${Command.quote(path)} already exists, so init changed nothing: it only creates files that are not there yet. Choose a new directory, for example `${Command.tool_name} init my-app`." }
 			InvalidVariant({ name, available }) => { code: 2, text: "Invalid config variant ${Command.quote(name)} (${Command.variants(available)})." }
 			UnknownVariant({ name, available }) => { code: 1, text: "Config variant ${Command.quote(name)} is unavailable (${Command.variants(available)})." }
 			DevelopmentVariant(name) => { code: 1, text: "Packaging refuses the development config variant ${Command.quote(name)}, so choose a shipping variant." }

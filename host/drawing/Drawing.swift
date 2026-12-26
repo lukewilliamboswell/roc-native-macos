@@ -977,12 +977,7 @@ package final class DrawingSurface: NSView {
         let size = (width: Int((width * scale).rounded(.up)), height: Int((height * scale).rounded(.up)))
         if bitmaps.isEmpty || size != historySize || scale != historyScale {
             bitmaps = (0..<2).compactMap { _ in
-                let c = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: size.width * 4,
-                                  space: DrawingSurface.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-                // Points, from the top-left corner, y down.
-                c?.translateBy(x: 0, y: Double(size.height))
-                c?.scaleBy(x: scale, y: -scale)
-                return c
+                DrawingSurface.makeBitmapContext(width: size.width, height: size.height, scale: scale)
             }
             if bitmaps.count != 2 { fatal("could not make a \(size.width)x\(size.height) history bitmap for a drawing surface") }
             historySize = size
@@ -1128,11 +1123,7 @@ package final class DrawingSurface: NSView {
         guard let metal, warpProgram != nil || compositeProgram != nil else { return nil }
         let target = MetalTarget(renderer: metal.renderer, width: width, height: height, scale: 2)
         let w = Double(width) / 2, h = Double(height) / 2
-        var m = Mapping(scale: 1, dx: 0, dy: 0)
-        if let space {
-            let s = min(w / space.width, h / space.height)
-            m = Mapping(scale: s, dx: (w - space.width * s) / 2, dy: (h - space.height * s) / 2)
-        }
+        let m = DrawingSurface.mapping(space: space, width: w, height: h)
         var sum = 0.0, most = 0.0
         let start = FrameClock.shared.now
         for i in 0..<frames {
@@ -1347,12 +1338,26 @@ package final class DrawingSurface: NSView {
         layoutMetal()
     }
 
-    /// The scene's units in this view's points.
-    func mapping() -> Mapping {
+    /// A flipped (top-left origin, y down) premultiplied RGBA8 sRGB bitmap context scaled in points.
+    nonisolated static func makeBitmapContext(width: Int, height: Int, scale: Double) -> CGContext? {
+        guard let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        c.translateBy(x: 0, y: Double(height))
+        c.scaleBy(x: scale, y: -scale)
+        return c
+    }
+
+    /// Map a scene's coordinate space into a rectangle of `width` by `height` points.
+    static func mapping(space: CGRect?, width: Double, height: Double) -> Mapping {
         guard let space else { return Mapping(scale: 1, dx: 0, dy: 0) }
-        let width = Double(bounds.width), height = Double(bounds.height)
         let s = min(width / space.width, height / space.height)
         return Mapping(scale: s, dx: (width - space.width * s) / 2 - space.minX * s, dy: (height - space.height * s) / 2 - space.minY * s)
+    }
+
+    /// The scene's units in this view's points.
+    func mapping() -> Mapping {
+        DrawingSurface.mapping(space: space, width: Double(bounds.width), height: Double(bounds.height))
     }
 
     /// Whether the surface shows its frame as one picture that can move.
@@ -1638,11 +1643,8 @@ package final class DrawingSurface: NSView {
         let scale = 2.0
         let width = Double(bounds.width), height = Double(bounds.height)
         let px = max(1, Int((width * scale).rounded(.up))), py = max(1, Int((height * scale).rounded(.up)))
-        guard let c = CGContext(data: nil, width: px, height: py, bitsPerComponent: 8, bytesPerRow: px * 4,
-                                space: DrawingSurface.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let c = DrawingSurface.makeBitmapContext(width: px, height: py, scale: scale)
         else { fatal("could not make a bitmap to probe a drawing surface") }
-        c.translateBy(x: 0, y: Double(py))
-        c.scaleBy(x: scale, y: -scale)
         drawing(into: c) {
             if showsPicture {
                 layer?.render(in: c)

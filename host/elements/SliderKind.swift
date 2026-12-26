@@ -146,11 +146,7 @@ final class SliderKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     /// The value is meant for what the slider was about when the person set it.
     @objc func slid(_ sender: InputSlider) {

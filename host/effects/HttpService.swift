@@ -180,7 +180,7 @@ final class HttpService: ServiceHandler {
                 return context.answer(request, HttpFailure.tooManyHandles.payload, .last(.failed))
             }
             var body = head.bytes
-            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+            file.putMetadata(into: &body)
             context.answer(request, tag: 21, body, handles: [handle], .last(.ok))
         }
     }

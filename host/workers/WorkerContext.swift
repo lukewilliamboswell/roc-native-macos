@@ -5,6 +5,19 @@ import RocABI
 import RocHost
 import Synchronization
 
+/// Protocol status bytes shared across worker hosted functions (docs/wire-numbers.adoc).
+enum WorkerAnswer {
+    static let wrongContext: UInt8 = 254
+    static let notGranted: UInt8 = 253
+    static let closed: UInt8 = 48
+
+    static func number(_ status: UInt8, _ value: Int) -> [UInt8] {
+        var bytes = [status]
+        Wire.putU64(&bytes, UInt64(value))
+        return bytes
+    }
+}
+
 /// The platform's hosted functions, which glue/SwiftGlue.roc exports as the
 /// `roc_task_*` symbols. Each family adds its own in Hosted<Family>.swift. A
 /// function that the glue declares and no family has is a compile error.

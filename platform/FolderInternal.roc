@@ -224,6 +224,9 @@ decode_entries = |bytes| {
 		$list = $list.append({ name, kind, is_hidden })
 		$at = next
 	}
+	if $at != bytes.len() {
+		crash "contract: trailing bytes in folder listing"
+	}
 	{ list: $list, unreadable: count(bytes, 0), hidden: count(bytes, 4) }
 }
 
@@ -232,7 +235,13 @@ pick_outcome = |outcome| match outcome {
 	Refused => Err(Refused)
 	Answered({ tag: 253, payload: [], handles: [] }) => Err(NotGranted)
 	Answered({ tag: 42, payload: [], handles: [] }) => Ok(Canceled)
-	Answered({ tag: 76, payload, handles: [handle] }) if HandleWire.kind(handle) == FolderInternal.kind => Ok(PickedFolder(FolderInternal.held(handle, text(payload, 0).0)))
+	Answered({ tag: 76, payload, handles: [handle] }) if HandleWire.kind(handle) == FolderInternal.kind => {
+		(name, end) = text(payload, 0)
+		if end != payload.len() {
+			crash "contract: trailing bytes in chosen folder name"
+		}
+		Ok(PickedFolder(FolderInternal.held(handle, name)))
+	}
 	Answered({ tag: 13, payload: [code], handles: [] }) => match code {
 		3 => Err(Unavailable)
 		7 => Err(TooManyHandles)

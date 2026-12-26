@@ -340,7 +340,7 @@ Run `blueprint run check -- pins` to check the URLs and the full gate to
 exercise the package with the platform compiler. Make the changes in one
 commit. Keep dependencies used only by an app in its own header.
 
-The platform imports the roc-signals 0.10.0 engine package as `engine`.
+The platform imports the roc-signals 0.11.0 engine package as `engine`.
 A platform can expose only its own modules. To let an app write
 `import pf.Engine`, `scripts/src/Facade.roc` generates `platform/Engine.roc`
 from the package's `Engine` and the platform's `HostEffects`, `Boot`,

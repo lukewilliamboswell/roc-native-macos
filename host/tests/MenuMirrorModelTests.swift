@@ -41,7 +41,7 @@ enum MenuMirrorModelTests {
             let close = file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
             close.tag = -1
             let labels = Dictionary(uniqueKeysWithValues: [header, close].map { (ObjectIdentifier($0), MenuBarDump.Label($0)) })
-            standard = Menus.StandardBar(bar: bar, slots: ["file": .init(menu: file, anchor: close)], items: labels)
+            standard = Menus.StandardBar(bar: bar, slots: [.file: .init(menu: file, anchor: close)], items: labels)
         }
 
         func close() {
@@ -511,7 +511,7 @@ enum MenuMirrorModelTests {
         bar.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = window
         let zoom = window.addItem(withTitle: "Zoom", action: nil, keyEquivalent: "")
         window.addItem(withTitle: "Bring All to Front", action: nil, keyEquivalent: "")
-        let mirror = Menus.Mirror(standard: .init(bar: bar, slots: ["window": .init(menu: window, anchor: zoom, afterAnchor: true)], items: [:]),
+        let mirror = Menus.Mirror(standard: .init(bar: bar, slots: [.window: .init(menu: window, anchor: zoom, afterAnchor: true)], items: [:]),
                                   blocked: { _ in false }, dispatch: { _, _ in true })
         defer { mirror.retire() }
         func node(_ name: String, in parent: Node?, _ attrs: [String: String] = [:]) -> Node {

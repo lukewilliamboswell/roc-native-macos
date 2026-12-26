@@ -67,14 +67,14 @@ include::../examples/contacts/src/Shelf.roc[tag=shelf-ask]
 
 People click and type while the database is away. Three rules keep what they did:
 
-* **Answer for the edits and the rows separately.** Each can fail
+* *Answer for the edits and the rows separately.* Each can fail
   without the other. An edit that ran is not sent again, even when the rows
   could not be read. A repeated Delete must take the same people as the first time, whatever
   is selected or searched by then. So the page keeps whom each press of Delete meant: the
   selected ids and the search at the press, and then the ids that the job found.
-* **Show the edits that wait.** Lay them over the rows and the cards of the last
+* *Show the edits that wait.* Lay them over the rows and the cards of the last
   answer. Otherwise a second edit starts from the old text and undoes the first.
-* **Let a quit wait for them.** Give the task `on_quit: Finish`, and the app ends
+* *Let a quit wait for them.* Give the task `on_quit: Finish`, and the app ends
   after the answer. No job is going to save what is typed in an open card, so the card's `edited` holds the quit. The
   directory's `edited` does so for edits that failed. See xref:services.adoc#app-termination[App termination].
 

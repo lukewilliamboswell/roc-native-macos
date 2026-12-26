@@ -8,11 +8,7 @@ import HostCore
 import HostObserve
 import RocABI
 
-/// What a hosted function answers when its caller may not wait.
-private let wrongContext: UInt8 = 254
-/// What it answers when the handle went away in a message.
-private let closed: UInt8 = 48
-/// What it answers when a file changed or could not be read.
+/// What a hosted function answers when a file changed or could not be read.
 private let unreadable: UInt8 = 1
 
 /// A call of a hosted function that waits more than once, from its start to its answer.
@@ -39,7 +35,7 @@ public func callNext(_ milliseconds: UnsafeMutablePointer<UInt64>?) -> OpaquePoi
 @_cdecl("zl_host_call_answer")
 public func callAnswer() -> RocList {
     guard let context = WorkerContext.task(), let call = context.pointee.thread.call else {
-        return WorkerContext.answer([wrongContext])
+        return WorkerContext.answer([WorkerAnswer.wrongContext])
     }
     context.pointee.thread.call = nil
     return call.answer(in: context)
@@ -86,12 +82,12 @@ public func workerTurns(_ values: UnsafePointer<Int64>?, _ count: UInt64) {
 /// resource of `token` stays open during the wait. 0 names no handle.
 @_cdecl("zl_host_wait_begins")
 public func workerWaitBegins(_ token: UInt64) -> UInt8 {
-    guard let context = WorkerContext.current, context.pointee.inCall, context.pointee.mayWait else { return wrongContext }
+    guard let context = WorkerContext.current, context.pointee.inCall, context.pointee.mayWait else { return WorkerAnswer.wrongContext }
     context.checkStop()
     if token == 0 {
         context.pointee.thread.table.closeDropped()
     } else {
-        guard context.pin(token, as: HandleKind.of(token)) != nil else { return closed }
+        guard context.pin(token, as: HandleKind.of(token)) != nil else { return WorkerAnswer.closed }
     }
     return 0
 }
@@ -117,7 +113,7 @@ public func workerStoredEvent() -> OpaquePointer? {
 public func streamOffered(_ update: RocList, _ room: UnsafeMutablePointer<OpaquePointer?>?) -> UInt8 {
     guard let context = WorkerContext.task() else {
         update.releaseBytes()
-        return wrongContext
+        return WorkerAnswer.wrongContext
     }
     _ = WorkerContext.job("Worker.stream")
     let (answer, event) = context.pointee.thread.offer(
@@ -139,7 +135,7 @@ public func workerReadNext() -> OpaquePointer? {
 
 @_cdecl("zl_host_read_ended")
 public func workerReadEnded() -> UInt8 {
-    guard let context = WorkerContext.current else { return wrongContext }
+    guard let context = WorkerContext.current else { return WorkerAnswer.wrongContext }
     if context.pointee.thread.files.isCopied() { return context.pointee.thread.files.isUnreadable ? unreadable : 0 }
     context.fault(.executor, "executor: the host could not copy a file into a builder")
 }

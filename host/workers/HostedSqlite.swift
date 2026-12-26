@@ -179,7 +179,7 @@ final class DatabaseWait {
 }
 
 enum SqliteAnswer {
-    static let busy: UInt8 = 222, closed: UInt8 = 48, noPlaceYet: UInt8 = 224, journalOutOfReach: UInt8 = 225, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
+    static let busy: UInt8 = 222, closed: UInt8 = WorkerAnswer.closed, noPlaceYet: UInt8 = 224, journalOutOfReach: UInt8 = 225, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = WorkerAnswer.notGranted, wrongContext: UInt8 = WorkerAnswer.wrongContext
 }
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {

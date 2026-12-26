@@ -41,11 +41,7 @@ final class LinkKind: ElementHandler, ElementKind {
         (n.view as? LinkButton)?.title = n.textContent
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func pressed(_ sender: NSButton) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }

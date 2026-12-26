@@ -294,9 +294,21 @@ package struct WorkerSchedule {
         if let holder = groups[id]?.holder { noteUnwanted(holder) }
         collect(id)
         trim(&commands)
-        let now = self
-        if tasks[task].ready.count > 2 * groups.count + 64 { for entry in tasks[task].ready.keep({ now.isReady($0, task) }) { forgetReady(entry, task) } }
-        if tasks[task].askable.count > 2 * groups.count + 64 { for entry in tasks[task].askable.keep({ now.isAskable($0, task) }) { forgetAskable(entry, task) } }
+        // Swap each heap out while filtering so `self` stays uniquely referenced.
+        if tasks[task].ready.count > 2 * groups.count + 64 {
+            var ready = EarliestFirst()
+            swap(&tasks[task].ready, &ready)
+            let dropped = ready.keep { isReady($0, task) }
+            swap(&tasks[task].ready, &ready)
+            for entry in dropped { forgetReady(entry, task) }
+        }
+        if tasks[task].askable.count > 2 * groups.count + 64 {
+            var askable = EarliestFirst()
+            swap(&tasks[task].askable, &askable)
+            let dropped = askable.keep { isAskable($0, task) }
+            swap(&tasks[task].askable, &askable)
+            for entry in dropped { forgetAskable(entry, task) }
+        }
         return commands
     }
 

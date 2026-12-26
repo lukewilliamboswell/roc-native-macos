@@ -100,6 +100,7 @@ final class WindowHost {
     var sizeRequests = SizeRequests()
     private static var activeFrameNames: Set<String> = []
     private let frameStorage: LocalStorage?
+    var paneStorage: LocalStorage { frameStorage ?? .current }
     private var frameName: String?
     private weak var frameDeclaration: Node?
     private var frameNeedsRestore = false
@@ -406,13 +407,12 @@ final class WindowHost {
         guard !window.styleMask.contains(.fullScreen) else { return }
         // A sidebar is as high as its window.
         let extendsToTop = appearance.titleBar != .standard || panes != nil
-        let wasSettingFrame = settingFrame
-        settingFrame = true
-        if window.styleMask.contains(.fullSizeContentView) != extendsToTop {
-            if extendsToTop { window.styleMask.insert(.fullSizeContentView) }
-            else { window.styleMask.remove(.fullSizeContentView) }
+        withSettingFrame {
+            if window.styleMask.contains(.fullSizeContentView) != extendsToTop {
+                if extendsToTop { window.styleMask.insert(.fullSizeContentView) }
+                else { window.styleMask.remove(.fullSizeContentView) }
+            }
         }
-        settingFrame = wasSettingFrame
     }
 
     private func updatePageTop() {
@@ -598,13 +598,17 @@ final class WindowHost {
         fitsAfterDrag = size != content?.frame.size
     }
 
+    private func withSettingFrame<T>(_ body: () -> T) -> T {
+        let wasSettingFrame = settingFrame
+        settingFrame = true
+        defer { settingFrame = wasSettingFrame }
+        return body()
+    }
+
     private func setWindowSize(_ size: NSSize) {
         if size != content?.frame.size {
             work.windowResize += 1
-            let wasSettingFrame = settingFrame
-            settingFrame = true
-            window.setContentSize(size)
-            settingFrame = wasSettingFrame
+            withSettingFrame { window.setContentSize(size) }
         }
     }
 
@@ -644,71 +648,71 @@ final class WindowHost {
 
     private func measureWindow(_ declaration: WindowDeclaration, current: NSSize, flexible: Bool) {
         let originalFrame = window.frame
-        settingFrame = true
         defer {
-            settingFrame = false
             if window.frame != originalFrame { recordMovedOrResizedFrame() }
         }
-        panes?.awaitFrame()
-        let savedFrame = restoreFrame()
-        let reloaded = reloadSize
-        reloadSize = nil
-        let opening = !startupApplied && reloaded == nil && savedFrame == nil
-        let chosen = declaration.size ?? (panes == nil ? nil : Self.sizeWithPanes)
-        if opening || (!startupApplied && savedFrame != nil) { sizeIsChosen = chosen != nil }
-        startupApplied = true
-        let screen = opening ? openingScreen(for: declaration.position) : nil
-        let restoredScreen: NSRect?
-        if let savedFrame {
-            if simulatesPresentation {
-                restoredScreen = SpecScreen.frame(for: window)
-            } else {
-                let frames = NSScreen.screens.map(\.visibleFrame)
-                let center = NSPoint(x: savedFrame.midX, y: savedFrame.midY)
-                restoredScreen = WindowFrame.nearestScreen(to: center, frames: frames).map { frames[$0] }
-            }
-        } else {
-            restoredScreen = nil
-        }
-        let room = (restoredScreen ?? screen?.1).map { usableSize(window.contentRect(forFrameRect: $0).size) } ?? windowRoom()
-        let saved = savedFrame.map { usableSize(window.contentRect(forFrameRect: $0).size) }
-        // The person made the remembered window smaller than what the scroll areas ask for.
-        if let saved, sizeIsChosen || saved.height < naturalSize(makeLimits(fittingSize(at: fittingWidth), room: room)).height - 1, settleAreas() {
-            host?.layoutResized()
-        }
-        let kept = (saved?.width ?? oldPanes?.width).map { max(min($0, room.width), declaration.minimum.width) }
-        panes?.begin(in: kept, shownByHand: oldPanes?.shownByHand)
-        oldPanes = nil
-        let (limits, target) = chooseSize { fit in
-            let limits = makeLimits(fit, room: room)
-            return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
-                ?? limits.sync(fit: fit, current: current, opening: opening ? chosen : nil,
-                               keepCurrent: !opening && (sizeIsChosen || flexible || tabCount > 1)))
-        }
-        frameLimits = limits
-        updateNativeLimits(limits)
-        if presentation.canFit { fitWindow(nativeSize(target)) }
-        if let savedFrame {
-            let position = NSPoint(x: savedFrame.minX, y: savedFrame.maxY)
-            window.setFrameTopLeftPoint(restoredScreen.map {
-                WindowFrame.clampTopLeft(position, frame: window.frame.size, visible: $0)
-            } ?? position)
-            content?.layoutSubtreeIfNeeded()
-            // A window that was only moved still follows its content.
-            let fit = naturalSize(limits), size = usableContentSize
-            if abs(size.width - fit.width) >= 1 || abs(size.height - fit.height) >= 1 { sizeIsChosen = true }
-        } else if opening {
-            switch declaration.position {
-            case .system:
-                if host?.isMultiWindow == true {
-                    host?.placeDocument(self)
-                } else if !simulatesPresentation {
-                    _ = window.cascadeTopLeft(from: .zero)
+        withSettingFrame {
+            panes?.awaitFrame()
+            let savedFrame = restoreFrame()
+            let reloaded = reloadSize
+            reloadSize = nil
+            let opening = !startupApplied && reloaded == nil && savedFrame == nil
+            let chosen = declaration.size ?? (panes == nil ? nil : Self.sizeWithPanes)
+            if opening || (!startupApplied && savedFrame != nil) { sizeIsChosen = chosen != nil }
+            startupApplied = true
+            let screen = opening ? openingScreen(for: declaration.position) : nil
+            let restoredScreen: NSRect?
+            if let savedFrame {
+                if simulatesPresentation {
+                    restoredScreen = SpecScreen.frame(for: window)
+                } else {
+                    let frames = NSScreen.screens.map(\.visibleFrame)
+                    let center = NSPoint(x: savedFrame.midX, y: savedFrame.midY)
+                    restoredScreen = WindowFrame.nearestScreen(to: center, frames: frames).map { frames[$0] }
                 }
-            case .centered: window.center()
-            case .at:
-                if let (requested, visible) = screen {
-                    window.setFrameTopLeftPoint(WindowFrame.clampTopLeft(requested, frame: window.frame.size, visible: visible))
+            } else {
+                restoredScreen = nil
+            }
+            let room = (restoredScreen ?? screen?.1).map { usableSize(window.contentRect(forFrameRect: $0).size) } ?? windowRoom()
+            let saved = savedFrame.map { usableSize(window.contentRect(forFrameRect: $0).size) }
+            // The person made the remembered window smaller than what the scroll areas ask for.
+            if let saved, sizeIsChosen || saved.height < naturalSize(makeLimits(fittingSize(at: fittingWidth), room: room)).height - 1, settleAreas() {
+                host?.layoutResized()
+            }
+            let kept = (saved?.width ?? oldPanes?.width).map { max(min($0, room.width), declaration.minimum.width) }
+            panes?.begin(in: kept, shownByHand: oldPanes?.shownByHand)
+            oldPanes = nil
+            let (limits, target) = chooseSize { fit in
+                let limits = makeLimits(fit, room: room)
+                return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
+                    ?? limits.sync(fit: fit, current: current, opening: opening ? chosen : nil,
+                                   keepCurrent: !opening && (sizeIsChosen || flexible || tabCount > 1)))
+            }
+            frameLimits = limits
+            updateNativeLimits(limits)
+            if presentation.canFit { fitWindow(nativeSize(target)) }
+            if let savedFrame {
+                let position = NSPoint(x: savedFrame.minX, y: savedFrame.maxY)
+                window.setFrameTopLeftPoint(restoredScreen.map {
+                    WindowFrame.clampTopLeft(position, frame: window.frame.size, visible: $0)
+                } ?? position)
+                content?.layoutSubtreeIfNeeded()
+                // A window that was only moved still follows its content.
+                let fit = naturalSize(limits), size = usableContentSize
+                if abs(size.width - fit.width) >= 1 || abs(size.height - fit.height) >= 1 { sizeIsChosen = true }
+            } else if opening {
+                switch declaration.position {
+                case .system:
+                    if host?.isMultiWindow == true {
+                        host?.placeDocument(self)
+                    } else if !simulatesPresentation {
+                        _ = window.cascadeTopLeft(from: .zero)
+                    }
+                case .centered: window.center()
+                case .at:
+                    if let (requested, visible) = screen {
+                        window.setFrameTopLeftPoint(WindowFrame.clampTopLeft(requested, frame: window.frame.size, visible: visible))
+                    }
                 }
             }
         }
@@ -1127,10 +1131,7 @@ final class WindowHost {
 
     /// AppKit's own change of the title bar or the toolbar, which can change the window's size.
     func changeChrome(_ change: () -> Void) {
-        let wasSettingFrame = settingFrame
-        settingFrame = true
-        change()
-        settingFrame = wasSettingFrame
+        withSettingFrame(change)
         recordMovedOrResizedFrame()
     }
 

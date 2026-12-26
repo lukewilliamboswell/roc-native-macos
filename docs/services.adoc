@@ -977,8 +977,8 @@ and preparing a file for repeated searches.
 
 A computation that would hold up the window runs as a worker task: a Roc
 function whose jobs run on a background thread, in an instance of the app
-of their own, while the window goes on answering. The API is roc-signals'
-`Worker` module, unchanged.
+of their own, while the window goes on answering. The API is this platform's
+`Worker` module, maintained alongside `WorkerRuntime`.
 
 [source,roc]
 ----

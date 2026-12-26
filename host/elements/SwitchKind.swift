@@ -43,11 +43,7 @@ final class SwitchKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func switched(_ sender: NSSwitch) {
         guard let host else { return }

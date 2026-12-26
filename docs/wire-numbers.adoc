@@ -219,7 +219,7 @@ A `WorkLost` answer (tag 11) carries one `U8` fault class. The Swift
 
 `roc_engine_keys` returns declarations. `roc_engine_init` receives boot
 facts. Both use `tag:u8 len:u32 body:len`. Appendix B of
-https://github.com/lukewilliamboswell/roc-signals/blob/0.10.0/design.md[the roc-signals design]
+https://github.com/lukewilliamboswell/roc-signals/blob/0.11.0/design.md[the roc-signals design]
 describes the engine framing. The table gives the macOS assignments.
 An environment snapshot includes the boot facts through session storage
 (section 11). Environment variables and the engine's mount and startup

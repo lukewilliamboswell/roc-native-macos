@@ -699,18 +699,28 @@ final class MetalTarget {
         blit.endEncoding()
     }
 
-    /// The latest frame's pixel at (`col`, `row`), read back from the GPU:
-    /// red, green, blue and alpha, premultiplied, 0 to 255.
-    func pixel(_ col: Int, _ row: Int) -> [Int] {
-        guard col >= 0, row >= 0, col < width, row < height,
-              let buffer = renderer.device.makeBuffer(length: 4, options: .storageModeShared),
+    /// Copy a rectangle of the latest frame into a shared buffer in queue order and wait for completion.
+    func readback(origin: MTLOrigin, size: MTLSize) -> (buffer: any MTLBuffer, bytesPerRow: Int)? {
+        let bytesPerRow = size.width * 4
+        let length = bytesPerRow * size.height
+        guard origin.x >= 0, origin.y >= 0, origin.x + size.width <= width, origin.y + size.height <= height,
+              let buffer = renderer.device.makeBuffer(length: length, options: .storageModeShared),
               let commands = renderer.queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder()
-        else { return [0, 0, 0, 0] }
-        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: col, y: row, z: 0), sourceSize: MTLSize(width: 1, height: 1, depth: 1),
-                  to: buffer, destinationOffset: 0, destinationBytesPerRow: 4, destinationBytesPerImage: 4)
+        else { return nil }
+        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: origin, sourceSize: size,
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: bytesPerRow, destinationBytesPerImage: length)
         blit.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()
+        guard commands.status == .completed else { return nil }
+        return (buffer, bytesPerRow)
+    }
+
+    /// The latest frame's pixel at (`col`, `row`), read back from the GPU:
+    /// red, green, blue and alpha, premultiplied, 0 to 255.
+    func pixel(_ col: Int, _ row: Int) -> [Int] {
+        guard let (buffer, _) = readback(origin: MTLOrigin(x: col, y: row, z: 0), size: MTLSize(width: 1, height: 1, depth: 1))
+        else { return [0, 0, 0, 0] }
         let p = buffer.contents().assumingMemoryBound(to: UInt8.self)
         // BGRA in memory.
         return [Int(p[2]), Int(p[1]), Int(p[0]), Int(p[3])]
@@ -1250,11 +1260,7 @@ extension DrawingSurface {
             let z = 1.01, turn = 0.005
             let move = Affine(tx: w / 2, ty: h / 2).concat(Affine(a: z * cos(turn), b: z * sin(turn), c: -z * sin(turn), d: z * cos(turn))).concat(Affine(tx: -w / 2, ty: -h / 2))
             let contexts = (0..<2).compactMap { _ in
-                CGContext(data: nil, width: px, height: py, bitsPerComponent: 8, bytesPerRow: px * 4, space: DrawingSurface.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            }
-            for c in contexts {
-                c.translateBy(x: 0, y: Double(py))
-                c.scaleBy(x: scale, y: -scale)
+                DrawingSurface.makeBitmapContext(width: px, height: py, scale: scale)
             }
             var previous: CGImage?
             var began = HostClock.now()

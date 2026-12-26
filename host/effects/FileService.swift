@@ -346,7 +346,7 @@ package final class FileService: ServiceHandler {
                 return context.answer(request, [13, StoredFiles.Failure.tooManyHandles.status], .last(.failed))
             }
             var body: [UInt8] = []
-            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+            file.putMetadata(into: &body)
             context.answer(request, tag: 41, body, handles: [box], .last(.ok))
         }
     }
@@ -724,7 +724,7 @@ package final class FileService: ServiceHandler {
         }
         context.pageHandles.update(RocBoxU64.value(of: save.handle), with: file, as: .file)
         var body: [UInt8] = []
-        Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+        file.putMetadata(into: &body)
         context.answer(save.request, tag: 41, body, handles: [save.handle], .last(.ok))
     }
 

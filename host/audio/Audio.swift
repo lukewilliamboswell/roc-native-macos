@@ -1112,19 +1112,20 @@ final class AudioService: ServiceHandler, TimingAudio {
     nonisolated static func describe(_ error: Error) -> String { error.localizedDescription }
 
     /// Why a file did not open, as `Audio.Error`'s tag and text: Core
-    /// Audio's status code, found in the error's description (the longest
-    /// run of digits), named by its four-character code. `typ?` and `fmt?`
-    /// are formats the decoder does not play; anything else is a file that is
-    /// not the audio it claims to be.
+    /// Audio's status code from the error (or its underlying error), named by
+    /// its four-character code. `typ?` and `fmt?` are formats the decoder does
+    /// not play; anything else is a file that is not the audio it claims to be.
     nonisolated private static func openFailure(_ error: Error) -> (tag: AudioFailure, why: String) {
-        var best: [UInt8] = [], run: [UInt8] = []
-        for c in Array(describe(error).utf8) + [0x20] {
-            if (c >= 0x30 && c <= 0x39) || (c == 0x2d && run.isEmpty) { run.append(c) } else {
-                if run.count > best.count { best = run }
-                run = []
-            }
+        var current: NSError? = error as NSError
+        var status: Int?
+        var visited = 0
+        while let ns = current, visited < 8 {
+            if ns.domain == NSOSStatusErrorDomain { status = ns.code; break }
+            if status == nil, ns.code != 0 { status = ns.code }
+            current = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+            visited += 1
         }
-        guard let code = Int(String(decoding: best, as: UTF8.self)), code >= -2147483648, code <= 4294967295 else { return (.corrupt, "the file did not open as audio") }
+        guard let code = status, code >= -2147483648, code <= 4294967295 else { return (.corrupt, "the file did not open as audio") }
         let u = UInt32(truncatingIfNeeded: code)
         let bytes = [u >> 24, u >> 16, u >> 8, u].map { UInt8(truncatingIfNeeded: $0) }
         let fourCC = bytes.allSatisfy { $0 >= 0x20 && $0 < 0x7f } ? "'" + String(decoding: bytes, as: UTF8.self) + "'" : String(code)

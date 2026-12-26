@@ -3,5 +3,5 @@
 package
 	[Book, Cards, Contact, Desk, Tags, VCard]
 	{
-		engine: "../../../../wt-signals-0f18e430/engine/main.roc",
+		engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst",
 	}

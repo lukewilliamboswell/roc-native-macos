@@ -521,6 +521,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// A person thinks that a window is broken when it hears nothing for so long,
     /// and a worker that is well has read a list many times over.
     private static let longestDecision: UInt64 = 5_000_000_000
+    private static var longestDecisionText: String {
+        let seconds = longestDecision / 1_000_000_000
+        return longestDecision % 1_000_000_000 == 0
+            ? "\(seconds) \(seconds == 1 ? "second" : "seconds")"
+            : "\(HostClock.seconds(longestDecision)) seconds"
+    }
     private var answeredRow: Int?
     private var focusSyncQueued = false
     private var focusViewport = 0..<0
@@ -783,6 +789,28 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     required init?(coder: NSCoder) { fatal("ListBox is not archived") }
+
+    /// The page removed the list. AppKit can keep the view a little longer, and
+    /// the view keeps the rows and callbacks that it was given.
+    func letGo() {
+        ownerWindow?.focusWillChange(in: self)
+        quiet = true
+        NotificationCenter.default.removeObserver(self)
+        menuRequest = nil
+        decision += 1
+        decide()
+        editedField?.end(cancelled: true)
+        editedField = nil
+        editedRow = nil
+        rowModel.letGo()
+        rowViews.empty()
+        (cells, columns, anchorRows, rowAnchors, declaredIndex) = ([:], [], [:], [:], [:])
+        table.dataSource = nil
+        table.delegate = nil
+        table.target = nil
+        table.doubleAction = nil
+        table.reloadData()
+    }
 
     /// What the app put behind the rows, if it did.
     private var background: String?
@@ -1576,16 +1604,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let host else { return }
         var cursor: Node? = row
         while let node = cursor {
-            switch node.name {
-            case "ui-tooltip":
-                host.refreshTooltip(node)
-                cursor = node.children.first { $0.layoutName != nil }
-            case "ui-font", "ui-hover", "ui-context-menu", "ui-popover-anchor":
-                cursor = node.children.first { $0.layoutName != nil }
-            case "ui-popover":
-                cursor = node.popoverAnchor
-            default: return
-            }
+            if node.name == "ui-tooltip" { host.refreshTooltip(node) }
+            cursor = node.rowWrapperChild
         }
     }
 
@@ -2175,10 +2195,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         (ownerWindow ?? host.primaryWindow).work.gestureOverdue += 1
         if !isUndecided, let arriving {
             overdue = .row(arriving)
-            Observe.current?.log("notice", "The app did not load the row that a key went to within 5 seconds, so the input behind it went on.")
+            Observe.current?.log("notice", "The app did not load the row that a key went to within \(Self.longestDecisionText), so the input behind it went on.")
         } else {
             overdue = .answer
-            Observe.current?.log("notice", "The app did not decide a gesture on a list within 5 seconds, so the input behind it went on.")
+            Observe.current?.log("notice", "The app did not decide a gesture on a list within \(Self.longestDecisionText), so the input behind it went on.")
         }
         decide()
     }
@@ -2476,11 +2496,8 @@ extension Host {
         var root = row
         while let parent = root.parent {
             if let owner = parent.view as? Owner { return (owner, root) }
-            switch parent.name {
-            case "ui-font", "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover-anchor": root = parent
-            case "ui-popover" where parent.popoverAnchor === root: root = parent
-            default: return nil
-            }
+            guard let next = root.rowWrapperParent else { return nil }
+            root = next
         }
         return nil
     }

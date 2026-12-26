@@ -22,16 +22,12 @@ final class TcpService: ServiceHandler {
 
 /// The status bytes that `platform/Tcp.roc` reads (docs/wire-numbers.adoc).
 private enum TcpAnswer {
-    static let wrongContext: [UInt8] = [254], notGranted: [UInt8] = [253], closed: [UInt8] = [48]
+    static let wrongContext: [UInt8] = [WorkerAnswer.wrongContext]
+    static let notGranted: [UInt8] = [WorkerAnswer.notGranted]
+    static let closed: [UInt8] = [WorkerAnswer.closed]
     static let invalidEndpoint: [UInt8] = [70]
     /// Before the bytes of a line that the peer did not end.
     static let unended: UInt8 = 78
-
-    static func number(_ status: UInt8, _ value: Int) -> [UInt8] {
-        var bytes = [status]
-        Wire.putU64(&bytes, UInt64(value))
-        return bytes
-    }
 
     static func unavailable(_ status: UInt8, _ cause: TcpCause) -> [UInt8] {
         let (source, code): (UInt8, Int32) = switch cause {
@@ -123,7 +119,7 @@ private final class TcpCall: WaitingCall {
         let connection = TcpConnection(host: host, port: port, patience: hasPatience ? UInt64(ioMs) * 1_000_000 : nil, trust: trust)
         guard let box = table.mint(connection, as: .connection) else {
             let kind = HandleKind.connection, isAppFull = kind.open >= kind.perApp
-            return TcpCall(.answered(TcpAnswer.number(68, isAppFull ? kind.perApp : table.liveCount(of: kind))))
+            return TcpCall(.answered(WorkerAnswer.number(68, isAppFull ? kind.perApp : table.liveCount(of: kind))))
         }
         connection.start()
         return TcpCall(.connect(connection, box), patience: UInt64(connectMs) * 1_000_000)
@@ -134,7 +130,7 @@ private final class TcpCall: WaitingCall {
         guard let connection else { return TcpCall(.answered(TcpAnswer.closed)) }
         guard most <= UInt64(TcpState.mostRead) else {
             table.unpin(token, as: .connection)
-            return TcpCall(.answered(TcpAnswer.number(76, TcpState.mostRead)))
+            return TcpCall(.answered(WorkerAnswer.number(76, TcpState.mostRead)))
         }
         return TcpCall(.read(connection, token, most: Int(most)), patience: connection.patience)
     }
@@ -172,7 +168,7 @@ private final class TcpCall: WaitingCall {
         let work = context.pointee.thread.files.work
         switch connection.line(counting: work) {
         case .wait(let event, let isLonger): return .wait(event, isLonger: isLonger)
-        case .tooLarge: return .answer(.answered(TcpAnswer.number(76, TcpState.mostRead)))
+        case .tooLarge: return .answer(.answered(WorkerAnswer.number(76, TcpState.mostRead)))
         case .end(let end): return .answer(.answered(TcpAnswer.ended(end)))
         case .line(let count, let ending):
             work?.count(.tcpReceiveBytes, by: count + ending)
@@ -199,7 +195,7 @@ private final class TcpCall: WaitingCall {
         case .connect(let connection, let box):
             switch connection.opened(isLate: isLate) {
             case .wait(let event): return event
-            case .open: doing = .answered(TcpAnswer.number(0, Int(truncatingIfNeeded: RocBoxU64.value(of: box))))
+            case .open: doing = .answered(WorkerAnswer.number(0, Int(truncatingIfNeeded: RocBoxU64.value(of: box))))
             case .failed(let refusal):
                 table.releaseUnsent(box)
                 doing = .answered(TcpAnswer.refused(refusal))
@@ -344,9 +340,9 @@ extension RocHosted {
     }
 
     static func tcpHostClose(_ token: UInt64) -> UInt8 {
-        guard let context = WorkerContext.task() else { return 254 }
+        guard let context = WorkerContext.task() else { return WorkerAnswer.wrongContext }
         let (_, resource) = WorkerContext.job("Tcp.close!", uses: token, as: .connection)
-        guard resource != nil else { return 48 }
+        guard resource != nil else { return WorkerAnswer.closed }
         let table = context.pointee.thread.table
         table.unpin(token, as: .connection)
         table.close(token)

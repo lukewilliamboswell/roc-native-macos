@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the program declared it reads at boot (design.md, Appendix B, Boot):
+/// What the program declared it reads at boot (`docs/wire-numbers.adoc`, "Boot and declaration sections"):
 /// the platform attaches sections 2, 6, 10, 11 and 12 as `tag:u8 len:u32 body`.
 /// The engine attaches the startup profile in section 14. The platform
 /// appends empty section 15 only for a nonempty worker catalogue.

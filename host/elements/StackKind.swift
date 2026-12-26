@@ -78,21 +78,41 @@ final class StackKind: ElementHandler, ElementKind {
     }
 }
 
+extension Node {
+    private static func isRowWrapper(_ name: String?) -> Bool {
+        switch name {
+        case "ui-font", "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover-anchor": true
+        default: false
+        }
+    }
+
+    /// The enclosing viewless wrapper around a row, if any. A `ui-popover` wraps
+    /// only its `popoverAnchor`, never its popover content.
+    var rowWrapperParent: Node? {
+        guard let parent else { return nil }
+        if Self.isRowWrapper(parent.name) { return parent }
+        return parent.name == "ui-popover" && parent.popoverAnchor === self ? parent : nil
+    }
+
+    /// The child directly inside a viewless row wrapper.
+    var rowWrapperChild: Node? {
+        if name == "ui-popover" { return popoverAnchor }
+        return Self.isRowWrapper(name) ? children.first { $0.layoutName != nil } : nil
+    }
+}
+
 extension Host {
     /// Mark a list when a held row or a viewless wrapper's row state changes.
     /// A highlight moves nothing, but a header or a deeper row can.
     func markListSelection(above row: Node, layout: Bool = true) {
-        var cursor = row.parent
-        while let parent = cursor {
+        var child = row
+        while let parent = child.parent {
             if parent.view is RowContainer {
                 if layout { markChildren(parent) } else { markState(parent) }
                 return
             }
-            switch parent.name {
-            case "ui-font", "ui-hover", "ui-tooltip", "ui-context-menu", "ui-popover", "ui-popover-anchor":
-                cursor = parent.parent
-            default: return
-            }
+            guard let next = child.rowWrapperParent else { return }
+            child = next
         }
     }
 

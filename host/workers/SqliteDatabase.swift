@@ -472,7 +472,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
             if file.isAtEnd, rows.failure == nil { end(rows) }
             return piece
         }
-        guard let statement = rows.statement else { return [48] }
+        guard let statement = rows.statement else { return [WorkerAnswer.closed] }
         let piece = try self.rows(of: statement, &rows.hasRow, maxRows: Self.pieceRows, maxBytes: Self.pieceBytes, late: &rows.failure)
         if rows.failure != nil || !rows.hasRow { release(rows) }
         if rows.failure == nil, !rows.hasRow { end(rows) }
@@ -748,7 +748,7 @@ final class SqliteRows: ExclusiveResource, @unchecked Sendable {
 
     /// Piece `number`, counted from 0. Nil means that the job read it before.
     func piece(_ number: UInt64) -> [UInt8]? {
-        if isOver { return [48] }
+        if isOver { return [WorkerAnswer.closed] }
         guard number == given else { return nil }
         given += 1
         return database.read(self)

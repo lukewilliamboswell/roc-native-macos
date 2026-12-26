@@ -50,11 +50,7 @@ final class DisclosureKind: ElementHandler, ElementKind {
         button.replace(old, with: new)
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func toggled(_ sender: NSButton) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }

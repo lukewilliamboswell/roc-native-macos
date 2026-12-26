@@ -7,7 +7,7 @@ import engine.Engine exposing [Elem, In, Signal]
 import FileWire as Wire
 import engine.WireCodec
 
-## Typed jobs on worker threads. Register a task with `Program.with_workers`
+## Typed jobs on worker threads. Register a task with `Engine.Program.with_workers`
 ## and use its `ask` in an effect site, or follow its answers with `resource`.
 ## Workers can carry file handles, and a preparation can reuse state between jobs.
 Worker := [].{
@@ -131,7 +131,7 @@ Worker := [].{
 		entry! : (List(U8), List(WorkerRuntime.Handle) => List(U8)),
 	}.{
 
-		## The task's entry for `Program.with_workers`. Register each task
+		## The task's entry for `Engine.Program.with_workers`. Register each task
 		## once, in the `Program` the app binds as `main`: a name registered
 		## twice is a contract error when the app mounts, and a request for a
 		## task that is not registered is a contract error naming it and the
@@ -171,7 +171,7 @@ Worker := [].{
 	}
 
 	## Create a worker task that runs `run!` once per job and returns
-	## one result. Register it with `Program.with_workers`. Choose a name unique across all tasks and
+	## one result. Register it with `Engine.Program.with_workers`. Choose a name unique across all tasks and
 	## preparations. The input, output and error types must implement
 	## `Wire.Sendable`. Files pass as handles.
 	task : TaskProps(input, output, error) -> Task(input, output, error)
@@ -266,7 +266,7 @@ Worker := [].{
 		entry! : (List(U8), List(WorkerRuntime.Handle) => List(U8)),
 	}.{
 
-		## The task's entry for `Program.with_workers`, beside those of tasks.
+		## The task's entry for `Engine.Program.with_workers`, beside those of tasks.
 		registration : StreamTask(input, update, error) -> WorkerRuntime.Registration
 		registration = |t| WorkerRuntime.registration(t.name, t.entry!)
 
@@ -371,13 +371,12 @@ Worker := [].{
 	## question's jobs, as `resource` does; with `on_cancel: Finish` a worker
 	## keeps its prepared state. Each job takes a slot of the in-flight
 	## bound, so split a question into no more parts than it allows; the
-	## pool queues the jobs beyond `maxWorkers` by itself.
+	## pool queues jobs beyond its concurrency limit by itself.
 	gather : work, Signal(ctx, List(input)), (Signal(In(ctx, Engine.Gathered(output, Error(error))), Engine.Gathered(output, Error(error))) -> Elem(In(ctx, Engine.Gathered(output, Error(error))))) -> Elem(ctx)
 		where [work.request : work, input -> Engine.Request, work.result : work, Engine.Result -> Try(output, Error(error)), input.is_eq : input, input -> Bool, output.is_eq : output, output -> Bool, error.is_eq : error, error -> Bool]
 	gather = |work, inputs, body| Engine.gather(|input| EngineHost.make_ask(work.request(input), |raw| work.result(raw)), inputs, body)
 
 	## Follow a job from `Unasked` through `Working` to its result.
-
 	Status(output, error) : [Unasked, Working, Answered(output), Failed(error), Timeout, Refused, NotSent(WorkerRuntime.NotSent), TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)]
 
 	## A worker resource's value as a [Status], so a view matches one flat union
@@ -621,7 +620,7 @@ WorkerPreparation(init, state, error) :: {
 		}
 	}
 
-	## The preparation's entry for `Program.with_workers`, with the
+	## The preparation's entry for `Engine.Program.with_workers`, with the
 	## entries of the tasks that read its state
 	## (`document.registration([summary.registration(), search.registration()])`).
 	## It registers the preparation's name and each task's name; a name

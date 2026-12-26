@@ -41,11 +41,7 @@ final class LevelKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func levelChanged(_ sender: InputLevelIndicator) {
         guard let host else { return }

@@ -825,13 +825,14 @@ readout = |chart, plot, pointer, room, numbers| match (plot, pointer) {
 		Charts.Chart.(Lines(data)) => match sample_near(data, on, at) {
 			Err(Nothing) => []
 			Ok((s, sample)) => {
-				{ name, color } = { name: (data.series.get(s) ?? { name: "", samples: [] }).name, color: line_color(data.series.get(s) ?? { name: "", samples: [] }, s) }
+				series = data.series.get(s) ?? { name: "", samples: [] }
+				color = line_color(series, s)
 				center = { x: across(on, sample.x), y: place(on, sample.y) }
 				at_x = value_text(numbers.x)(sample.x)
 				[
 					Fill(Oval({ x: center.x - 5, y: center.y - 5, width: 10, height: 10 }), WindowBackground),
 					Fill(Oval({ x: center.x - 4, y: center.y - 4, width: 8, height: 8 }), color),
-				].concat(box({ x: center.x, y: center.y - 4 }, { name: if (data.series.len() > 1) "${at_x}, ${name}" else at_x, value: value_text(numbers.y)(sample.y) }, room))
+				].concat(box({ x: center.x, y: center.y - 4 }, { name: if (data.series.len() > 1) "${at_x}, ${series.name}" else at_x, value: value_text(numbers.y)(sample.y) }, room))
 			}
 		}
 		_ => []

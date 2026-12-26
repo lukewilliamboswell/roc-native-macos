@@ -24,11 +24,7 @@ final class CheckboxKind: ElementHandler, ElementKind {
         return host.applyButton(button, n, name, value)
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func toggled(_ sender: NSButton) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }

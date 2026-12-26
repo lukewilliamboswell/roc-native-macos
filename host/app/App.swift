@@ -509,9 +509,6 @@ extension Host {
         stopPending = false
         specRecording?.discard()
         teardown()
-        engine.drop()
-        pageHandles.discard()
-        deactivatePage(self)
         trace("DROP")
     }
 
@@ -524,9 +521,6 @@ extension Host {
         cancelHeldTermination()
         retireTurns()
         teardown()
-        engine.drop()
-        pageHandles.discard()
-        deactivatePage(self)
     }
 
     private func teardown() {
@@ -547,6 +541,7 @@ extension Host {
         bench?.detach(self)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
         inputMonitor = nil
         for targets in tooltipTargets.values { targets.setHelp(nil) }
@@ -561,6 +556,9 @@ extension Host {
             $0.parent = nil
             $0.fonts = nil
         }
+        engine.drop()
+        pageHandles.discard()
+        deactivatePage(self)
     }
 }
 

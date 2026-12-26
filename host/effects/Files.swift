@@ -99,6 +99,12 @@ package final class FileEntry: HostResource, Sendable {
     package let size: UInt64
     package let name: String
     package let mime: String
+
+    package func putMetadata(into bytes: inout [UInt8]) {
+        Wire.putU64(&bytes, size)
+        Wire.putStr(&bytes, name)
+        Wire.putStr(&bytes, mime)
+    }
     /// The temporary file behind an entry a job built. It is removed with
     /// the entry.
     private let backing: TempFile?
@@ -489,7 +495,7 @@ struct OpenedFiles: Sendable {
         for entry in entries {
             guard let handle = table.mint(entry, as: .file) else { break }
             handles.append(handle)
-            Wire.putU64(&record, entry.size); Wire.putStr(&record, entry.name); Wire.putStr(&record, entry.mime)
+            entry.putMetadata(into: &record)
         }
         for folder in folders {
             guard let handle = table.mint(folder, as: .folder) else { break }

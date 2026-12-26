@@ -87,11 +87,7 @@ final class SegmentedKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func segmentChanged(_ sender: InputSegments) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)], let choice = sender.chosen else { return }

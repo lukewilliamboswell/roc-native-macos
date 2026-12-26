@@ -82,8 +82,26 @@ package enum HandleKind: UInt8, CaseIterable {
     }
 
     package static func of(_ token: UInt64) -> HandleKind? {
-        HandleKind(rawValue: UInt8(truncatingIfNeeded: token >> 16))
+        HandleKind(rawValue: HandleToken.kindRaw(of: token))
     }
+}
+
+private enum HandleToken {
+    static let maxGeneration: UInt64 = 1 << 40
+
+    @inline(__always)
+    static func make(index: Int, kind: HandleKind, generation: UInt64) -> UInt64 {
+        (generation << 24) | (UInt64(kind.rawValue) << 16) | UInt64(index + 1)
+    }
+
+    @inline(__always)
+    static func index(of token: UInt64) -> Int { Int(token & 0xffff) - 1 }
+
+    @inline(__always)
+    static func kindRaw(of token: UInt64) -> UInt8 { UInt8(truncatingIfNeeded: token >> 16) }
+
+    @inline(__always)
+    static func generation(of token: UInt64) -> UInt64 { token >> 24 }
 }
 
 /// How many handles one table can hold, and how many of a kind.
@@ -466,8 +484,8 @@ package final class HandleTable {
             if index == entries.count { entries.append(Slot()) }
         }
         let generation = entries[index].generation + 1
-        guard generation < 1 << 40 else { fatal("handle slot \(index) ran out of generations") }
-        let token = (generation << 24) | (UInt64(kind.rawValue) << 16) | UInt64(index + 1)
+        guard generation < HandleToken.maxGeneration else { fatal("handle slot \(index) ran out of generations") }
+        let token = HandleToken.make(index: index, kind: kind, generation: generation)
         entries[index] = Slot(generation: generation, token: token, resource: value)
         counts[Int(kind.rawValue)] += 1
         let box = RocBoxU64.initialize(at: table + index * RocBoxU64.stride, token)
@@ -618,7 +636,7 @@ package final class HandleTable {
     }
 
     private func slot(_ token: UInt64, as kind: HandleKind) -> Int? {
-        let index = Int(token & 0xffff) - 1
+        let index = HandleToken.index(of: token)
         guard token != 0, index >= 0, index < entries.count, HandleKind.of(token) == kind,
               entries[index].token == token else { return nil }
         return index
@@ -853,6 +871,6 @@ package final class HandleTable {
 
     @inline(__always)
     private static func traceToken(_ token: UInt64) -> [Int64] {
-        [Int64(token & 0xffff) - 1, Int64(token >> 24), Int64((token >> 16) & 0xff)]
+        [Int64(HandleToken.index(of: token)), Int64(HandleToken.generation(of: token)), Int64(HandleToken.kindRaw(of: token))]
     }
 }

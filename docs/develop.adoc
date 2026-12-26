@@ -214,6 +214,7 @@ belongs in the app header alone.
 [cols="1,4",options="header"]
 |===
 | Name | Release (copy the link address)
+| `engine` | https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst[0.11.0]
 | `time` | https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst[0.6.1]
 |===
 // end::package-pins[]

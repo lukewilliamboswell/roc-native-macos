@@ -29,20 +29,14 @@ final class CmdService: ServiceHandler {
 
 /// The status bytes that `platform/Cmd.roc` reads (docs/wire-numbers.adoc).
 enum CmdAnswer {
-    static let notGranted: [UInt8] = [253], notFound: [UInt8] = [160], notExecutable: [UInt8] = [161], invalidSetting: [UInt8] = [164]
-    static let closed: [UInt8] = [48], wrongContext: [UInt8] = [254]
+    static let notGranted: [UInt8] = [WorkerAnswer.notGranted], notFound: [UInt8] = [160], notExecutable: [UInt8] = [161], invalidSetting: [UInt8] = [164]
+    static let closed: [UInt8] = [WorkerAnswer.closed], wrongContext: [UInt8] = [WorkerAnswer.wrongContext]
     static let noFixture: [UInt8] = [167, 0, 0, 0, 0, 0]
 
-    static func number(_ status: UInt8, _ value: Int) -> [UInt8] {
-        var bytes = [status]
-        Wire.putU64(&bytes, UInt64(value))
-        return bytes
-    }
-
-    static func invalidArgument(_ index: Int) -> [UInt8] { number(162, index) }
-    static func fileArgument(_ index: Int) -> [UInt8] { number(163, index) }
-    static func tooManyProcesses(_ most: Int) -> [UInt8] { number(165, most) }
-    static func tooLarge(_ most: Int) -> [UInt8] { number(166, most) }
+    static func invalidArgument(_ index: Int) -> [UInt8] { WorkerAnswer.number(162, index) }
+    static func fileArgument(_ index: Int) -> [UInt8] { WorkerAnswer.number(163, index) }
+    static func tooManyProcesses(_ most: Int) -> [UInt8] { WorkerAnswer.number(165, most) }
+    static func tooLarge(_ most: Int) -> [UInt8] { WorkerAnswer.number(166, most) }
 
     /// Why the system did not start a program.
     static func notStarted(_ code: Int32) -> [UInt8] {
@@ -181,7 +175,7 @@ final class CmdCall: WaitingCall {
     static func spawn(_ request: [UInt8], in table: HandleTable) -> [UInt8] {
         switch start(request, hasInput: true, in: table) {
         case .failure(let refusal): refusal.answer
-        case .success(let (_, box)): CmdAnswer.number(0, Int(truncatingIfNeeded: RocBoxU64.value(of: box)))
+        case .success(let (_, box)): WorkerAnswer.number(0, Int(truncatingIfNeeded: RocBoxU64.value(of: box)))
         }
     }
 

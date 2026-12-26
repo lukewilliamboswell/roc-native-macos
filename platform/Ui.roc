@@ -36,7 +36,7 @@ import time.GregorianDate
 ## shows (its text, value, checked state, `enabled`) is a `Signal`, and a text
 ## literal already is one. A field that says how it looks is a plain value.
 ## When a look must follow state, the `_s` form of a look-only builder
-## (`text_s`, `vstack_s`, `hstack_s`, `box_s`, `image_s`) takes the whole props
+## (`text_s`, `vstack_s`, `hstack_s`, `box_s`, `image_s`, `asset_image_s`) takes the whole props
 ## record as a signal.
 ##
 ## | Builder | Element | AppKit view |
@@ -107,7 +107,7 @@ import time.GregorianDate
 ## | `hover` | `ui-hover` | none: its child's view, hit-tested on each pointer move |
 ## | `popover` | `ui-popover`, `ui-popover-anchor` | `NSPopover` beside the anchor |
 ## | `tooltip` | `ui-tooltip` | none: sets help text on its child's view |
-## | `surface` | `ui-surface` | one view drawing a scene with Core Graphics |
+## | `surface` | `ui-surface` | one view drawing a scene with Metal or a Core Graphics fallback |
 ## | `overlay` | `ui-overlay` | a view holding a background and a foreground over it |
 ## | `divider` | `ui-divider` | `NSBox` separator |
 ## | `spacer` | `ui-spacer` | flexible empty `NSView` |

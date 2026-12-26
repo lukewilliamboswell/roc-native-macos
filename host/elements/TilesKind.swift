@@ -26,21 +26,8 @@ final class TilesKind: ElementHandler, ElementKind {
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
         guard let box = n.view as? TilesBox else { return false }
+        if host.setRowWindowAttr(box, n, name, value, element: "tiles") { return true }
         switch name {
-        case "opening-height":
-            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? TilesBox.usualOpeningHeight
-        case "window-start":
-            // A windowed list (`Ui.table_list`) and where its window starts.
-            let text = value ?? ""
-            guard let at = UInt32(text) else { fatal("list window-start \(text) is not a row number") }
-            box.rowModel.windowStart(Int(at), owner: n)
-            host.markChildren(n)
-        case "view-rows":
-            // How many rows the windowed list's view keeps.
-            let text = value ?? ""
-            guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
-            box.rowModel.viewRows(Int(count))
-            host.markChildren(n)
         case "border":
             box.showBorder(value)
         case "background":

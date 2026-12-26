@@ -32,11 +32,10 @@ final class OutlineKind: ElementHandler, ElementKind {
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
         guard let box = n.view as? OutlineBox else { return false }
+        if host.setRowWindowAttr(box, n, name, value, element: "outline", windowed: false) { return true }
         switch name {
         case "columns", "style", "stripes", "grid", "grid-tint", "min-row-height", "tint", "selection-shape":
             host.markChildren(n)
-        case "opening-height":
-            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? OutlineBox.usualOpeningHeight
         case "border":
             box.showBorder(value)
         case "background":

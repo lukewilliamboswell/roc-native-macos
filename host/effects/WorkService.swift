@@ -280,7 +280,7 @@ final class WorkService: ServiceHandler {
         for box in boxes {
             // A file's snapshot. Another kind has none.
             guard let file = pageHandles.batchFile(RocBoxU64.value(of: box)) else { continue }
-            Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
+            file.putMetadata(into: &body)
         }
         recordOutcome(.ok)
         context.answer(request, tag: 10, body + output, handles: boxes, .last(.ok))

@@ -1,4 +1,5 @@
 import HostModules
+import InfoPlist
 import Meta
 
 ## The pure decisions of the build script: what it was asked to do, how the
@@ -1129,44 +1130,14 @@ Build := [].{
 	glue_files = ["roc_swift_abi.h", "RocGlueCore.swift", "RocGlueWorkers.swift", "RocGlueHosted.swift"]
 
 	## An example's `Contents/Info.plist`: its bundle identifier, name and
-	## executable, and its icon when its assets hold an `icon.icns`.
-	## LSMinimumSystemVersion defaults to the host’s deployment target;
-	## the app can require a newer macOS version in its metadata.
+	## executable, its icon when its assets hold an `icon.icns`, and its
+	## local-development sandbox, network and document declarations.
 	info_plist : Meta.Resolved, Str, Bool -> Str
-	info_plist = |meta, executable, icon| {
-		lines = [
-			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-			"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
-			"<plist version=\"1.0\">",
-			"<dict>",
-			"<key>CFBundleIdentifier</key><string>${meta.id}</string>",
-			"<key>CFBundleName</key><string>${Build.plist_text(meta.name)}</string>",
-			"<key>CFBundleDisplayName</key><string>${Build.plist_text(meta.name)}</string>",
-			Build.executable_plist_key(executable),
-			"<key>CFBundlePackageType</key><string>APPL</string>",
-			"<key>CFBundleDevelopmentRegion</key><string>${meta.language}</string>",
-			"<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>",
-			"<key>CFBundleShortVersionString</key><string>${meta.version}</string>",
-			"<key>CFBundleVersion</key><string>${meta.build}</string>",
-			"<key>NSPrincipalClass</key><string>NSApplication</string>",
-			"<key>NSHighResolutionCapable</key><true/>",
-			"<key>RocDevelopmentVariables</key><true/>",
-			"<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>",
-		]
-		icon_line = if (icon) ["<key>CFBundleIconFile</key><string>AppIcon</string>"] else []
-		agent = if (meta.dock_icon) [] else ["<key>LSUIElement</key><true/>"]
-		optional = [("NSHumanReadableCopyright", meta.copyright), ("LSApplicationCategoryType", meta.category)]
-			.keep_if(|(_, value)| !value.is_empty())
-			.map(|(key, value)| "<key>${key}</key><string>${Build.plist_text(value)}</string>")
-		"${Str.join_with(lines.concat(agent).concat(optional).concat(icon_line).concat(["</dict>", "</plist>"]), "\n")}\n"
-	}
+	info_plist = |meta, executable, icon| InfoPlist.write({ meta, executable, icon, purpose: Local })
 
 	## Bundle replacement checks the executable the previous plist names.
 	executable_plist_key : Str -> Str
-	executable_plist_key = |name| "<key>CFBundleExecutable</key><string>${Build.plist_text(name)}</string>"
-
-	plist_text : Str -> Str
-	plist_text = |value| value.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;")
+	executable_plist_key = |name| "<key>CFBundleExecutable</key><string>${InfoPlist.escape(name)}</string>"
 
 	compare : Str, Str -> [Before, Same, After]
 	compare = |a, b| Build.compare_bytes(a.to_utf8(), b.to_utf8())
@@ -1387,6 +1358,16 @@ expect {
 		and plist.contains("<key>CFBundleVersion</key><string>7</string>")
 		and plist.contains("<key>NSHumanReadableCopyright</key><string>© &lt;Authors&gt;</string>")
 		and plist.contains("<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>")
+}
+
+## Example bundles keep local network and sandbox declarations without marking them signed.
+expect {
+	meta = { ..Meta.resolve(Meta.none, "counter"), sandbox: Sandboxed([Http, Files]), local_network: "Finds devices", insecure_http_hosts: ["printer.invalid"] }
+	plist = Build.info_plist(meta, "counter", Bool.False)
+	plist.contains("<key>RocSandbox</key><array><string>http</string><string>files</string></array>")
+		and !plist.contains("RocSandboxSigned")
+		and plist.contains("<key>NSLocalNetworkUsageDescription</key><string>Finds devices</string>")
+		and plist.contains("<key>NSAppTransportSecurity</key>")
 }
 
 ## Read the compiler pin from the version input, independently of digest pins.

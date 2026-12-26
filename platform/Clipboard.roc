@@ -64,9 +64,9 @@ Clipboard := [].{
 
 	## Copy files, which Finder pastes as copies of them.
 	copy_files : List(Engine.File) -> Engine.Ask({}, CopyFilesError)
-	copy_files = |files| match unfit(files) {
-		Ok(why) => EngineHost.service_ask(request(files_kind, [], [], Refused([])), |_| Err(why))
-		Err(_) => EngineHost.service_ask(request(files_kind, [], files.map(|file| FileInternal.file_range(file).handle), None), files_outcome)
+	copy_files = |files| match validate_files(files) {
+		Err(why) => EngineHost.service_ask(request(files_kind, [], [], Refused([])), |_| Err(why))
+		Ok({}) => EngineHost.service_ask(request(files_kind, [], files.map(|file| FileInternal.file_range(file).handle), None), files_outcome)
 	}
 }
 
@@ -114,16 +114,16 @@ text_payload = |text, form| ServiceWire.put_str([], text).concat(form)
 png_payload : U64, U64 -> List(U8)
 png_payload = |start, len| ServiceWire.put_u64(ServiceWire.put_u64([1], start), len)
 
-unfit : List(Engine.File) -> Try([NoFiles, TooManyFiles, NotWholeFile], [Fits])
-unfit = |files|
+validate_files : List(Engine.File) -> Try({}, [NoFiles, TooManyFiles, NotWholeFile])
+validate_files = |files|
 	if files.is_empty() {
-		Ok(NoFiles)
+		Err(NoFiles)
 	} else if files.len() > max_files {
-		Ok(TooManyFiles)
+		Err(TooManyFiles)
 	} else if files.any(is_part) {
-		Ok(NotWholeFile)
+		Err(NotWholeFile)
 	} else {
-		Err(Fits)
+		Ok({})
 	}
 
 is_part : Engine.File -> Bool
@@ -179,11 +179,11 @@ expect {
 	whole = FileInternal.blob_snapshot(EngineHost.handle_from_box(Box.box(16842752.U64)), { name: "a.txt", mime: "text/plain", size: 9 })
 	part = whole.slice({ start: 1, len: 8 }) ?? whole
 	short = whole.slice({ start: 0, len: 8 }) ?? whole
-	(unfit([]) == Ok(NoFiles)
-		and unfit(List.repeat(whole, 256)) == Err(Fits)
-		and unfit(List.repeat(whole, 257)) == Ok(TooManyFiles)
-		and unfit([whole, part]) == Ok(NotWholeFile)
-		and unfit([short]) == Ok(NotWholeFile))
+	(validate_files([]) == Err(NoFiles)
+		and validate_files(List.repeat(whole, 256)) == Ok({})
+		and validate_files(List.repeat(whole, 257)) == Err(TooManyFiles)
+		and validate_files([whole, part]) == Err(NotWholeFile)
+		and validate_files([short]) == Err(NotWholeFile))
 }
 
 ## What each answer means.

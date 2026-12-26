@@ -1649,8 +1649,7 @@ extension Host {
         guard let openPanel, case .folder = openPanel.question else { return .failed("no folder panel is open", nil) }
         let path = f.first ?? ""
         var info = stat()
-        // S_IFMT and S_IFDIR (POSIX <sys/stat.h>).
-        guard stat(path, &info) == 0, info.st_mode & 0o170000 == 0o040000 else {
+        guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
             return .failed("\(SpecSteps.quote(path)) is no folder, so nobody can choose it", nil)
         }
         guard f.count == 2 else { openPanel.choose([path]); return .next }
@@ -2221,20 +2220,26 @@ extension Host {
         var at = 0
         let (from, row, miss) = rowOfList(Host.takeLocator(fields, at: &at))
         guard let from else { return miss }
+        guard at < fields.count else { return .failed("drag-row needs a destination", nil) }
         let place = fields[at]
         at += 1
         let into: ListBox, below: Int
-        if at == fields.count { (into, below) = (from, from.rowCount) }
-        else if place == "before" {
+        if place == "before" {
             let (box, row, miss) = rowOfList(Host.takeLocator(fields, at: &at))
             guard let box else { return miss }
             (into, below) = (box, row)
+        } else if place == "last" {
+            if at == fields.count {
+                (into, below) = (from, from.rowCount)
+            } else {
+                let (node, miss) = locateOne(Host.takeLocator(fields, at: &at), as: "list")
+                guard let node else { return miss }
+                if let blocked = blockedInteraction(at: node) { return blocked }
+                guard let box = node.view as? ListBox else { return .failed("only a list takes rows", nil) }
+                (into, below) = (box, box.rowCount)
+            }
         } else {
-            let (node, miss) = locateOne(Host.takeLocator(fields, at: &at), as: "list")
-            guard let node else { return miss }
-            if let blocked = blockedInteraction(at: node) { return blocked }
-            guard let box = node.view as? ListBox else { return .failed("only a list takes rows", nil) }
-            (into, below) = (box, box.rowCount)
+            return .failed("drag-row destination must be 'before' or 'last', not \(SpecSteps.quote(place))", nil)
         }
         let lifted = ListPlace(row, in: from.rowModel), gap = ListPlace(below, in: into.rowModel, aboveRow: true)
         guard from.canLift(row) else { return .failed("the row can't be dragged: its list has no on_move, or the row can't be selected", nil) }

@@ -421,24 +421,8 @@ boot_sections = |queries| [
 		tag: 2,
 		name: "local-storage",
 		read: |boot, body| {
-			available = boot_flag(body, 0) ? |_| ExpectedFlag
-			count = (boot_u32(body, 1) ? |_| TruncatedLength).to_u64()
-			var $at = 5.U64
-			# Each pair needs at least two u32 string lengths after the header.
-			var $pairs = List.with_capacity(count.min((body.len() - $at) // 8))
-			var $index = 0.U64
-			while $index < count {
-				(key, next) = boot_str(body, $at) ? lift_str_err
-				(value, end) = boot_str(body, next) ? lift_str_err
-				$pairs = $pairs.append((key, value))
-				$at = end
-				$index = $index + 1
-			}
-			boot_end(body, $at) ? |_| TrailingBytes
-			if !available and !$pairs.is_empty() {
-				return Err(PairsWhileUnavailable)
-			}
-			Ok({ ..boot, storage: $pairs, storage_available: available })
+			{ pairs, available } = read_storage_pairs(body)?
+			Ok({ ..boot, storage: pairs, storage_available: available })
 		},
 	},
 	{
@@ -565,24 +549,8 @@ boot_sections = |queries| [
 		tag: 11,
 		name: "session-storage",
 		read: |boot, body| {
-			available = boot_flag(body, 0) ? |_| ExpectedFlag
-			count = (boot_u32(body, 1) ? |_| TruncatedLength).to_u64()
-			var $at = 5.U64
-			# Each pair needs at least two u32 string lengths after the header.
-			var $pairs = List.with_capacity(count.min((body.len() - $at) // 8))
-			var $index = 0.U64
-			while $index < count {
-				(key, next) = boot_str(body, $at) ? lift_str_err
-				(value, end) = boot_str(body, next) ? lift_str_err
-				$pairs = $pairs.append((key, value))
-				$at = end
-				$index = $index + 1
-			}
-			boot_end(body, $at) ? |_| TrailingBytes
-			if !available and !$pairs.is_empty() {
-				return Err(PairsWhileUnavailable)
-			}
-			Ok({ ..boot, session: $pairs, session_available: available })
+			{ pairs, available } = read_storage_pairs(body)?
+			Ok({ ..boot, session: pairs, session_available: available })
 		},
 	},
 	{
@@ -617,6 +585,28 @@ lift_str_err = |err| match err {
 	TruncatedLength => TruncatedLength
 	TruncatedText => TruncatedText
 	InvalidUtf8 => InvalidUtf8
+}
+
+read_storage_pairs : List(U8) -> Try({ pairs : List((Str, Str)), available : Bool }, Boot.SectionBodyError)
+read_storage_pairs = |body| {
+	available = boot_flag(body, 0) ? |_| ExpectedFlag
+	count = (boot_u32(body, 1) ? |_| TruncatedLength).to_u64()
+	var $at = 5.U64
+	# Each pair needs at least two u32 string lengths after the header.
+	var $pairs = List.with_capacity(count.min((body.len() - $at) // 8))
+	var $index = 0.U64
+	while $index < count {
+		(key, next) = boot_str(body, $at) ? lift_str_err
+		(value, end) = boot_str(body, next) ? lift_str_err
+		$pairs = $pairs.append((key, value))
+		$at = end
+		$index = $index + 1
+	}
+	boot_end(body, $at) ? |_| TrailingBytes
+	if !available and !$pairs.is_empty() {
+		return Err(PairsWhileUnavailable)
+	}
+	Ok({ pairs: $pairs, available })
 }
 
 check_zone : Boot.ZoneTable -> Try({}, Boot.ZoneError)

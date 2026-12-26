@@ -30,8 +30,8 @@ into this repository.
 
 - [roc-time 0.6.1](https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst), which supplies Gregorian dates.
   Copyright © 2026 Luke Boswell and subsequent authors. UPL Version 1.0.
-- [roc-signals 0.10.0](https://github.com/lukewilliamboswell/roc-signals/releases/tag/0.10.0)'s
-  [engine package](https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst), which the platform imports and re-exposes as `Engine`,
+- [roc-signals 0.11.0](https://github.com/lukewilliamboswell/roc-signals/releases/tag/0.11.0)'s
+  [engine package](https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst), which the platform imports and re-exposes as `Engine`,
   and `Layout`. Copyright © 2026 Luke Boswell; UPL Version
   1.0. Its `Url` module derives from
   [basic-webserver](https://github.com/roc-lang/basic-webserver) (Copyright ©

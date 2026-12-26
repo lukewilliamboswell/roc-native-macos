@@ -66,11 +66,7 @@ final class PickerKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     private func showBorder(_ n: Node, _ picker: CivilPicker) {
         let hasBezel = Host.hasBezel(n)

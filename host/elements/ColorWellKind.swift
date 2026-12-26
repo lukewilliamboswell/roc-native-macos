@@ -85,9 +85,7 @@ final class ColorWellKind: ElementHandler, ElementKind {
     func detach(_ n: Node) {
         // Deactivating any well makes AppKit build the shared colour panel.
         if let well = n.view as? NSColorWell, well.isActive { well.deactivate() }
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
+        detachControl(n)
     }
 
     @objc func colorChanged(_ sender: NSColorWell) {

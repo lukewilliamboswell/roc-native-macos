@@ -278,11 +278,15 @@ post_answer = |answer| match answer {
 
 remove_answer : Try(List(Notifications.Missing), Notifications.ChangeError) -> Try({}, Notifications.RemoveError)
 remove_answer = |answer| match answer {
-	Ok([{ why: NotRemoved, .. }, ..]) => Err(NotRemoved)
+	Ok([]) => Ok({})
+	Ok([{ why, .. }, ..]) => match why {
+		NotRemoved => Err(NotRemoved)
+		InPast | TooManyWaiting | Unavailable | Invalid => crash "contract: unexpected failure for a removal of notifications"
+	}
+	Err(NotAsked) | Err(Denied) => crash "contract: unexpected permission error for a removal of notifications"
 	Err(NotGranted) => Err(NotGranted)
 	Err(NoBundle) => Err(NoBundle)
 	Err(Refused) => Err(Refused)
-	_ => Ok({})
 }
 
 some_moment : Notifications.Moment

@@ -31,7 +31,7 @@ enum KeyOrderTests {
 
     private static func partition() throws {
         for mods in UInt8(0)...31 {
-            let entry = Keymap.Entry(prevent: true, outside: false, mods: mods, key: "x")
+            let entry = Keymap.Entry(prevent: true, outside: false, mods: KeyModifiers(rawValue: mods), key: "x")
             for inText in [false, true] {
                 let flags = entry.commandModifiers
                 let immediate = flags & 8 != 0 || (flags & 1 != 0 && !inText)

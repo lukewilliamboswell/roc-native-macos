@@ -58,7 +58,7 @@ struct JobSystem {
 private enum Status {
     static let done: UInt8 = 0
     static let tooLarge: UInt8 = 108
-    static let wrongContext: UInt8 = 254
+    static let wrongContext: UInt8 = WorkerAnswer.wrongContext
 }
 
 /// The most bytes one draw gives.

@@ -60,8 +60,8 @@ Ci := [].{
 			return Err(PartialNotaryKey(missing))
 		}
 		if !certificate {
-			ignored = if (notary) [" The MACOS_NOTARY_* secrets are set, but notarizing needs a certificate too."] else [""]
-			Ok({ sign: Bool.False, notarize: Bool.False, notices: ["No MACOS_SIGN_P12_BASE64 secret, so the app is sealed ad hoc: another Mac opens it after one approval in System Settings > Privacy & Security.${Str.join_with(ignored, "")}"] })
+			ignored = if (notary) " The MACOS_NOTARY_* secrets are set, but notarizing needs a certificate too." else ""
+			Ok({ sign: Bool.False, notarize: Bool.False, notices: ["No MACOS_SIGN_P12_BASE64 secret, so the app is sealed ad hoc: another Mac opens it after one approval in System Settings > Privacy & Security.${ignored}"] })
 		} else if !notary {
 			Ok({ sign: Bool.True, notarize: Bool.False, notices: ["No MACOS_NOTARY_* secrets, so the app is signed with the Developer ID but not notarized, and macOS asks before it opens."] })
 		} else {

@@ -5,9 +5,13 @@ import HostCore
 enum Menus {
     private(set) static var standard: StandardBar?
 
+    enum StandardSlot: String, CaseIterable {
+        case app, file, edit, view, window, help
+    }
+
     struct StandardBar {
         let bar: NSMenu
-        let slots: [String: Slot]
+        let slots: [StandardSlot: Slot]
         let items: [ObjectIdentifier: MenuBarDump.Label]
         /// The standing items, in menu order.
         var standing: [NSMenuItem] = []
@@ -87,13 +91,13 @@ enum Menus {
 
         // Record the host-owned structure before AppKit inserts system items
         // and validates actions against whichever window has focus.
-        let slots = [
-            "app": Slot(menu: application, anchor: application.items.first, afterAnchor: true),
-            "file": Slot(menu: file, anchor: file.items.first),
-            "edit": Slot(menu: edit, anchor: edit.items.last, afterAnchor: true),
-            "view": Slot(menu: view, anchor: view.items.last),
-            "window": Slot(menu: window, anchor: window.items[1], afterAnchor: true),
-            "help": Slot(menu: help, anchor: nil),
+        let slots: [StandardSlot: Slot] = [
+            .app: Slot(menu: application, anchor: application.items.first, afterAnchor: true),
+            .file: Slot(menu: file, anchor: file.items.first),
+            .edit: Slot(menu: edit, anchor: edit.items.last, afterAnchor: true),
+            .view: Slot(menu: view, anchor: view.items.last),
+            .window: Slot(menu: window, anchor: window.items[1], afterAnchor: true),
+            .help: Slot(menu: help, anchor: nil),
         ]
         var labels: [ObjectIdentifier: MenuBarDump.Label] = [:]
         var standing: [NSMenuItem] = []
@@ -145,23 +149,24 @@ enum Menus {
                   scalar.properties.generalCategory != .control else { return nil }
             equivalent = key
         }
-        if flags & 11 == 0, equivalent == "\u{7F}" || equivalent == "\u{F728}" { return nil }
+        if KeyModifiers(rawValue: flags).intersection(.withoutShift).isEmpty, equivalent == "\u{7F}" || equivalent == "\u{F728}" { return nil }
         return equivalent
     }
 
     static func keyFlags(_ modifiers: NSEvent.ModifierFlags) -> UInt8 {
-        var flags: UInt8 = 0
-        if modifiers.contains(.control) { flags |= 1 }
-        if modifiers.contains(.option) { flags |= 2 }
-        if modifiers.contains(.shift) { flags |= 4 }
-        if modifiers.contains(.command) { flags |= 8 }
-        return flags
+        var flags: KeyModifiers = []
+        if modifiers.contains(.control) { flags.insert(.control) }
+        if modifiers.contains(.option) { flags.insert(.option) }
+        if modifiers.contains(.shift) { flags.insert(.shift) }
+        if modifiers.contains(.command) { flags.insert(.command) }
+        return flags.rawValue
     }
 
     /// A chord as an app writes it, from a key's name or AppKit's character for it.
     static func chordName(_ key: String, flags: UInt8) -> String {
-        let modifiers: [(UInt8, String)] = [(1, "ctrl"), (2, "opt"), (4, "shift"), (8, "cmd")]
-        let words = modifiers.compactMap { flag, name in flags & flag == 0 ? nil : name }
+        let modifiers: [(KeyModifiers, String)] = [(.control, "ctrl"), (.option, "opt"), (.shift, "shift"), (.command, "cmd")]
+        let active = KeyModifiers(rawValue: flags)
+        let words = modifiers.compactMap { flag, name in active.contains(flag) ? name : nil }
         let name = Keymap.asciiLetter(key).map { String(UnicodeScalar($0)) } ?? Keymap.keyName(character: key) ?? key
         return (words + [name]).joined(separator: "+")
     }
@@ -189,7 +194,7 @@ enum Menus {
         guard !(item is AppMenuItem) else { return false }
         var menu = item.menu
         while let above = menu, let parent = above.supermenu, parent !== standard?.bar { menu = parent }
-        if let edit = standard?.slots["edit"]?.menu, menu === edit { return true }
+        if let edit = standard?.slots[.edit]?.menu, menu === edit { return true }
         if menu?.supermenu == nil, press?.opensTextMenu ?? (item.target == nil) { return true }
         menu = item.menu
         while let above = menu, above !== NSApp.servicesMenu { menu = above.supermenu }
@@ -267,7 +272,7 @@ enum Menus {
 
     /// Gives Undo, Redo and Delete the titles that they have when the menu opens over that window.
     static func nameEditCommands(for window: NSWindow) {
-        for item in standard?.slots["edit"]?.menu.items ?? [] where EditCommand(item.action) != nil { _ = isAvailable(item, in: window) }
+        for item in standard?.slots[.edit]?.menu.items ?? [] where EditCommand(item.action) != nil { _ = isAvailable(item, in: window) }
     }
 
     /// The items of a menu bar that have a key, by that key and in the order
@@ -399,18 +404,18 @@ enum Menus {
     /// everything else moves around it. A nil place is never in the run.
     static func longestRise(_ places: [Int?]) -> [Int] {
         // `ends[n]` ends the best run of n + 1 places found so far.
-        var ends: [Int] = [], before = [Int?](repeating: nil, count: places.count)
+        var ends: [(index: Int, place: Int)] = [], before = [Int?](repeating: nil, count: places.count)
         for (index, place) in places.enumerated() {
             guard let place else { continue }
             var low = 0, high = ends.count
             while low < high {
                 let middle = (low + high) / 2
-                if places[ends[middle]]! < place { low = middle + 1 } else { high = middle }
+                if ends[middle].place < place { low = middle + 1 } else { high = middle }
             }
-            before[index] = low > 0 ? ends[low - 1] : nil
-            if low < ends.count { ends[low] = index } else { ends.append(index) }
+            before[index] = low > 0 ? ends[low - 1].index : nil
+            if low < ends.count { ends[low] = (index, place) } else { ends.append((index, place)) }
         }
-        var run: [Int] = [], next = ends.last
+        var run: [Int] = [], next = ends.last?.index
         while let index = next {
             run.append(index)
             next = before[index]
@@ -743,6 +748,16 @@ extension Menus {
             }
         }
 
+        private func removeItemState(for node: Node) {
+            let key = ObjectIdentifier(node)
+            marked.removeValue(forKey: key)
+            if let item = items.removeValue(forKey: key) {
+                let itemKey = ObjectIdentifier(item)
+                owned.remove(itemKey)
+                keyed.removeValue(forKey: itemKey)
+            }
+        }
+
         func forget(_ node: Node) {
             closeLocal(node)
             mark(node.parent)
@@ -750,12 +765,7 @@ extension Menus {
                 if node === activeBar { barChanged = true }
                 bars.removeAll { $0 === node }
             }
-            let key = ObjectIdentifier(node)
-            marked.removeValue(forKey: key)
-            if let item = items.removeValue(forKey: key) {
-                owned.remove(ObjectIdentifier(item))
-                keyed.removeValue(forKey: ObjectIdentifier(item))
-            }
+            removeItemState(for: node)
         }
 
         func attribute(_ node: Node, _ name: String) {
@@ -794,11 +804,12 @@ extension Menus {
                 guard let key = Menus.keyEquivalent(chord.key, flags: flags) else {
                     fatal("ui-menu-item: invalid menu key \(Host.quote(chord.key)) (use Ui.command_key(\"Backspace\") or Ui.command_key(\"Delete\") for a deletion shortcut)")
                 }
+                let flagSet = KeyModifiers(rawValue: flags)
                 var modifiers: NSEvent.ModifierFlags = []
-                if flags & 1 != 0 { modifiers.insert(.control) }
-                if flags & 2 != 0 { modifiers.insert(.option) }
-                if flags & 4 != 0 { modifiers.insert(.shift) }
-                if flags & 8 != 0 { modifiers.insert(.command) }
+                if flagSet.contains(.control) { modifiers.insert(.control) }
+                if flagSet.contains(.option) { modifiers.insert(.option) }
+                if flagSet.contains(.shift) { modifiers.insert(.shift) }
+                if flagSet.contains(.command) { modifiers.insert(.command) }
                 // AppKit can clear the key of an item in the menu bar at once,
                 // so ask what it makes of this one outside it.
                 let detached = NSMenuItem(title: "", action: nil, keyEquivalent: key)
@@ -826,7 +837,7 @@ extension Menus {
             for node in changed {
                 if let slot = node.attrs["slot"] {
                     guard node.parent?.name == "ui-menu-bar",
-                          ["app", "file", "edit", "view", "window", "help"].contains(slot) else {
+                          StandardSlot(rawValue: slot) != nil else {
                         fatal("ui-menu: invalid standard slot \(Host.quote(slot)) in \(node.parent?.name ?? "none")")
                     }
                     if node.parent === activeBar { barChanged = true }
@@ -910,10 +921,10 @@ extension Menus {
                 wanted[ObjectIdentifier(slot.menu), default: (slot, [])].items += items
             }
             if let standard, let activeBar {
-                let window = standard.slots["window"]?.menu
+                let window = standard.slots[.window]?.menu
                 let anchor = standard.bar.items.first { $0.submenu === window }
                 for node in activeBar.children {
-                    if let name = node.attrs["slot"], let slot = standard.slots[name] {
+                    if let name = node.attrs["slot"], let slot = StandardSlot(rawValue: name).flatMap({ standard.slots[$0] }) {
                         add(node.children.compactMap(item), to: slot)
                     } else if let item = item(node) {
                         add([item], to: Slot(menu: standard.bar, anchor: anchor))
@@ -1007,11 +1018,7 @@ extension Menus {
 
         private func letGo(where goes: ((root: Node, menu: LocalMenu)) -> Bool) {
             for (root, menu) in filled where goes((root, menu)) {
-                root.walk { node in
-                    let key = ObjectIdentifier(node)
-                    marked.removeValue(forKey: key)
-                    if let item = items.removeValue(forKey: key) { owned.remove(ObjectIdentifier(item)) }
-                }
+                root.walk(removeItemState)
                 for item in menu.items where item !== menu.heading { menu.removeItem(item) }
                 menu.showHeading()
             }

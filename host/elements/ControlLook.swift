@@ -43,6 +43,13 @@ extension NSControl {
     }
 }
 
+@MainActor
+func detachControl(_ n: Node) {
+    guard let control = n.view as? NSControl else { return }
+    control.target = nil
+    control.action = nil
+}
+
 extension Host {
     static let namedFieldKinds = ["ui-secure-field", "ui-search-field", "ui-combo-box", "ui-token-field"]
 

@@ -2,6 +2,7 @@
 # host/ is committed)
 platform/targets/
 # Direct builds from host/zig/. The repository scripts use build/.
+/.zig-cache/
 /host/zig/.zig-cache/
 /host/zig/zig-out/
 /host/zig/zig-pkg/

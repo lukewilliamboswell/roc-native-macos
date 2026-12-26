@@ -1,3 +1,19 @@
+/// Wire modifier bits shared by keymaps, menu keys, and event flags.
+package struct KeyModifiers: OptionSet, Hashable, Sendable {
+    package let rawValue: UInt8
+
+    package init(rawValue: UInt8) { self.rawValue = rawValue }
+
+    package static let control = KeyModifiers(rawValue: 1)
+    package static let option = KeyModifiers(rawValue: 2)
+    package static let shift = KeyModifiers(rawValue: 4)
+    package static let command = KeyModifiers(rawValue: 8)
+    package static let primary = KeyModifiers(rawValue: 16)
+    package static let composing = KeyModifiers(rawValue: 32)
+    package static let all: KeyModifiers = [.control, .option, .shift, .command]
+    package static let withoutShift: KeyModifiers = [.control, .option, .command]
+}
+
 /// The phase in which a window shortcut may hear its chord.
 package enum DocumentShortcutScope {
     case immediate
@@ -10,15 +26,17 @@ package struct Keymap {
     package struct Entry {
         let prevent: Bool
         let outside: Bool
-        let mods: UInt8  // Ctrl 1, Alt 2, Shift 4, Meta 8, Primary 16
+        let mods: KeyModifiers
         package let key: String
 
         func shortcutScope(inText: Bool) -> DocumentShortcutScope {
-            commandModifiers & 8 != 0 || (!inText && mods & 1 != 0) ? .immediate : .afterResponder
+            KeyModifiers(rawValue: commandModifiers).contains(.command) || (!inText && mods.contains(.control)) ? .immediate : .afterResponder
         }
 
         package var commandModifiers: UInt8 {
-            (mods | ((mods & 16) >> 1)) & 15
+            var resolved = mods.intersection(.all)
+            if mods.contains(.primary) { resolved.insert(.command) }
+            return resolved.rawValue
         }
     }
 
@@ -44,11 +62,17 @@ package struct Keymap {
             switch b[i] { case UInt8(ascii: "p"): prevent = true; case UInt8(ascii: "k"): prevent = false; default: bad() }
             let outside: Bool
             switch b[i + 1] { case UInt8(ascii: "a"): outside = false; case UInt8(ascii: "o"): outside = true; default: bad() }
-            var mods: UInt8 = 0
-            let letters: [(UInt8, UInt8)] = [(UInt8(ascii: "C"), 1), (UInt8(ascii: "A"), 2), (UInt8(ascii: "S"), 4), (UInt8(ascii: "M"), 8), (UInt8(ascii: "P"), 16)]
+            var mods: KeyModifiers = []
+            let letters: [(UInt8, KeyModifiers)] = [
+                (UInt8(ascii: "C"), .control),
+                (UInt8(ascii: "A"), .option),
+                (UInt8(ascii: "S"), .shift),
+                (UInt8(ascii: "M"), .command),
+                (UInt8(ascii: "P"), .primary),
+            ]
             for (offset, (letter, bit)) in letters.enumerated() {
                 let c = b[i + 2 + offset]
-                if c == letter { mods |= bit } else if c != UInt8(ascii: "-") { bad() }
+                if c == letter { mods.insert(bit) } else if c != UInt8(ascii: "-") { bad() }
             }
             i += 7
             var length = 0
@@ -71,11 +95,15 @@ package struct Keymap {
     /// when the map hears nothing.
     package func match(key: String, code: String, flags: UInt8, inText: Bool,
                shortcutScope: DocumentShortcutScope? = nil) -> (mods: UInt8, key: String, prevent: Bool, command: Bool)? {
-        let composing = flags & 32 != 0
-        if !composing, let e = entry(key: key, code: code, flags: flags, inText: inText, shortcutScope: shortcutScope) {
-            return (e.mods, e.key, e.prevent, e.commandModifiers & 9 != 0 || shortcutScope == .afterResponder)
+        let incoming = KeyModifiers(rawValue: flags)
+        if !incoming.contains(.composing), let e = entry(key: key, code: code, flags: flags, inText: inText, shortcutScope: shortcutScope) {
+            let command = KeyModifiers(rawValue: e.commandModifiers)
+            let isCommand = !command.isDisjoint(with: [.control, .command]) || shortcutScope == .afterResponder
+            return (e.mods.rawValue, e.key, e.prevent, isCommand)
         }
-        if shortcutScope != .afterResponder, let outside = every, !(outside && inText) { return (flags & 15, key, false, false) }
+        if shortcutScope != .afterResponder, let outside = every, !(outside && inText) {
+            return (incoming.intersection(.all).rawValue, key, false, false)
+        }
         return nil
     }
 
@@ -128,7 +156,7 @@ package struct Keymap {
 
         package init(_ equivalent: String, flags: UInt8) {
             key = asciiLetter(equivalent).map { String(UnicodeScalar($0)) } ?? equivalent
-            self.flags = flags & 15
+            self.flags = KeyModifiers(rawValue: flags).intersection(.all).rawValue
         }
     }
 
@@ -136,9 +164,10 @@ package struct Keymap {
     /// nothing about Shift, so it has one with Shift and one without.
     package static func menuKeys(of entry: Entry) -> [MenuKey] {
         guard !entry.key.isEmpty else { return [] }
-        let flags = entry.commandModifiers
-        return (isPunctuationOrSymbol(entry.key) ? [flags & 11, flags | 4] : [flags]).map {
-            MenuKey(specKey(entry.key, flags: $0).ignoringModifiers, flags: $0)
+        let flags = KeyModifiers(rawValue: entry.commandModifiers)
+        let variants = isPunctuationOrSymbol(entry.key) ? [flags.intersection(.withoutShift), flags.union(.shift)] : [flags]
+        return variants.map {
+            MenuKey(specKey(entry.key, flags: $0.rawValue).ignoringModifiers, flags: $0.rawValue)
         }
     }
 
@@ -161,7 +190,7 @@ package struct Keymap {
     }
 
     private static func modifierMask(of key: String) -> UInt8 {
-        isPunctuationOrSymbol(key) ? 1 | 2 | 8 : 15
+        (isPunctuationOrSymbol(key) ? KeyModifiers.withoutShift : .all).rawValue
     }
 
     static func isPunctuationOrSymbol(_ key: String) -> Bool {
@@ -254,7 +283,8 @@ package struct Keymap {
     /// Unicode input does not depend on the active hardware input source.
     package static func specKey(_ word: String, flags: UInt8) -> SpecKey {
         let name = word == "Space" || word == "space" ? " " : word
-        let shifted = flags & 4 != 0
+        let modifiers = KeyModifiers(rawValue: flags)
+        let shifted = modifiers.contains(.shift)
         let keyCode: UInt16?
         let logical: String
         let characters: String
@@ -279,9 +309,9 @@ package struct Keymap {
         // A keyboard leaves Shift out of what it types with Control or Command.
         // What Option types depends on the keyboard's layout.
         let typed: String
-        if flags & 1 != 0, let withoutShift {
+        if modifiers.contains(.control), let withoutShift {
             typed = withControl(withoutShift, shifted: shifted)
-        } else if shifted, flags & 10 == 8, let withoutShift {
+        } else if shifted, modifiers.intersection([.command, .option]) == .command, let withoutShift {
             typed = withoutShift
         } else {
             typed = characters

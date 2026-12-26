@@ -731,12 +731,17 @@ package final class Host: NSObject {
         countShortcutVisits()
     }
 
-    private func countShortcutVisits() {
-        if let owner = countedWindow {
-            owner.work.shortcutVisit += documentKeys.takeVisits()
+    private func addWork(in target: WindowHost? = nil, _ update: (inout WorkCounters) -> Void) {
+        if let owner = target ?? countedWindow {
+            update(&owner.work)
         } else {
-            pendingTurnWork.shortcutVisit += documentKeys.takeVisits()
+            update(&pendingTurnWork)
         }
+    }
+
+    private func countShortcutVisits() {
+        let visits = documentKeys.takeVisits()
+        addWork { $0.shortcutVisit += visits }
     }
 
     func announceKeyProblem(_ problem: String) {
@@ -842,11 +847,7 @@ package final class Host: NSObject {
         #if HOST_TEST
         if type == "keydown" { keysIgnored += 1 }
         #endif
-        if let owner = owner ?? countedWindow {
-            owner.work.inputIgnored += 1
-        } else {
-            pendingTurnWork.inputIgnored += 1
-        }
+        addWork(in: owner) { $0.inputIgnored += 1 }
         Observe.current?.log("notice", "Ignored \(type): \(reason.rawValue).")
     }
 
@@ -1029,11 +1030,7 @@ package final class Host: NSObject {
             finishDelivery(delivery, payload: answer.payload)
         }
         let visits = delivered.takeVisits() + turnQueue.takeVisits()
-        if let owner = countedWindow {
-            owner.work.queueVisit += visits
-        } else {
-            pendingTurnWork.queueVisit += visits
-        }
+        addWork { $0.queueVisit += visits }
     }
 
     enum InputSource {
@@ -1189,11 +1186,7 @@ package final class Host: NSObject {
         tick?.input = event?.input
         let turn = tick?.beginTurn(ObserveTick.turnKind(event, handles: handles))
         probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
-        if let owner = countedWindow {
-            owner.work.rocTurn += 1
-        } else {
-            pendingTurnWork.rocTurn += 1
-        }
+        addWork { $0.rocTurn += 1 }
         return RunningTurn(kind: kind, layout: layout, event: event, handles: handles, tick: tick, turn: turn,
                            previousWindow: previousWindow, previousEvent: previousEvent, previousInput: previousInput, requests: (requests.latest, waiting.latest), suspended: suspended)
     }
@@ -1220,11 +1213,7 @@ package final class Host: NSObject {
             tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
         }
         let readers = engine.takeReadersTested()
-        if let owner = countedWindow {
-            owner.work.readersTested += readers
-        } else {
-            pendingTurnWork.readersTested += readers
-        }
+        addWork { $0.readersTested += readers }
         pageHandles.flushRouteTraces()
         var totals: [UInt8: CommandTotals] = [:]
         LayoutCounts.charging(countedWindow) {
@@ -1321,11 +1310,7 @@ package final class Host: NSObject {
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             return [:]
         }
-        if let owner = countedWindow {
-            owner.work.commandBytes += Int64(batch.count)
-        } else {
-            pendingTurnWork.commandBytes += Int64(batch.count)
-        }
+        addWork { $0.commandBytes += Int64(batch.count) }
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
         defer { releaseHandles() }
@@ -1425,18 +1410,7 @@ package final class Host: NSObject {
                 }
             case 3: // HATTR node hole presence [value]
                 let row = node(r.u32()), index = Int(r.u8())
-                if let lazy = row.lazy, lazy.template.holes[index].kind == 2 {
-                    lazy.values[index] = r.presence()
-                    let hole = lazy.template.holes[index]
-                    if let name = hole.attr, StackKind.affectsDeferredRowState(row, name) {
-                        markListSelection(above: row, layout: name != "selected")
-                    }
-                    recordNodeWrite(row)
-                } else {
-                    materialize(row)
-                    let hole = row.holes[index]
-                    setAttr(hole.node, hole.attr!, r.presence())
-                }
+                setHoleAttr(row, at: index, expectedKind: 2, value: r.presence())
             case 4: // MOVE node before
                 let n = node(r.u32()), before = r.u32()
                 guard let parent = n.parent else { break }
@@ -1529,18 +1503,7 @@ package final class Host: NSObject {
                 setAttr(n, Host.propertyName(prop), value)
             case 22: // HPROP node hole value
                 let row = node(r.u32()), index = Int(r.u8())
-                if let lazy = row.lazy, lazy.template.holes[index].kind == 6 {
-                    lazy.values[index] = r.str()
-                    let hole = lazy.template.holes[index]
-                    if let name = hole.attr, StackKind.affectsDeferredRowState(row, name) {
-                        markListSelection(above: row, layout: name != "selected")
-                    }
-                    recordNodeWrite(row)
-                } else {
-                    materialize(row)
-                    let hole = row.holes[index]
-                    setAttr(hole.node, hole.attr ?? "value", r.str())
-                }
+                setHoleAttr(row, at: index, expectedKind: 6, defaultAttr: "value", value: r.str())
             case 23: // RELEASE node
                 _ = r.u32()
             case 24: // TRANSITION n types
@@ -1599,11 +1562,8 @@ package final class Host: NSObject {
             spreadFonts()
             menuKeysMoved = Observe.first("menus") { menuMirror.rebuildMarked() }
             // The page can open its first window after this, or none at all.
-            if let owner = countedWindow {
-                owner.work.menuItemInsert += menuMirror.takeInsertions()
-            } else {
-                pendingTurnWork.menuItemInsert += menuMirror.takeInsertions()
-            }
+            let insertions = menuMirror.takeInsertions()
+            addWork { $0.menuItemInsert += insertions }
             updateWindowDeclaration()
             // Every window and sheet of the batch has its node now.
             documentKeys.file { self.window(of: $0) }
@@ -1716,6 +1676,21 @@ package final class Host: NSObject {
     /// `ROC_TRACE=1` reports effect requests and cancellations on stderr.
     func trace(_ line: @autoclosure () -> String) {
         probes.note(line)
+    }
+
+    private func setHoleAttr(_ row: Node, at index: Int, expectedKind: UInt8, defaultAttr: String? = nil, value: String?) {
+        if let lazy = row.lazy, lazy.template.holes[index].kind == expectedKind {
+            lazy.values[index] = value
+            if let name = lazy.template.holes[index].attr, StackKind.affectsDeferredRowState(row, name) {
+                markListSelection(above: row, layout: name != "selected")
+            }
+            recordNodeWrite(row)
+        } else {
+            materialize(row)
+            let hole = row.holes[index]
+            let attr = defaultAttr.map { hole.attr ?? $0 } ?? hole.attr!
+            setAttr(hole.node, attr, value)
+        }
     }
 
     /// The attribute an element property row (`PROP`, `HPROP`) stands for.

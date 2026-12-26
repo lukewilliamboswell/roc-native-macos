@@ -70,6 +70,7 @@ final class WindowPanes: NSSplitViewController {
     private let centerItem: NSSplitViewItem
     private let centerNode: Node
     private weak var owner: WindowHost?
+    private let storage: LocalStorage
     private var sides: [Side] = []
     private let remember: String?
     private var placed = false
@@ -98,6 +99,7 @@ final class WindowPanes: NSSplitViewController {
 
     init(owner: WindowHost, node: Node, choices: [String: Choice]) {
         self.owner = owner
+        self.storage = owner.paneStorage
         self.node = node
         remember = node.attrs["remember"]
         if let remember, !Self.names.insert(remember).inserted {
@@ -132,7 +134,7 @@ final class WindowPanes: NSSplitViewController {
         guard let key = LocalStorage.panePrefixes[role] else { fatal("ui-pane: unknown role \(Host.quote(role))") }
         let opening = n.attrs["opening"] ?? "shown"
         guard opening == "shown" || opening == "collapsed" else { fatal("ui-pane: unknown opening \(Host.quote(opening))") }
-        let saved = remember.flatMap { LocalStorage.current.get(key + $0) }.flatMap(Choice.init(saved:))
+        let saved = remember.flatMap { storage.get(key + $0) }.flatMap(Choice.init(saved:))
         let choice = kept ?? saved ?? Choice(collapsed: opening == "collapsed", width: nil)
         let area = PaneView(), page = PageView()
         area.fill = Self.fill(n)
@@ -476,7 +478,7 @@ final class WindowPanes: NSSplitViewController {
 
     private func save(_ index: Int) {
         guard let remember, let key = LocalStorage.panePrefixes[sides[index].role] else { return }
-        LocalStorage.current.set(key + remember, sides[index].choice.saved)
+        storage.set(key + remember, sides[index].choice.saved)
     }
 
     /// For the next page in the same window.

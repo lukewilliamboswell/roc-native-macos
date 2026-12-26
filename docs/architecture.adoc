@@ -23,7 +23,7 @@ flowchart TB
     Host -- "AppKit events, effect results: one engine turn each" --> Engine
 ....
 
-Engine:: `platform/main.roc` names the roc-signals 0.10.0 engine package
+Engine:: `platform/main.roc` names the roc-signals 0.11.0 engine package
 as `engine`. It owns signals, turns and the protocol for issuing requests
 and commands. The platform supplies the services and their payloads.
 `Engine.roc` and `Layout.roc` are generated facades. `Wire.roc` and

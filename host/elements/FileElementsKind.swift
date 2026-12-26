@@ -68,9 +68,7 @@ final class FileElementsKind: ElementHandler, ElementKind {
 
     func detach(_ n: Node) {
         (n.view as? DropZoneView)?.host = nil
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
+        detachControl(n)
     }
 
     @objc func pickFiles(_ sender: NSButton) {

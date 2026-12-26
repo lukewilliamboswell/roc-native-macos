@@ -67,12 +67,8 @@ struct SceneDrawing: Sendable {
     func make(while goes: () -> Bool = { true }) -> CGImage? {
         guard width >= 1, height >= 1, !steps.isEmpty, mapping.isFinite else { return nil }
         let (wide, high) = (Int(pixels.wide.rounded()), Int(pixels.high.rounded()))
-        guard let c = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
-                                space: DrawingSurface.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let c = DrawingSurface.makeBitmapContext(width: wide, height: high, scale: scale)
         else { fatal("could not make a \(wide)x\(high) picture for a drawing surface") }
-        // Points, from the top-left corner, y down.
-        c.translateBy(x: 0, y: Double(high))
-        c.scaleBy(x: scale, y: -scale)
         c.translateBy(x: mapping.dx + margin.width, y: mapping.dy + margin.height)
         c.scaleBy(x: mapping.scale, y: mapping.scale)
         NSGraphicsContext.saveGraphicsState()

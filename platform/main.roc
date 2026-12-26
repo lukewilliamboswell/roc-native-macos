@@ -9,7 +9,7 @@ platform ""
 		main : Engine.Program(Store)
 	}
 	exposes [App, Audio, Charts, Clipboard, Cmd, Engine, Files, Format, Grants, Layout, Notifications, Print, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker, Workspace]
-	packages { engine: "../../wt-signals-0f18e430/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
+	packages { engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
 		"roc_engine_collect": collect_for_host,
@@ -132,7 +132,8 @@ Step : { cmds : List(U8), state : Handle, work : List(U8) }
 ## The opaque engine state the host passes back to Roc without reading it.
 Handle : Box(EngineHost.App(Store))
 
-## The wire protocol version the engine speaks (design.md, Appendix B).
+## The wire protocol version the engine speaks (Appendix B of
+## https://github.com/lukewilliamboswell/roc-signals/blob/0.11.0/design.md).
 version_for_host : () -> U32
 version_for_host = || ProgramCore.driver(main).version
 
@@ -195,7 +196,7 @@ settle_for_host = |boxed, buf, wbuf| {
 }
 
 ## A worker instance's job
-## (design.md, "Workers"): run the task named in the payload
+## (see `docs/architecture-services.adoc#workers`): run the task named in the payload
 ## (`name:str input:rest`) with the handles the host minted for the job's
 ## files, which move into Roc with the call, and return its answer,
 ## `n:u32 (token:u64)* output:rest`. The engine gets the platform's hosted
@@ -204,7 +205,7 @@ settle_for_host = |boxed, buf, wbuf| {
 work_for_host! : List(U8), List(Box(U64)) => List(U8)
 work_for_host! = |payload, handles| WorkerRuntime.work!(ProgramCore.workers(main), Effects.job, payload, handles)
 
-## A worker instance's preparation (design.md, "Prepared state"): run the preparation named in
+## A worker instance's preparation (see `docs/architecture-services.adoc#workers`): run the preparation named in
 ## `prep:str init:rest` with the handles of its files and return the state
 ## the instance keeps, which the host owns until a job runs a task on it or
 ## the instance forgets it, and whether it is only the preparation's error.

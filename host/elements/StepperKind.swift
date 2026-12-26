@@ -39,11 +39,7 @@ final class StepperKind: ElementHandler, ElementKind {
         return true
     }
 
-    func detach(_ n: Node) {
-        guard let control = n.view as? NSControl else { return }
-        control.target = nil
-        control.action = nil
-    }
+    func detach(_ n: Node) { detachControl(n) }
 
     @objc func stepped(_ sender: InputStepper) {
         guard let host else { return }

@@ -752,7 +752,14 @@ Repo := [].{
 			MetaSchemeMalformed({ value, line }) => "malformed URL scheme ${Str.inspect(value)} on line ${line.to_str()}"
 			MetaSchemeReserved({ value, line }) => "reserved URL scheme ${Str.inspect(value)} on line ${line.to_str()}"
 			MetaUtiMalformed({ value, line }) => "malformed uniform type identifier ${Str.inspect(value)} on line ${line.to_str()}"
-			MetaSandboxGrant({ value, line, .. }) => "sandbox entry ${Str.inspect(value)} on line ${line.to_str()}, which is not \"http\", \"tcp\", \"files\" or \"print\""
+			MetaSandboxGrant({ value, line, why }) => {
+				reason = match why {
+					SandboxNeedsNothing => "needs no entitlement in the App Sandbox"
+					SandboxRefuses => "does not work in the App Sandbox"
+					SandboxUnknown => "is not \"http\", \"tcp\", \"files\" or \"print\""
+				}
+				"sandbox entry ${Str.inspect(value)} on line ${line.to_str()}, which ${reason}"
+			}
 		}
 		Meta.check(fields, File) ? |BadField({ field, value, .. })| "invalid ${field} ${Str.inspect(value)}"
 		missing = [
@@ -1109,7 +1116,7 @@ Repo := [].{
 	## `scripts/src/` (a script cannot import a module outside its own
 	## directory): `check`'s tool stage fails when a copy differs.
 	shared_modules : List(Str)
-	shared_modules = ["BuildProfile.roc", "HostName.roc", "Icon.roc", "Meta.roc", "Spec.roc", "SpecFile.roc", "SpecRun.roc"]
+	shared_modules = ["BuildProfile.roc", "HostName.roc", "Icon.roc", "InfoPlist.roc", "Meta.roc", "Spec.roc", "SpecFile.roc", "SpecRun.roc"]
 
 	## Files that would pin a compiler for the whole repository, which the
 	## model forbids: only the scripts' headers name one.

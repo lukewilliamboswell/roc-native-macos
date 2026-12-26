@@ -29,10 +29,10 @@ the Xcode tools. The stages run in the order shown.
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests, synthetic capture checks using the host's schema, and the C module maps under `host/` against `HostModules.clang`
 | `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses. An allocation bound in them is for a dev build, because no other build runs them
-| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, that `plans/README.md` has one row for each plan and the totals of its rows, and the layout of the examples, their coverage of the public features and the generated tables in xref:examples.adoc#the-examples[The examples] (`manual --update` only writes the index includes, those totals and the tables). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limits each PDF and the longest chapter use.
+| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, that `plans/README.md` has one row for each plan and the totals of its rows, and the layout of the examples, their coverage of the public features and the generated tables in xref:examples.adoc#the-examples[The examples] (`manual --update` only writes the index includes, those totals and the tables). When these pass, `scripts/docs.py` builds the site and the three PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limits each PDF and the longest chapter use.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
-| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` only writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform, first bringing this Mac's host up to date with `build -- --platform --native` (which keeps a host the `build` stage compiled from clean), and checks its document type in `Info.plist`
+| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` only writes both), `scripts/src/` copies `BuildProfile.roc`, `HostName.roc`, `Icon.roc`, `InfoPlist.roc`, `Meta.roc`, `Spec.roc`, `SpecFile.roc` and `SpecRun.roc` from the tool (and `HostName.roc` from `platform/`), `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform, first bringing this Mac's host up to date with `build -- --platform --native` (which keeps a host the `build` stage compiled from clean), and checks its document type in `Info.plist`
 | `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with media-player's logic package), plus negative checks for app declarations and host behavior
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus each property's fixed cases, seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
@@ -696,25 +696,25 @@ measurements, baselines or exceptions in files of their own.
 A person notices at once when a key press or a click does nothing. So each one
 reaches the app, in the order in which it was made, with a turn of its own.
 
-* **Keep what must wait.** Input can arrive during a turn, or before a row has
+* *Keep what must wait.* Input can arrive during a turn, or before a row has
   loaded. Put it in a queue. A single variable for "the pending one" loses the
   first when the second comes, and so does a limit on how often to try again.
-* **Queue what the person did, not what came of it.** The value of a control can
+* *Queue what the person did, not what came of it.* The value of a control can
   change before an edit has its turn. So the queue has "add this token" or "take
   this one out", and its turn makes that edit to the value of that moment. A run
   in which input waits then ends as one in which nothing waits.
-* **Do not merge.** Three presses of the Down key are three turns, even if one
+* *Do not merge.* Three presses of the Down key are three turns, even if one
   larger step would select the same row, because the app sees each of them.
-* **Make the turn faster.** When input comes faster than the app answers, the
+* *Make the turn faster.* When input comes faster than the app answers, the
   turn is too slow. Merging hides that.
-* **Keep only the latest of a continuous value.** A pointer position, a scroll
+* *Keep only the latest of a continuous value.* A pointer position, a scroll
   offset or a slider that is being dragged may skip values in between. The last
   one always arrives.
-* **Let files arrive when they are ready.** The host opens dropped and pasted files in the
+* *Let files arrive when they are ready.* The host opens dropped and pasted files in the
   background, and a click must not wait for a slow disk. So a drop or a paste reaches the
   app like an answer, after the clicks made in the meantime. It is never lost, and
   quitting waits for it.
-* **Ignore only what has no meaning.** A click on a disabled control or a
+* *Ignore only what has no meaning.* A click on a disabled control or a
   heading does nothing, as in other Mac apps.
 
 A change that lets input wait has a spec that sends the next input before the
@@ -776,20 +776,20 @@ runs of a slow test repeat an answer that is already known, and work slows down
 a little with each one. An expensive test is a sanitizer build, a speed build, a
 long campaign, a loop of many runs, or a whole run of the gate.
 
-* **Run it for a question.** Before you start it, say what you will do
+* *Run it for a question.* Before you start it, say what you will do
   differently for each result. When every result leads to the same next step,
   do not run it.
-* **Run it once.** The same inputs give the same answer, whichever checkout
+* *Run it once.* The same inputs give the same answer, whichever checkout
   they are in. A repeat for reassurance decides nothing.
-* **Leave a cheap test behind.** When it has found a fault, write a test that
+* *Leave a cheap test behind.* When it has found a fault, write a test that
   catches that fault in seconds, see it fail without the fix, and put it in the
   smoke run. The expensive test goes behind `check -- --bench`.
-* **Do not repeat a run to learn more from it.** Needing a second run for its
+* *Do not repeat a run to learn more from it.* Needing a second run for its
   time, or many to catch a rare count, shows that the recording lacks
   something, such as what took the time or which view asked. Add that to the
   recording, so that every later run answers the question
   (xref:conventions.adoc#one-system-for-recordings[One system for recordings]).
-* **While you work, run what your change reaches:** the suites and specs of the
+* *While you work, run what your change reaches:* the suites and specs of the
   parts you touch. Then make one smoke run, and make one for all the changes that
   land together.
 
@@ -799,26 +799,26 @@ long campaign, a loop of many runs, or a whole run of the gate.
 The smoke run is what everyone waits for. It is to be quick because every test
 in it is quick, and to really run each one, every time.
 
-* **Hide no slow test.** Don't store that a test passed, compare its inputs to
+* *Hide no slow test.* Don't store that a test passed, compare its inputs to
   skip it, or choose tests by what changed. Such a layer has to be maintained,
   can skip a test that should have run, and takes away the reason to make the
   test fast. Roc, Zig and Swift cache what they build, and that is enough. If
   something defeats their caches, such as a path or a file that changes with
   every run, fix that.
-* **Use the smallest data that shows the fault.** A slow test usually tries too
+* *Use the smallest data that shows the fault.* A slow test usually tries too
   many combinations or too large a size. Keep one case for each thing that can
   go wrong.
-* **Wait for the event, not for a time.** A fixed wait is slow on every Mac and
+* *Wait for the event, not for a time.* A fixed wait is slow on every Mac and
   too short on a busy one.
-* **Test the rule, not the scheduler.** What must hold is that a job ends or
+* *Test the rule, not the scheduler.* What must hold is that a job ends or
   that answers keep their order, not when macOS runs a thread. When a test has to
   be tuned again and again to how threads are scheduled, make its assertion
   simpler or remove it.
-* **Put expensive work behind its flag.** Benches at their full sizes, long
+* *Put expensive work behind its flag.* Benches at their full sizes, long
   random searches and sanitizers go behind `check -- --bench`, which the full
   gate includes. When one of them finds a fault, a small test of that fault goes
   into the smoke run.
-* **Stay within the limits.** In every run but `--bench`, a host case fails when
+* *Stay within the limits.* In every run but `--bench`, a host case fails when
   its process retires more than 10 billion instructions, which is about what a case that
   computes does in a second. That number stays the same on a busy Mac. macOS does not give
   it for children that have ended, so each second of their processor time counts as 10
@@ -834,13 +834,13 @@ in it is quick, and to really run each one, every time.
   call, since its recording says that it runs. The failure names the test.
   Never raise a limit or except a test from it (`scripts/src/TestCost.roc`,
   `host/tests/CaseCost.swift`).
-* **Write what the compiler can type quickly.** Swift tries every overload of an
+* *Write what the compiler can type quickly.* Swift tries every overload of an
   operator, so one long chain of `+` or `??` can take it seconds. The build of
   the host's tests refuses a function of the host or its tests that takes more
   than 2 seconds of processor time to type (`scripts/src/Build.roc`). Call a function in place of the
   chain, such as `commandBatch` for the commands of a batch, or give its parts
   names with a type.
-* **Build with `--opt=dev`,** unless the test is about another level. Every stage
+* *Build with `--opt=dev`,* unless the test is about another level. Every stage
   does (`Repo.profile`), except `matrix`, the `speed` step of `bundle`, and
   roc-star's campaigns, whose instrumented programs need LLVM.
 

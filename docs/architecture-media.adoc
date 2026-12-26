@@ -243,10 +243,10 @@ scroll begins.
 A surface draws with one of two renderers, and both draw the same frame in
 the same order.
 
-* **Metal** (`host/drawing/SurfaceMetal.swift`) draws a display-paced surface while
+* *Metal* (`host/drawing/SurfaceMetal.swift`) draws a display-paced surface while
   it is on the frame clock, and an on-demand surface with shaders, or with a trail that Metal began, when the Mac has a Metal device
   (`MTLCreateSystemDefaultDevice`).
-* **Core Graphics** draws everything else: any other on-demand surface, a scene with a `text`, any surface
+* *Core Graphics* draws everything else: any other on-demand surface, a scene with a `text`, any surface
   on a Mac or virtual machine without a device, and every surface of a
   spec unless the spec asks for Metal. It is the reference renderer.
 

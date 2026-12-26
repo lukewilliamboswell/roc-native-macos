@@ -23,7 +23,8 @@ final class MenuButtonKind: ElementHandler, ElementKind {
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host, let button = n.view as? Popup else { return false }
         switch name {
-        case "title", "icon", "title-display": break
+        case "title", "icon": break
+        case "title-display": Host.validateTitleDisplay(value)
         case "bezel":
             host.setBezel(button, value ?? "push")
             host.setTint(button, n)
@@ -38,13 +39,13 @@ final class MenuButtonKind: ElementHandler, ElementKind {
 
     private func showTitle(_ n: Node, on button: Popup) {
         guard let heading = (button.menu as? LocalMenu)?.heading else { return }
-        let title = n.attrs["title"] ?? "", icon = n.attrs["icon"] ?? "none"
-        let isHelp = button.bezelStyle == .helpButton, isHidden = n.attrs["title-display"] == "hidden"
+        let title = n.attrs["title"] ?? ""
+        let isHelp = button.bezelStyle == .helpButton, hidesTitle = Host.hidesTitle(button, n)
         // As for a button, AppKit would lay out a title that it doesn't draw.
-        heading.title = isHelp || isHidden ? "" : title
-        heading.image = icon.hasPrefix("symbol:") ? symbolImage(String(icon.dropFirst("symbol:".count))) : nil
+        heading.title = hidesTitle ? "" : title
+        heading.image = Host.iconImage(n.attrs["icon"])
         button.synchronizeTitleAndSelectedItem()
-        button.imagePosition = isHidden && !isHelp ? .imageOnly : heading.image == nil ? .noImage : .imageLeading
-        host?.applyControlLabel(button, isHelp || isHidden ? title : "")
+        button.imagePosition = hidesTitle && !isHelp ? .imageOnly : heading.image == nil ? .noImage : .imageLeading
+        host?.applyControlLabel(button, hidesTitle ? title : "")
     }
 }
