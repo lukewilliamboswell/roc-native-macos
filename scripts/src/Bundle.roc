@@ -2,6 +2,20 @@
 ## platform bundle carries, and how the consumer test names the bundle.
 Bundle := [].{
 
+	## In both versions of cli/Bundle.roc, strip listing tags only from
+	## Roc modules and spec sources. Keep all asset text and bytes intact.
+	scaffold_contents : Str, Str, Bool -> Str
+	scaffold_contents = |path, alias, binary|
+		if binary {
+			"Bytes(${alias})"
+		} else if path.ends_with(".roc") {
+			"Text(Scaffold.source(${alias}, \"#\"))"
+		} else if path.ends_with(".scm") {
+			"Text(Scaffold.source(${alias}, \";\"))"
+		} else {
+			"Text(${alias})"
+		}
+
 	## What `scripts/bundle.roc` was asked to do. `output_dir` is relative to
 	## the checkout unless it starts with `/`.
 	Options : { output_dir : Str, prebuilt : Bool, test : Bool }
@@ -25,7 +39,7 @@ Bundle := [].{
 		}
 
 	## The native inputs the bundle carries, relative to `platform/`: the
-	## Swift host for each target the platform declares, Apple silicon and
+	## native host for each target the platform declares, Apple silicon and
 	## Intel (`x64v1mac`, Roc's baseline Intel target, has a copy of the
 	## `x64mac` host), and the generated linker stubs
 	## (`targets/macos-sysroot`), which serve them all.
@@ -45,34 +59,28 @@ Bundle := [].{
 	## notices, each group sorted.
 	files : List(Str), List(Str) -> List(Str)
 	files = |modules, target_files| {
-		rest = modules.drop_if(|path| path == "main.roc").sort_with(Bundle.compare)
+		rest = modules.drop_if(|path| path == "main.roc" or path == "test.roc").sort_with(Bundle.compare)
 		["main.roc"].concat(rest).concat(target_files.sort_with(Bundle.compare)).concat(Bundle.notices)
 	}
 
-	## The release version the consumer test makes the `macos.roc` tool under.
+	## The release version the consumer test makes the tool under.
 	test_version : Str
 	test_version = "0.0.1-dryrun"
 
-	## An author's first steps, which the consumer test takes with the tool:
-	## each command's arguments and the directory it runs in, relative to the
-	## test's (empty for the test's own). The starter is built, tested and
-	## fuzzed; the counter `init --simple` writes is only tested, which builds
-	## this Mac's own program and runs its specs.
+	## The consumer test's commands and their working directories, relative
+	## to the test root.
 	first_steps : List({ args : List(Str), cwd : Str })
 	first_steps = [
 		{ args: ["init", "my-app"], cwd: "" },
+		{ args: ["test", "--check"], cwd: "my-app" },
 		{ args: ["build"], cwd: "my-app" },
 		{ args: ["test"], cwd: "my-app" },
-		{ args: ["fuzz", "--check"], cwd: "my-app" },
+		{ args: ["test", "--profile", "speed"], cwd: "my-app" },
+		{ args: ["test", "presets"], cwd: "my-app" },
+		{ args: ["star", "--check"], cwd: "my-app" },
 		{ args: ["init", "--simple", "my-counter"], cwd: "" },
 		{ args: ["test"], cwd: "my-counter" },
 	]
-
-	## The first steps on a Mac whose `uname -m` is `machine`: roc-fuzz has
-	## no Intel Mac target (only `arm64mac` and `x64musl`), so on an Intel Mac
-	## the test skips `fuzz`, which would say it cannot run there.
-	first_steps_on : Str -> List({ args : List(Str), cwd : Str })
-	first_steps_on = |machine| if (machine == "x86_64") Bundle.first_steps.drop_if(|step| step.args.first() == Ok("fuzz")) else Bundle.first_steps
 
 	## How the consumer test packages the app `init` made, in its
 	## directory: as the release workflow `init` wrote does, with no secrets,
@@ -159,26 +167,17 @@ Bundle := [].{
 	le : List(U8), U64, U64 -> U32
 	le = |bytes, at, size| bytes.drop_first(at).take_first(size).fold({ n: 0, shift: 0 }, |acc, b| { n: acc.n + b.to_u32().shl_wrap(acc.shift), shift: acc.shift + 8 }).n
 
-	## The example with assets the consumer test builds and tests through
+	## The fixture with assets the consumer test builds and tests through
 	## the tool, the files its bundle must then hold in
 	## `Contents/Resources/`, and the case run on the bundled program.
-	assets_example : Str
-	assets_example = "about"
+	assets_fixture : Str
+	assets_fixture = "assets"
 
 	assets_expected : List(Str)
 	assets_expected = ["AppIcon.icns", "assets/icon.png", "assets/mark.pdf"]
 
 	assets_case : Str
 	assets_case = "switch"
-
-	## An example's `main.roc` with its checkout platform path replaced by
-	## the bundle's URL, as an app author's header names it: the path from
-	## `examples/<name>/src/main.roc`.
-	released_main : Str, Str -> Try(Str, [NoPlatformPath])
-	released_main = |source, url| {
-		local = "platform \"../../../platform/main.roc\""
-		if (source.contains(local)) Ok(source.replace_each(local, "platform \"${url}\"")) else Err(NoPlatformPath)
-	}
 
 	## A Python program (`python3 -I -u -c SCRIPT DIR`) serving DIR's files on
 	## every address, IPv6 and IPv4, at a port the system picks, which it
@@ -233,14 +232,8 @@ expect Bundle.options(["--bogus"]) == Err(Unknown("--bogus"))
 
 ## The root module leads; the notices close.
 expect
-	Bundle.files(["Ui.roc", "main.roc", "Core.roc"], ["targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "targets/arm64mac/libhost.a"])
+	Bundle.files(["Ui.roc", "main.roc", "Core.roc", "test.roc"], ["targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "targets/arm64mac/libhost.a"])
 		== ["main.roc", "Core.roc", "Ui.roc", "targets/arm64mac/libhost.a", "targets/macos-sysroot/usr/lib/libSystem.tbd", "targets/x64mac/libhost.a", "LICENSE", "THIRD_PARTY_LICENSES.md"]
-
-expect
-	Bundle.released_main("app [main] { pf: platform \"../../../platform/main.roc\" }\n", "http://localhost:8000/abc.tar.zst")
-		== Ok("app [main] { pf: platform \"http://localhost:8000/abc.tar.zst\" }\n")
-expect [Bundle.released_main("app [main] { pf: platform \"x\" }\n", "u"), Bundle.released_main("app [main] { pf: platform \"../../platform/main.roc\" }\n", "u")] == [Err(NoPlatformPath), Err(NoPlatformPath)]
-expect Bundle.released_main("app [main] {\n\tpf: platform \"../../../platform/main.roc\",\n\tlogic: \"../logic/main.roc\",\n}\n", "u") == Ok("app [main] {\n\tpf: platform \"u\",\n\tlogic: \"../logic/main.roc\",\n}\n")
 
 expect Bundle.served_port("Serving HTTP on :: port 54321 (http://[::]:54321/) ...\n") == Ok(54321)
 expect Bundle.served_port("Traceback") == Err(NoPort)
@@ -252,5 +245,8 @@ expect {
 	Bundle.zip_entries(central.concat(end)) == Ok([{ name: "a/", mode: 0o040755 }]) and Bundle.zip_entries([1, 2, 3]) == Err(NotAZip)
 }
 
-## An Intel Mac takes every first step but `fuzz`.
-expect Bundle.first_steps_on("x86_64").map(|step| step.args) == [["init", "my-app"], ["build"], ["test"], ["init", "--simple", "my-counter"], ["test"]] and Bundle.first_steps_on("arm64") == Bundle.first_steps
+## Consumer tests cover the starter specs and roc-star suite, then initialize and test the counter.
+expect Bundle.first_steps.map(|step| step.args) == [["init", "my-app"], ["test", "--check"], ["build"], ["test"], ["test", "--profile", "speed"], ["test", "presets"], ["star", "--check"], ["init", "--simple", "my-counter"], ["test"]]
+
+## Neither binary files nor prose use the source listing filter.
+expect Bundle.scaffold_contents("icon.png", "a", Bool.True) == "Bytes(a)" and Bundle.scaffold_contents("lyrics.txt", "b", Bool.False) == "Text(b)"

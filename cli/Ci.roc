@@ -4,10 +4,11 @@ import cli.OsStr
 import cli.Path
 import cli.Stdout
 import cli.System
-import App
+import Command
 import Meta
 import Package
 import Sign
+import VariantFiles
 
 ## `ci package` and `ci release`: what the release workflow `init` writes
 ## runs, so that each of its steps is one command and the decisions are here,
@@ -59,8 +60,8 @@ Ci := [].{
 			return Err(PartialNotaryKey(missing))
 		}
 		if !certificate {
-			ignored = if (notary) [" The MACOS_NOTARY_* secrets are set, but notarizing needs a certificate too."] else [""]
-			Ok({ sign: Bool.False, notarize: Bool.False, notices: ["No MACOS_SIGN_P12_BASE64 secret, so the app is sealed ad hoc: another Mac opens it after one approval in System Settings > Privacy & Security.${Str.join_with(ignored, "")}"] })
+			ignored = if (notary) " The MACOS_NOTARY_* secrets are set, but notarizing needs a certificate too." else ""
+			Ok({ sign: Bool.False, notarize: Bool.False, notices: ["No MACOS_SIGN_P12_BASE64 secret, so the app is sealed ad hoc: another Mac opens it after one approval in System Settings > Privacy & Security.${ignored}"] })
 		} else if !notary {
 			Ok({ sign: Bool.True, notarize: Bool.False, notices: ["No MACOS_NOTARY_* secrets, so the app is signed with the Developer ID but not notarized, and macOS asks before it opens."] })
 		} else {
@@ -144,8 +145,8 @@ Ci := [].{
 	}
 
 	## `ci package`: package the app for a CI run.
-	package! : { fields : Meta.Fields, how : App.Build } => Try({}, _)
-	package! = |{ fields, how }| {
+	package! : Command.Built, VariantFiles.Selection => Try({}, _)
+	package! = |{ fields, how, profile, config, .. }, selection| {
 		actions = env!("GITHUB_ACTIONS") == "true"
 		chosen = Ci.version({ flag: fields.version, input: env!("RELEASE_VERSION"), ref_type: env!("GITHUB_REF_TYPE"), ref_name: env!("GITHUB_REF_NAME") })?
 		given = Package.environment!()
@@ -155,7 +156,7 @@ Ci := [].{
 		for text in notices {
 			Stdout.line!(Ci.notice(actions, text))?
 		}
-		outcome = prepare_and_package!({ fields: { ..fields, version: chosen }, sign, notarize, how }, given, p12_base64, actions)
+		outcome = prepare_and_package!({ fields: { ..fields, version: chosen }, sign, notarize, how, profile, config, override: DefaultPlatform }, given, p12_base64, actions, selection)
 		Package.forget_secrets!()
 		outcome.map_ok(|_| {})
 	}
@@ -195,8 +196,8 @@ Ci := [].{
 
 ## Decode the certificate, find or install rcodesign, choose the zip's time,
 ## and package.
-prepare_and_package! : Package.Options, Package.Environment, Str, Bool => Try({ zip : Str, meta : Meta.Resolved }, _)
-prepare_and_package! = |options, given, p12_base64, actions| {
+prepare_and_package! : Package.Options, Package.Environment, Str, Bool, VariantFiles.Selection => Try({ zip : Str, meta : Meta.Resolved }, _)
+prepare_and_package! = |options, given, p12_base64, actions, selection| {
 	p12 = if p12_base64.is_empty() {
 		given.p12
 	} else {
@@ -217,7 +218,7 @@ prepare_and_package! = |options, given, p12_base64, actions| {
 	} else {
 		given.source_date_epoch
 	}
-	Package.run!(options, { ..given, p12, rcodesign, source_date_epoch })
+	Package.run!(options, { ..given, p12, rcodesign, source_date_epoch }, selection)
 }
 
 ## Install the pinned rcodesign beside the run, checked against its SHA-256,

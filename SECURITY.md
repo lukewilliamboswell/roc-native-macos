@@ -3,6 +3,8 @@
 This repository is an early proof of concept. Only the latest release is
 supported. Do not use it to handle untrusted input or sensitive data.
 
+The manual says [what the platform holds an app to, and what it leaves to the author](docs/security.adoc).
+
 Report a vulnerability privately with GitHub's **Security → Report a
 vulnerability** for this repository. Do not put credentials, exploit details or
 private data in a public issue. Ordinary bugs belong in the issue tracker.

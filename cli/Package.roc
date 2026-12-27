@@ -5,8 +5,13 @@ import cli.Path
 import cli.Stdout
 import cli.System
 import App
+import BuildProfile
+import Command
+import Entitlements
+import InfoPlist
 import Meta
 import Sign
+import VariantFiles
 import Archive
 
 ## `package`: build `<name>.app`, seal or sign it, and write
@@ -23,7 +28,7 @@ Package := [].{
 	## What `package` was asked for: the metadata flags, whether to sign
 	## with a Developer ID and to notarize (which implies signing), and what
 	## to build (universal, or `--target`'s one Mac).
-	Options : { fields : Meta.Fields, sign : Bool, notarize : Bool, how : App.Build }
+	Options : Command.PackageOptions
 
 	## Where the zip goes, in the app's directory.
 	dist : Str
@@ -55,13 +60,17 @@ Package := [].{
 	}
 
 	## Build, sign and zip the app, and give the zip's path and metadata.
-	run! : Options, Environment => Try({ zip : Str, meta : Meta.Resolved }, _)
-	run! = |options, environment| {
-		developer = options.sign or options.notarize
+	run! : Options, Environment, VariantFiles.Selection => Try({ zip : Str, meta : Meta.Resolved }, _)
+	run! = |options, environment, selection| {
+		chosen = Package.purpose(options.sign, options.notarize)
 		# Everything that needs no build is decided first, so that a missing
 		# credential is reported before a long build.
 		here = here!(environment)
-		choice = Sign.choose(here, developer)?
+		choice = Sign.choose(here, chosen == Distributed)?
+		{ fields, .. } = App.validate_app_inputs!()?
+		if choice == Unsealed and fields.sandbox != NoSandbox {
+			return Err(SandboxUnsigned)
+		}
 		notary = if (options.notarize) Ok(notary_key!(environment)?) else Err(NotAsked)
 		match (choice, notary) {
 			(Seal(Keychain(_)), Ok(_)) if !Cmd.check_available!("xcrun") => return Err(NotaryToolMissing)
@@ -84,20 +93,21 @@ Package := [].{
 			"" => Archive.default_time
 			text => U64.from_str(text) ? |_| BadSourceDateEpoch(text)
 		}
-		{ bundle, meta, .. } = App.build!({ fields: options.fields, how: options.how })?
-		zip = "${Package.dist}/${Package.zip_name(meta.name, meta.release, options.how)}"
-		outcome = seal_and_zip!({ here, choice, notary, password, seconds, bundle, zip, rcodesign: environment.rcodesign })
+		built = App.make_bundle!({ fields: options.fields, how: options.how, profile: options.profile, config: options.config, override: options.override }, selection, chosen)?
+		entitlements = write_entitlements!(built.meta.sandbox, App.stage(selection))?
+		completed = package_bundle!(built, selection, options, { entitlements, here, choice, notary, password, seconds, rcodesign: environment.rcodesign })
 		Package.forget_secrets!()
-		signed = outcome?
-		bytes = Path.read_bytes!(Path.utf8(zip))?
-		Stdout.line!("Packaged ${zip} (${Package.size(bytes.len())}, sha256 ${Crypto.SHA256.hash(bytes).to_hex()}): ${meta.name} ${meta.release}, ${signed}.")?
-		Stdout.line!(Package.advice(choice, options.notarize))?
-		Ok({ zip, meta })
+		App.clean_stage!(selection)
+		completed
 	}
+
+	## Set the launch policy before sealing the bundle.
+	purpose : Bool, Bool -> InfoPlist.Purpose
+	purpose = |sign, notarize| if (sign or notarize) Distributed else PackagedAdHoc
 
 	## The zip's name: the app's name and version, and for a build for one
 	## Mac (`--target`) its target, so the two never share a name.
-	zip_name : Str, Str, App.Build -> Str
+	zip_name : Str, Str, Command.BuildMode -> Str
 	zip_name = |name, release, how| {
 		universal = Meta.zip_name(name, release)
 		match how {
@@ -153,7 +163,7 @@ Package := [].{
 		match choice {
 			Seal(Keychain(_)) | Seal(P12(_)) if notarized => "It is notarized: it opens on any Mac with no warning."
 			Seal(Keychain(_)) | Seal(P12(_)) => "It is signed with a Developer ID but not notarized, so macOS still asks before it opens; add --notarize to fix that."
-			_ => "It is not signed with a Developer ID, so a Mac it is downloaded to asks before it opens it: once, choose Open Anyway in System Settings > Privacy & Security, or run xattr -dr com.apple.quarantine on the app. `roc macos.roc package --help` describes signing it."
+			_ => "It is not signed with a Developer ID, so a Mac it is downloaded to asks before it opens it: once, choose Open Anyway in System Settings > Privacy & Security, or run xattr -dr com.apple.quarantine on the app. `${Command.tool_name} package --help` describes signing it."
 		}
 }
 
@@ -163,10 +173,55 @@ tenths = |bytes, unit, name| {
 	"${(scaled // 10).to_str()}.${(scaled % 10).to_str()} ${name}"
 }
 
+Signing : { entitlements : Sign.Entitlements, here : Sign.Here, choice : [Seal(Sign.Signer), Unsealed], notary : Try({ issuer : Str, key_id : Str, key : Str }, [NotAsked]), password : Try(Str, [NoP12]), seconds : U64, rcodesign : Str }
+
+## Write what the signature allows the app in the sandbox, for the signing tool to read.
+write_entitlements! : Meta.Sandbox, Str => Try(Sign.Entitlements, _)
+write_entitlements! = |sandbox, dir|
+	match sandbox {
+		NoSandbox => Ok(NoEntitlements)
+		Sandboxed(grants) => {
+			path = "${dir}/app.entitlements"
+			Path.write_utf8!(Path.utf8(path), Entitlements.write(grants))?
+			Ok(EntitlementsFile(path))
+		}
+	}
+
+package_bundle! : App.Bundle, VariantFiles.Selection, Package.Options, Signing => Try({ zip : Str, meta : Meta.Resolved }, _)
+package_bundle! = |built, selection, options, signing| {
+	file = Package.zip_name(built.meta.name, built.meta.release, options.how)
+	zip = "${Package.dist}/${file}"
+	dir = match selection {
+		NoSelection => ""
+		Selected({ nonce, .. }) => "${Package.dist}/.package-${nonce}"
+	}
+	staged = if dir.is_empty() {
+		zip
+	} else {
+		Path.create_all!(Path.utf8(Package.dist))?
+		Path.create_dir!(Path.utf8(dir))?
+		"${dir}/${file}"
+	}
+	outcome = seal_and_zip!({ signing, bundle: built.path, zip: staged })
+	completed = match outcome {
+		Ok(signed) => finish_package!(built, { staged, destination: zip, backup: "${dir}/previous.zip" }, signed, Package.advice(signing.choice, options.notarize), options.profile)
+		Err(problem) => Err(problem)
+	}
+	if !dir.is_empty() {
+		match completed {
+			Err(PublicationRestoreFailed(_)) | Err(PublicationCleanupFailed(_)) => {}
+			_ => {
+				_ = Path.delete_all!(Path.utf8(dir))
+			}
+		}
+	}
+	completed
+}
+
 ## Seal or sign the bundle, zip it, and notarize it if asked; then say who
 ## signed it.
-seal_and_zip! : { here : Sign.Here, choice : [Seal(Sign.Signer), Unsealed], notary : Try({ issuer : Str, key_id : Str, key : Str }, [NotAsked]), password : Try(Str, [NoP12]), seconds : U64, bundle : Str, zip : Str, rcodesign : Str } => Try(Str, _)
-seal_and_zip! = |{ here, choice, notary, password, seconds, bundle, zip, rcodesign }| {
+seal_and_zip! : { signing : Signing, bundle : Str, zip : Str } => Try(Str, _)
+seal_and_zip! = |{ signing: { entitlements, here, choice, notary, password, seconds, rcodesign }, bundle, zip }| {
 	verify = here.mac and here.codesign
 	signer = match choice {
 		Unsealed => {
@@ -180,7 +235,7 @@ seal_and_zip! = |{ here, choice, notary, password, seconds, bundle, zip, rcodesi
 		Ok(text) => Package.secret!("p12-password", text.to_utf8())?
 		Err(NoP12) => ""
 	}
-	steps!(Sign.sign(signer, bundle, password_file), rcodesign)?
+	steps!(Sign.sign(signer, bundle, password_file, entitlements), rcodesign)?
 	if verify {
 		steps!([Sign.verify(bundle)], rcodesign)?
 	}
@@ -202,11 +257,27 @@ seal_and_zip! = |{ here, choice, notary, password, seconds, bundle, zip, rcodesi
 	}
 }
 
+## End notarization and inspection before either public artifact can be
+## replaced by a later build.
+finish_package! : App.Bundle, { staged : Str, destination : Str, backup : Str }, Str, Str, BuildProfile.Profile => Try({ zip : Str, meta : Meta.Resolved }, _)
+finish_package! = |built, archive, signed, advice, profile| {
+	zip = archive.destination
+	bytes = Path.read_bytes!(Path.utf8(archive.staged))?
+	if archive.staged != zip {
+		App.publish_package!(built, archive)?
+	}
+	meta = built.meta
+	Stdout.line!("Packaged ${zip} (${Package.size(bytes.len())}, sha256 ${Crypto.SHA256.hash(bytes).to_hex()}): ${meta.name} ${meta.release}, ${BuildProfile.name(profile)} build, ${signed}.")?
+	Stdout.line!(advice)?
+	Ok({ zip, meta })
+}
+
 ## Zip `bundle` as `zip`, replacing it.
 write_zip! : Str, Str, U64 => Try({}, _)
 write_zip! = |bundle, zip, seconds| {
-	program_dir = "${bundle}/Contents/MacOS/"
-	entries = walk!(bundle)?.map(
+	root_name = App.last_part(bundle)
+	program_dir = "${root_name}/Contents/MacOS/"
+	entries = walk!(bundle, root_name)?.map(
 		|{ path, bytes, dir }|
 			if dir {
 				{ path: "${path}/", kind: Directory, bytes: [] }
@@ -226,15 +297,16 @@ write_zip! = |bundle, zip, seconds| {
 
 ## Every directory and file under `dir`, `dir` included, with `/`-separated
 ## paths; a file with its bytes.
-walk! : Str => Try(List({ path : Str, bytes : List(U8), dir : Bool }), _)
-walk! = |dir| {
-	var $found = [{ path: dir, bytes: [], dir: Bool.True }]
+walk! : Str, Str => Try(List({ path : Str, bytes : List(U8), dir : Bool }), _)
+walk! = |dir, archive_path| {
+	var $found = [{ path: archive_path, bytes: [], dir: Bool.True }]
 	for entry in Path.list!(Path.utf8(dir))? {
-		path = "${dir}/${Path.filename(entry)?.display()}"
+		name = Path.filename(entry)?.display()
+		path = "${archive_path}/${name}"
 		if Path.is_sym_link!(entry)? {
-			return Err(LinkInBundle(path))
+			return Err(LinkInBundle("${dir}/${name}"))
 		} else if Path.is_dir!(entry)? {
-			$found = $found.concat(walk!(path)?)
+			$found = $found.concat(walk!("${dir}/${name}", path)?)
 		} else {
 			$found = $found.append({ path, bytes: Path.read_bytes!(entry)?, dir: Bool.False })
 		}
@@ -303,3 +375,11 @@ expect {
 
 ## A universal zip is named for the app and version; one Mac's names its target too.
 expect [Package.zip_name("My App", "1.0.0-rc.1", Universal), Package.zip_name("My App", "1.2.0", Native("x64mac"))] == ["My-App-1.0.0-rc.1.zip", "My-App-1.2.0-x64mac.zip"]
+
+## Only packages sealed ad hoc retain the host's development options.
+expect {
+	Package.purpose(Bool.False, Bool.False) == PackagedAdHoc
+		and Package.purpose(Bool.True, Bool.False) == Distributed
+		and Package.purpose(Bool.False, Bool.True) == Distributed
+		and Package.purpose(Bool.True, Bool.True) == Distributed
+}

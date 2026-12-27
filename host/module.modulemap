@@ -1,0 +1,5 @@
+// The generated Roc ABI and the worker runtime's C interface, for Swift.
+module RocABI {
+    header "bridging.h"
+    export *
+}

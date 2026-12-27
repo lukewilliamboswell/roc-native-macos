@@ -1,0 +1,723 @@
+= Show lists, tables and trees
+:form: how-to
+:audience: author
+
+Use a query to change which rows appear while keeping the original data
+and the keys that identify each row.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#filter-a-list]
+== Filter a list from a search field
+
+Give the query a cell that starts at `""`. The search field shows its value, and
+each edit writes the latest query back to it. In Contacts `desk.search` does that,
+and asks a job for the rows that match.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-search]
+----
+
+`Ui.toolbar_search` puts the field in the toolbar and adds *Edit > Find…* with
+Command-F. `Ui.search_field` takes the same value and handler in the page.
+
+When the table is on the page, combine the query with the order signal for
+`Ui.table_list` instead. Keep every row when the query is empty. AppKit's clear
+button sends `""` through `on_input`, so clearing needs no extra handler.
+
+On the first run, type `Lisbon`. The list narrows to 12 of 200 people.
+Clear the field to bring back all 200. The xref:specs.adoc#steps[spec steps]
+drive the same interaction. A window has one toolbar search, so they need no label.
+
+[source,scheme]
+----
+(fill (toolbar-search) "Lisbon")
+(await-work)
+(expect-visible (text "12 of 200"))
+(clear (toolbar-search))
+(await-work)
+(expect-visible (text "200 of 200"))
+----
+
+[specs="examples/contacts/tests/specs/groups.scm"]
+[#choose-a-group-in-a-sidebar]
+== Choose a group in a sidebar
+
+Put the groups in a `Ui.list` in the sidebar of `Ui.panes`, and make the chosen group
+part of the same question as the search. A search inside a group is then one query.
+Contacts lists its largest companies, at most 100 of those with three people or more:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-sidebar]
+----
+
+The limit keeps the page quick, because a book can have thousands of companies. The search
+finds the people of any company. The job counts the companies when it opens or changes the
+book or when the user chooses another group, and not for a search or a click on a person. The chosen company stays in the sidebar while it has anybody, so that a deletion does not take the
+page away from under the person. When nobody is left, the page shows all contacts.
+
+A group hides selected people, as a search does. They stay selected, and Delete leaves them
+in the book, because the person can't see them. An export writes the whole book.
+
+[specs="examples/contacts/tests/specs/columns.scm"]
+[#show-rows-in-a-table]
+== Show rows in a table
+
+Set `columns` on the Contacts `Ui.paged_list`. Give each column a stable
+key, a visible heading, and an initial width. Email has `Fill`, so it takes the room
+that the others leave and shows whole addresses in a wide window.
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-columns]
+----
+
+Return the name, company, city, and email elements as the row's four
+children in that order. Each element reads the same contact through its
+row state. Keep this order in the template even when the user moves a header.
+
+Drag a header to move the column and its cells. Drag the edge of a header
+to resize it. With the list focused, use Option and the Left or Right Arrow
+to highlight a column. Add Shift to move it or Command to resize it.
+A column keeps the width that a person gave it, and Email takes the rest.
+Close and reopen Contacts to restore that order and those widths. The list
+saves them under the name passed to `Remember`.
+
+[specs="examples/contacts/tests/specs/sort.scm"]
+[#sort-from-a-header]
+=== Sort from a header
+
+Give the Name, Company and City columns `sort: Sortable`. Leave Email
+at its default. Start an order cell at `Unsorted` and pass its signal
+to the list's `sort` field. In `on_sort`, write the requested order to
+that same cell. See the column declarations above.
+
+When the table is on the page, give its query a `sort` function with a key for
+each row, and break ties with the row's own key. Contacts keeps its people in a
+database, so `on_sort` also asks a job for the rows in the new order. The ids of
+the selected people are kept apart from their places, so they stay selected.
+The xref:lists.adoc#long-list-beside-detail[directory] shows the list.
+
+Click Company twice. The first click puts the companies in ascending
+order and the second reverses them. With focus on the list, use Option
+and the Left or Right Arrow to highlight a column, then press Option-Space
+to sort by it. Search for a city and clear the
+field. The Company arrow and order stay the same. A spec can check the
+arrow independently of the values in each row.
+
+[source,scheme]
+----
+(press-column "company")
+(expect-sort "company" ascending)
+(press-column "company")
+(expect-sort "company" descending)
+----
+
+[specs="tests/apps/paged/tests/specs/paged-1000.scm"]
+[#keep-rows-in-a-worker]
+=== Keep the rows in a worker
+
+A page that holds every row pays for all of them when it opens. When the
+rows come from a database or a large file, keep them in a worker and show
+them with `Ui.paged_list`.
+
+Prepare the rows with a `Worker.preparation`. One of its tasks answers a
+question with a page: the question, the version of the data, the total, the position of the first row
+and the rows. Another decides the clicks that the page can't.
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=records]
+----
+
+`on_cancel: Finish` matters here. The default, `Stop`, discards the
+prepared rows each time a scroll replaces a question.
+
+Write each `on_window` request to a cell, and ask the worker when that cell
+or the question changes. Keep the answer in a cell of its own and draw the
+list from it alone.
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-list]
+----
+
+Start the wanted window at the first rows, because the list doesn't ask
+until it holds one. Leave it alone when the search changes. `filter` comes
+from the answer, so the list goes to the top when the new results arrive and
+asks for their first rows.
+
+`Engine.watch_latest` drops the answer to an old question. While a new one is
+pending, the previous page stays at its own position with empty rows around
+it. An answer near the end of a shorter list can start before the position
+asked for. When a job fails, the previous page stays too. Say so and offer to
+try again.
+
+Typing to select searches only the rows the list holds. Offer a search field,
+and let the worker search all of them.
+
+Keep the selection in a `RowSet`, a set of ids, in a cell. Here `no_rows` is
+`RowSet.none()`:
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-store]
+----
+
+Register both tasks with the preparation that has the rows:
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-program]
+----
+
+The rows on the page decide most
+clicks and arrow keys, which then show at once. A click on a row that has not loaded, or a
+range that ends there, waits in the set for the worker. Send it the whole set while
+`is_waiting`. A failure loses no click, because the set still has them, and the next click asks
+again for all.
+
+The worker compares the version that the user saw with its own. If its data has changed and
+the row had not loaded, it answers `RowsChanged`. No row is selected then, and the app asks the
+user to select again.
+
+A command asks the set for its `rows()`. When the last click has not been decided or came to
+nothing, they are an error. Do nothing then, and say so:
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-delete]
+----
+
+`rows()` includes the rows that a search hides. A job that deletes must keep to those that the
+search finds, because a command acts only on what the user sees. When a job selects rows by
+itself with `only` after it has finished, a *Delete* that waits behind a click means those rows,
+so select them in answer to what the user does.
+
+A double-click or Return puts the row in `opened()`. Contacts opens the card of each in the
+handler of the gesture, and again when the job has decided one. An app can also watch it with
+`Engine.watch_changes`. See xref:ui.adoc#paged-list-selection[Rows of a paged list].
+
+[specs="examples/contacts/tests/specs/sections.scm"]
+[#group-rows]
+=== Group rows under headers
+
+In Contacts, click *Name* to group the search results by family name.
+Scroll to the first person under *L*. The letter takes one row, so the
+next row holds a contact. Selecting a range skips the letter.
+
+The job that answers with the rows puts a `Letter` row before the people of each
+letter. It names only the letters that have a match, so a search leaves no
+heading without people. In another order there are no headings.
+
+Set the row's `kind` signal to `SectionHeader` for a letter and `Item`
+for a person. Put a single text element in the heading row, even in a
+table with four columns. Use `section_headers: Floating` to pin a header
+while the window of held rows includes it. The default `Auto` scrolls
+headings with their rows in a windowed table.
+
+[specs="tests/apps/builders/tests/specs/list-many.scm"]
+[#select-several-rows]
+=== Select several rows
+
+Keep the rows in `Engine.selectable_table`, which also holds what is selected.
+Its `selectable` function says which rows the user can't select, such as
+headings. Then give the table to `Ui.table_list` as `SelectMany`. The engine
+applies each click and key press to the selection, for rows that have not loaded
+too. The app only says what a double-click does, or that a row must not stay
+selected:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=select-many]
+----
+
+Click a row and Shift-click another two rows away. The text below the list
+shows *3 selected*. Command-click the middle row to remove it from the selection.
+Try the same from the keyboard. Select the first row, press Shift-Down, then
+Shift-Space to drop the middle row and Shift-Down to add the third.
+
+[specs="tests/apps/builders/tests/specs/quick-rows.scm"]
+Rows that were selected before a search stay selected while it hides them, but a
+command must act only on what the user sees. `Engine.handle_shown` finds those
+keys when the user presses *Delete*:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=delete-shown]
+----
+
+In a paged list the selection is a `RowSet`, and a job that has the rows acts on it. See
+xref:lists.adoc#keep-rows-in-a-worker[Keep the rows in a worker].
+
+xref:ui.adoc#list-table-selection[Rows of a table] lists every gesture.
+
+[specs="tests/apps/builders/tests/specs/table-tiles.scm"]
+[#show-a-grid-of-tiles]
+== Show a grid of tiles
+
+Use `Ui.grid` to lay out all the cells at once when their sizes vary.
+For same-sized items, `Ui.tiles` builds native views as you scroll.
+For a large table, `Ui.table_tiles` also limits how many items the
+engine holds at once.
+
+Give the collection a name for VoiceOver and choose a size in points
+for each tile. The sample gallery sorts by key and keeps the chosen key
+in `cells.tile_choice`. Each tile reads only its own selection signal.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=tile-gallery]
+----
+
+Select the second tile. Widen the window and the grid fits more tiles
+on each line. Scroll to the end and back. The second tile still has
+its highlight because the key survived the change of window.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#long-list-beside-detail]
+== Show a long list beside a detail
+
+Open Contacts, press Command-F to select the search text, type `Lisbon` and select *Alma Ruiz*. The list stays
+on the left while the card on the right shows Alma's email and notes.
+
+ifndef::backend-pdf[]
+image::images/contacts-guide.png[Contacts showing Alma Ruiz beside the results for Lisbon]
+endif::[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/contacts.png[See Contacts with Alma Ruiz beside the results for Lisbon].
+
+=== Give each contact a stable key
+
+Put the directory and the detail card on the two sides of a `Ui.split`, so that the person
+can move the divider. The toolbar and the menu bar are declared beside it:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-content]
+----
+
+Key the rows of the directory by a number that belongs to the contact.
+A name can change and two people can share it. A row's position also
+changes when the user filters the list or corrects a spelling.
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-directory]
+----
+
+When nobody matches, `Ui.overlay` puts a message over the middle of the list. The list stays under it,
+so its headings and its place don't move.
+
+`Desk` in `logic/Desk.roc` says what the list shows and what to ask the book
+for next. The page holds the rows near those in sight, whatever the size of the
+book. A group, a search, a new order and a scroll each ask for another page of rows. The
+list draws what the last answer brought. Its selection is a `RowSet`, so a click on a loaded
+row shows at once. The detail pane
+shows the card of the one selected contact, or how many are selected.
+
+[#own-the-selection]
+=== Own the selection
+
+In a list of one row at a time, use `SelectOne` in place of `SelectMany`. The
+table then holds at most one selected row.
+
+A handler can change the selection as well. A table of `Engine.selectable_table`
+has `selection.select` for that, and a `RowSet` has `only`. Contacts selects a new card with
+it when the user saves. A search or a group
+can hide a selected card. It stays selected and shows its highlight when it
+matches again.
+
+The rows of Contacts are in a database, so its job decides a click on a row that has not
+loaded from there. It keeps the order of the rows in a temporary table, and reads only the
+lines asked for:
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=contact-choice]
+----
+
+=== Save a draft once
+
+Choose *Edit*, change the city and click *Cancel*. The old city remains
+on the card. The card has a window of its own, so that several can be open. Each field writes to a draft until the user clicks *Save*
+or presses Return in a single-line field. Both actions run the same
+`Ui.form` handler. An empty name leaves the draft open with the message
+“Enter a name.” A valid edit updates the existing key. Command-N opens
+a sheet for a new contact, which gets a fresh key when saved. The desk keeps each edit until a job
+says that the book has it. When the disk is full the window says so, and *Try Again*
+sends it once more.
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-sheet]
+----
+
+The sheet and the card's window show the same form:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-editor]
+----
+
+=== Import and export away from the window
+
+Choose *Import…* in the File menu, or drop `tests/fixtures/directory.vcf` on the list.
+The worker reads the file in pieces and writes the people of each piece to the
+database, all in one transaction. An unreadable file, invalid input or a file
+larger than 256 MiB leaves the book as it was. A
+xref:services.adoc#report-progress[bar shows how far the job has come].
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=contact-import]
+----
+
+The import writes on a connection of its own, so a search made meanwhile answers
+from the book as it was before. An edit made meanwhile waits until the import ends,
+because a database has one writer, and the window says so. With the original 200
+contacts, importing all 10,000 cards gives 10,200. Search for
+`Directory Contact 10000` to see one of them.
+
+Keep the worker calls and the storage watcher mounted while the user
+switches between reading and editing. *Export vCard…* and *Export CSV…* in the File menu
+read the whole book, with the rows that the group and the search hide, on a connection of
+their own. The worker builds the file before the save panel opens. See
+xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-worker-sites]
+----
+
+A request that a click asks for is posted to an outbox of the store. Give the
+store what sends each outbox when the app starts:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-senders]
+----
+
+[specs="tests/apps/builders/tests/specs/outline.scm"]
+[#show-a-tree]
+== Show a tree
+
+Start with the roots of your tree and a set of open folder IDs.
+In Checksum's `Tree` module each ID is an index into `entries`. Each
+folder lists its children in display order. Keep the expansion state
+separate so that closing a folder remembers which subfolders were open.
+
+[source,roc]
+----
+include::../examples/checksum/logic/Tree.roc[tag=rows-in-sight]
+----
+
+Pass the rows from `Tree.rows_in_sight` to `Ui.outline` in that order.
+For each one, bind the depth and disclosure to `Ui.outline_row` and put
+the name in a `Ui.text` child. In `on_disclose`, use the folder's ID
+and the request to call `Tree.toggle_folder`, then derive the visible
+rows again. The walk skips missing IDs, repeated links and links back
+to an ancestor. This example treats an empty folder as a leaf.
+
+An outline keeps every open item on the page, so its work grows with the open
+items. That suits a tree that a person opens by hand. For data that grows with the
+user, such as the files of a whole folder, show a list instead, whose job gives the
+rows in sight (`Ui.paged_list`), as Checksum does.
+
+In the builders' Files tree, open Project and select Read me. Close
+Project. Only its descendants disappear. Try opening Restricted to
+see a branch whose handler declines the request. For several columns,
+give the outline column names and each row a child for each column.
+
+[specs="examples/todos/tests/specs/add-toggle-filter.scm"]
+[#keep-a-list]
+== Keep a list and save it between launches
+
+To-Do keeps tasks in the order that you give them. Try adding two tasks,
+checking one off and choosing “Active”. Choose “All” again to see the
+completed task, or use “Clear Completed” to remove it. Click a task and press
+Control-Command-Up to move it.
+
+ifndef::backend-pdf[]
+image::images/todos-guide.png[To-Do showing five tasks, two completed]
+endif::[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/todos.png[See To-Do with five tasks, two completed].
+
+=== Give each task a key
+
+Start in `examples/todos/logic/Todos.roc`. The `logic/` package defines
+the data and the rules for changing it. You can test the rules with
+`roc test logic/Todos.roc` from the example directory, without opening a
+window.
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-type]
+----
+
+In `src/main.roc`, put the tasks in an ordered table of the store. Give each row a
+key of its own, so that two tasks can have the same title and checking one leaves
+the other alone. Here it is a number that is also saved. Keep the draft, the next unused
+number and how many tasks are open in separate cells.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=store-table]
+----
+
+=== Submit the draft
+
+Use `Ui.form` to make Return and the Add button submit the same draft.
+Command-N also calls `added`. A blank title leaves the draft alone.
+For a valid title, insert the row at the end, advance the number and clear the field in
+one turn. `selection.show` scrolls the list to the new task, and `save`
+keeps it on disk (<<save-each-change>>). A task that is added before the saved ones have been
+read waits for them, and then gets its number. If they can't be read, the title stays in
+the field.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=add-form]
+----
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=add-task]
+----
+
+=== Filter without losing rows
+
+Keep the xref:controls.adoc#offer-a-choice-and-store-its-key[chosen filter]
+in a cell. Give its signal to `Ui.ordered_list` as the query, and `keep` says which
+tasks that filter shows. Changing the filter leaves the stored rows alone.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=ordered-list]
+----
+
+[specs="examples/todos/tests/specs/reorder.scm, examples/todos/tests/specs/drag.scm, tests/apps/builders/tests/specs/ordered-list.scm, tests/apps/builders/tests/specs/board.scm"]
+[#keep-the-users-order]
+=== Keep the user's order
+
+A place in an ordered table is always beside another row: `Before(key)`, `After(key)`,
+`First` or `Last`. `table.neighbours(key)` gives the keys around a row, so Move Up and
+Move Down are a few lines:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=move-commands]
+----
+
+With a filter on, the task goes beside the next one that the user sees. The hidden tasks
+that it passes keep their order. The command is dimmed when there is nowhere to go.
+Two quick presses are two turns, so the task moves by two.
+
+A move writes one row, however long the list is. The task stays selected, and the
+list keeps the keyboard focus. `selection.show` scrolls to the task's new place.
+
+To move several selected rows, get their keys with `Engine.handle_shown_ordered`. For
+Move Down put the row after a group of them before the group. They keep their order, and stop
+together at the end:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=move-selected]
+----
+
+Let the user drag rows with `on_move`, as in To-Do's list above. It
+gets the `keys` of all the selected rows that this list shows if one of them is dragged, and
+otherwise of that row alone, in the order of the list. `place` is `Before` the next row that the list shows, or
+`Last`, the end of the table, also behind rows that the filter hides. Nothing runs if the
+rows are there already. Under a filter, a drag to the end puts the rows behind all the hidden
+ones, while Move Down only passes the next row shown. With `on_move`, a drag moves rows and doesn't
+select a range. Shift-click
+and Command-click still select. Keep the menu commands as well, for the keyboard and
+for VoiceOver.
+
+Lists that show one table take each other's rows if both have an `on_move`, also in
+another window. A list of another table, or without an `on_move`, refuses them. The handler
+of the list that the rows go to runs. It must also change what decides
+which list shows a row, or the rows stay where they were:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=board]
+----
+
+A list that is given its rows as `Rows` has no selection, so its rows can't be dragged. Neither can the
+rows of a `table_list`, which are sorted, or those of a `paged_list`. An app whose rows can be dragged
+between two lists also needs a command like "Move to Done", because only a pointer can drag.
+
+[specs="examples/todos/tests/specs/rename.scm"]
+[#rename-a-task]
+=== Rename a task in place
+
+In To-Do, Tab from a task’s checkbox to its title and press Return,
+or click the title. Type a new title and press Return to save it.
+The checkbox, notes, due date and reminder stay with the same task.
+Try a second edit and press Escape to keep the first title.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=rename-task]
+----
+
+The title signal supplies the label. The editor keeps the draft until
+the user finishes. `Todos.retitle` trims the proposed title and returns
+the original task if the result is blank. `edit` changes just that row. `did` corrects
+the number of open tasks, saves the task and keeps the way back for
+xref:commands.adoc#answer-edit-commands[Undo]:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=edit-task]
+----
+
+Keep the key independent of the title so a rename preserves
+the task’s identity.
+
+[specs="examples/todos/tests/specs/mark-all.scm"]
+=== Act on every row at once
+
+Use an aggregate checkbox above the filtered list. The number of open tasks and
+the number of all tasks say what it shows: a dash when some are done. Counting the
+tasks after each change would take longer the more there are, so each change corrects
+the count. For a short list, give every row's flag to `Ui.check_state` instead.
+Disable the checkbox when there are no tasks.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=aggregate-checkbox]
+----
+
+The change handler receives the Boolean to apply to the whole table.
+Change only the rows that differ, and keep their keys, so filtering, saving, Undo and
+native row identity continue to use the same tasks.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=mark-all]
+----
+
+To change some of the rows, list the changes and give the list to `table.apply`. A
+`Remove(key)` takes a row away. A `Put` adds or replaces one, and takes a place too in an
+ordered table. The
+table is written once, however many rows change, and each view of it handles only
+those rows. `replace_all` is for loading a whole new table: every view then filters
+and sorts all of the rows again. “Clear Completed” removes rows with `apply` too:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=clear-completed]
+----
+
+[#one-value-twice]
+=== Give a function each value once
+// TODO(one-value-twice)
+
+Don't give a function one list, dictionary or table twice when it changes one of
+the two and then reads the other. A defect in Roc 0.1.0 can then change the value
+that you read, in every kind of build that the tool makes. Nothing reports it. These
+calls have the shape:
+
+* `renamed(table, table)`, where `renamed` writes one and reads the other,
+  whatever its arguments are called.
+* `renamed(page.table, page)`, a record and a part of it.
+* `list.fold(list, …)`, `list.fold_rev(list, …)` and `dict.fold(dict, …)`, which walk what they
+  start from. With a `Table` or an `OrderedTable` this fold is right.
+
+Give the value once instead. The function can keep the old one under a name of its
+own, as in `{ old: table, new: table.update_all(…) }`. To change a list or a dictionary
+while you walk it, use `for` and write to a `var` that starts from it, or build a new
+one from an empty list.
+
+It shows most in a value that a function has just made, because nothing else holds
+that value. The input of a worker's job is safe, because the platform holds it while
+the job runs. It isn't safe when the input carries a database, which must close as
+soon as the job drops it. In such a job, use the `for` loop.
+`Dict.insert_all`, `List.concat` and the operations on sets are right with the same
+value twice.
+
+[#passed-local-function]
+=== Give a helper the row, not a function
+// TODO(passed-local-function)
+
+In a row, the function you give to `Engine.when` or `Engine.switch` may call a helper
+of yours. Give the helper the row or a signal of it, as in `part(row, case)`. Don't
+give it a function that you made in the row, such as
+`title = || row.field(|task| task.title)`.
+
+A defect in Roc 0.1.0 can stop an app that has this shape and was built with the dev
+profile. It ends on signal 11 when the page opens, and `roc check` says nothing.
+
+[specs="examples/todos/tests/specs/saved.scm, examples/todos/tests/specs/early.scm, examples/todos/tests/specs/quit-saves.scm, examples/todos/tests/specs/full-disk.scm, examples/todos/tests/specs/unsaved-notes.scm, examples/todos/tests/specs/unreadable.scm"]
+[#save-each-change]
+=== Save each change
+
+Worker jobs keep the tasks in a SQLite database of the app's own, so the page never
+waits for the disk. Say how a task is a row of the database beside the other rules, in
+`logic/Todos.roc`:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-statements]
+----
+
+`src/Shelf.roc` has the two jobs. One reads the tasks and the other makes changes:
+
+[source,roc]
+----
+include::../examples/todos/src/Shelf.roc[tag=todo-jobs]
+----
+
+Every change of a task goes with `save(…)`, and through `did`, so that the user can
+xref:commands.adoc#answer-edit-commands[take it back]. The page sends the changes, and the job
+makes the statements. "Mark all" and "Clear Completed" are one statement each, and the page
+names no tasks for them. When they are done again after an Undo, it sends the list.
+
+`execute_each!` runs one statement for many rows, so the tasks that an Undo brings back take
+two, however many they are. The first makes room, and the second adds the tasks:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-places]
+----
+
+When there is no room beside a task, a move counts up the places of all that follow, which is
+one more reason for a job. The changes must be saved in the order in which they were made, so
+only one job runs at a time and the others wait in a cell:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=todo-unsaved]
+----
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=save-todos]
+----
+
+With `on_quit: Finish` a quit waits for the job, and for the changes that waited for it.
+If a save fails, the window says why and offers to try again. The changes stay in the
+cell, and the next save takes all of them. No job runs then, so nothing holds a quit.
+`Engine.guard_leave` and a close handler ask first:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=leave-with-changes]
+----
+
+At launch the page asks for the tasks, and shows the list when they are there. If one can't be
+read it shows none, because a later change could write over that one:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=load-todos]
+----
+
+A job answers with `Sqlite.Rows`, which cross to the page in one step.
+
+Run `roc run macos test saved` to exercise this with a database of the
+spec's own. The spec leaves your own tasks untouched. For more rows than a page should
+hold, use a `Ui.paged_list` as Contacts does.

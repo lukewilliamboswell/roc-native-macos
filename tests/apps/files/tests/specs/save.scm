@@ -1,0 +1,28 @@
+; Every end of a save reaches the app: the saved file, a cancel, and the
+; reason that nothing was saved. A failed save leaves the file that was there.
+(test "save"
+  (steps
+    (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
+    (click (button "Inspect"))
+    (await-work)
+    (click (button "Save Copy…"))
+    (save-file-at "copy.txt")
+    (await-work)
+    (expect-visible (text "Saved copy.txt, 21 B."))
+    (expect-saved-text "copy.txt" "hello from a fixture\n")
+    (click (button "Save Copy…"))
+    (cancel-save-file)
+    (expect-visible (text "Not saved."))
+    (click (button "Save Copy…"))
+    (save-file-at "Copy of hello.txt")
+    (await-work)
+    (click (button "Save Copy…"))
+    (fail-save-file disk-full)
+    (await-work)
+    (expect-visible (text "Not saved: DiskFull."))
+    (expect-saved-text "Copy of hello.txt" "hello from a fixture\n")
+    (click (button "Save Copy…"))
+    (fail-save-file access-denied)
+    (await-work)
+    (expect-visible (text "Not saved: AccessDenied."))
+    (expect-handles :file 1)))

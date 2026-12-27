@@ -1,0 +1,411 @@
+= How the platform is built and linked
+:form: explanation
+:audience: contributor
+
+Contributors can read how the platform bundle, generated glue, targets
+and linker inputs fit together.
+
+[#the-bundle]
+== The bundle
+
+App authors name the platform by the URL of a bundle:
+`app [grants, main] { pf: platform "https://…/<hash>.tar.zst" }`. `blueprint run
+bundle` (`scripts/bundle.roc`) makes that bundle:
+
+. It builds the platform's native inputs (`scripts/build.roc -- --platform`),
+  unless `--prebuilt` is given.
+. It stages, under `build/bundle-stage/`, the tracked `platform/*.roc`
+  modules, `targets/arm64mac/libhost.a`, `targets/x64mac/libhost.a` and its
+  copy `targets/x64v1mac/libhost.a`, the generated
+  `targets/macos-sysroot/` stubs, `LICENSE` and `THIRD_PARTY_LICENSES.md`.
+  The stubs are the catalog's generated TAPI files, not Apple SDK files.
+. It runs `roc bundle` there with `main.roc` first, which writes one
+  content-addressed `<hash>.tar.zst` to `build/platform/` (or
+  `--output-dir DIR`), and prints its size and SHA-256.
+
+`blueprint run bundle -- --test` then checks the bundle the way an author
+uses it. It copies the bundle to `build/bundle-test/served/` and serves that
+on localhost (Roc accepts `http` URLs for localhost only), makes the
+tool bundle there naming the served platform (`release -- tool`, see
+xref:contributing.adoc#the-tool[The tool]), installs the tool with an empty
+`ROC_CACHE_DIR` and a temporary `ROC_INSTALL_DIR`, and runs `roc run macos init my-app`, then `roc run macos build`, `roc run macos test` (the starter's `expect`s and specs)
+and `roc run macos star --check` (its roc-star examples) in
+`build/bundle-test/my-app/`, and packages it twice. It also builds and tests
+the `tests/apps/assets` fixture through the tool and runs its spec under
+`roc run macos dev` with a local replacement. It builds Counter against
+the served bundle with `--platform`, checks the tool's replacement line,
+and verifies that Counter's source is byte-identical after building. The
+`bundle` stage of `check` does the same with `--prebuilt`. The empty cache means basic-cli and the platform's own
+dependency (roc-parser) are downloaded from GitHub on every run.
+
+To build an app outside the checkout against a local bundle, serve
+`build/platform` and pass `--platform http://localhost:PORT/<hash>.tar.zst`
+to `roc run macos build`. The bundle's name is its content hash, so the
+URL changes whenever the bundle does. For a local checkout, pass
+`--platform ../roc-native-macos/platform/main.roc` once
+`blueprint run build -- --platform` has built its native inputs. The tool
+passes the header's declared URL or local path as the source to replace.
+It resolves the original local path from the app's `src/` directory and
+collapses `.` and `..` before looking up the file, matching Roc's header
+resolution. It resolves local replacements from the app's directory
+using filesystem path semantics, including symlinks. It passes both paths
+to Roc as absolute paths so `dev` can run from `.macos/`.
+
+A release publishes the bundle under
+`releases/download/<version>/<hash>.tar.zst`; see
+xref:releasing.adoc#releasing[Releasing].
+
+== Glue
+
+`glue/SwiftGlue.roc` writes everything the host needs to cross the ABI:
+
+* `roc_swift_abi.h`, which `host/bridging.h` includes and the Clang module
+  `RocABI` gives to Swift. Swift can call C functions
+  only through a header clang imports; `@_silgen_name` uses Swift's calling
+  convention, not the C ABI. The header declares `RocList` and `RocBox`, each
+  record a provided procedure returns, the runtime symbols and the provided
+  symbols. Record fields, padding and `_Static_assert`s of size, alignment
+  and every offset come from the compiler's committed layout facts.
+* `RocGlueCore.swift`, `RocGlueWorkers.swift` and `RocGlueHosted.swift` provide
+** `RocList.ownedBytes` / `.bytes` / `.empty`, which encode a Roc list exactly
+   as Roc does;
+** for `List(Box(U64))` (the handles of a files-kind event): `RocBoxU64`, the
+   box's layout (refcount word just before the payload, and the address and
+   alignment Roc frees it with), and `RocList.ownedBoxesU64`, which builds the
+   list. A list whose elements are refcounted carries one more header word,
+   the element count, before its refcount (`allocateWithRefcount` in the
+   compiler's `src/builtins/utils.zig`), so its header is 16 bytes, not 8.
+   Every number comes from the compiler's layout facts (`is_refcounted`, the
+   element's and payload's size and alignment). The header exposes them as
+   `ROC_BOX_U64_*` constants, which the Swift helpers read, and checks them
+   against the C types with `_Static_assert`s;
+** one typed Swift function per provided procedure (`Roc.eventForHost(...)`),
+   with its ownership contract, and its guarded twin
+   (`Roc.workForHostGuarded(jump, ...)`), over the header's
+   `roc_guarded_<symbol>` C trampoline and `roc_guard_unwind`
+   (xref:architecture-services.adoc#containment[Containment]);
+** `RocList.releaseBytes()`, which releases a `List(U8)` the host owns (a
+   hosted function's argument, a returned answer) exactly as Roc decrements
+   one;
+** for the hosted functions: the C declaration of each `roc_task_*` symbol
+   in the header, the `RocHostedFunctions` protocol (one typed static
+   requirement each, `hostedRead(_:_:_:)` for `Hosted.read!`), and a
+   `@_cdecl` export per task symbol forwarding through the registered
+   `RocHostedFunctions.Type`. Registration callbacks have generated C
+   declarations and are defined in their own service files. A `roc_wait_*`
+   function gets a declaration and no Swift export, because the worker runtime
+   defines it in Zig.
+
+It covers only the shapes this platform uses (byte lists, opaque boxes,
+lists of boxes of an integer, integers, records of those, unit; a hosted
+function takes integers and byte lists and returns one of those or a box of
+an integer) and 64-bit hosts. It fails generation, naming the entry point or
+hosted function, on anything else. The list helpers were the point: the stock C glue
+leaves list construction to the host, and a hand-written list encoding is
+easy to get wrong (see xref:conventions.adoc#findings[Constraints to build with]).
+
+The glue serves both of the platform's architectures unchanged. Apple
+silicon and Intel Macs are both 64-bit and little-endian, with the same C
+layout of every shape above, and the Intel `roc` generates byte-for-byte the
+glue the Apple silicon `roc` does; the Intel CI job's `glue` stage checks
+that on every pull request.
+
+[#zig-worker-runtime]
+== The Zig worker runtime
+
+Workers run isolated Roc instances. A job that waits for work to finish
+can occupy a thread for its whole wait. A coroutine can instead suspend
+on its own stack and let the executor run another job. The runtime in
+`host/zig/` supplies that mechanism through zio, and the Swift worker loop
+runs on it. The typed heap, handles and guarded calls stay with the instance.
+
+[mermaid]
+----
+flowchart LR
+    Swift[Swift sources and generated glue] --> Objects[Swift objects]
+    Zig[Zig sources] --> Runtime[libzl.a]
+    Crash[crash.zig] --> Runtime
+    Zio[zio] --> Runtime
+    Objects --> Tool[libtool]
+    Runtime --> Tool
+    Tool --> Host[libhost.a]
+    Host --> Audit[Import audit]
+    Catalog[Reviewed catalog] --> Audit
+----
+
+`host/zig/build.zig.zon` identifies the zio revision and its content
+hash. The build targets macOS 15 for each architecture, strips debugging
+information and leaves out Zig's compiler runtime. Bundling it would
+substitute local definitions for system functions such as `memcpy` and
+`cos`. The runtime uses libSystem instead. The Intel object includes a small stack
+probe for large frames. Zig's safe release mode keeps safety checks.
+A runtime panic calls `zl_host_fatal`, so a host failure prints its cause
+and exits even when the failing executor has no AppKit run loop.
+
+The C boundary is `host/zig/include/zl.h`. Zig translates it and checks
+function types at compile time. Swift sees it through the module `RocABI`
+alongside `roc_swift_abi.h`. Each Swift export for Zig also has a call
+through the imported declaration in the same file so Swift checks both
+types. The generated Roc header keeps its atomic reference-count
+operation in a Swift-only inline function using `__atomic_*` builtins.
+Zig can import the record layouts and procedures without `<stdatomic.h>`
+or `_Atomic` parameter types.
+
+`libtool -static -D` puts the three members of `libzl.a` alongside the Swift
+objects. `zl_zcu.o` is the runtime. Every app links the other two, which have
+headers of their own and name nothing of the runtime: `crash.o` is
+xref:architecture.adoc#signals[the report of a signal], and `waits.o` defines the
+functions that wait by the names that Roc calls. The
+linker extracts an archive member only to resolve a reference. The page
+uses `RocGlueCore.swift`. Worker procedures live in `RocGlueWorkers.swift`.
+`RocGlueHosted.swift` defines the callback symbols Roc references even
+when there are no tasks. The allocator in `Runtime.swift` sees only a
+nullable table of C function pointers and a hosted protocol type in
+zero-initialized storage.
+`roc_grant_register_workers` installs the worker routes at startup,
+before the first worker starts. Without registration the page allocator
+has no reference to the worker context or to `zl_current`. This separation
+lets an app that grants no workers keep the coroutine runtime out of its
+executable. The compiled Roc code of every app names hosted functions that only a
+job calls, because `roc_engine_work` is part of every app. So `RocGlueHosted.swift` and
+`waits.o` define them all, and reach the workers through a table that the
+grant fills in.
+
+One name of a service in an object that every app links would
+undo this, so each build of the host refuses that
+(`HostModules.import_problems`), and a function for Roc in the runtime's own
+object (`HostModules.runtime_problems`). A page object asks the service through
+`ServiceHandler`. The examples stage checks the linked
+Counter executable with `nm -U` for any defined `zl_*` symbol.
+Only apps with `Grants.workers` register those hooks. The object audit checks `Runtime.o` and
+`RocGlueCore.o` separately for imports of the worker context, hosted
+procedures and Zig entry points.
+
+A coroutine may resume on another executor. `Build.park_check` checks
+undefined imports of every Swift object for a parking call such as
+`zl_sleep` or a `roc_wait_` function. Submitting a new job from a running coroutine could also
+park, so `zl_spawn` rejects nested submissions. The audit checks objects listed in `Build.beneath_roc` for
+thread-specific operations such as taking an unfair lock. Those are the
+objects with frames below Roc's on a worker's stack. The check sees inlined code. Review must also follow calls into other
+objects.
+
+[#compiling-the-host]
+== Compiling the host
+
+`scripts/build.roc` compiles the xref:architecture.adoc#host-modules[modules]
+in order with one `swiftc` call each. Each source has its own object, and
+the driver works on several at once. All the objects go into one
+`libhost.a`, so a reference between modules resolves inside the archive
+and the import audit sees only the system's symbols.
+
+The build calls `swiftc` and does not use Swift Package Manager.
+The package manager compiles with absolute paths, and an object then
+depends on where the checkout is. Relative paths from
+`build/host-<target>` make one commit build the same archive everywhere.
+
+`blueprint run build -- --platform --native` is the build for work in
+progress. It keeps its objects under `build/host-dev-<target>` and the
+driver compiles only the files a change reaches, in the module and in
+those that import it. It has the flags of a release and
+`-enable-testing`, so that a test can import a module's internal
+declarations. The import audit checks this host too. Its
+`libhost.fingerprint` starts with `development`, and `build -- --platform`,
+the full gate and the bundle do not accept it. Those compile from an empty
+directory. The other way round, `--native` keeps a current host that was
+compiled that way, which has no `-enable-testing`.
+
+[#targets]
+== Targets
+
+The platform declares three Roc targets, each with its own `libhost.a`
+under `platform/targets/<target>/`, as Roc's target model expects: one
+host library per target, which `roc build --target=…` links with the app's
+object. They are `arm64mac` (Apple silicon), `x64mac` (Intel, x86-64-v3,
+which every Intel Mac that runs macOS 15 has) and `x64v1mac` (Roc's
+baseline Intel target, which `roc` picks on a machine whose CPU does not
+report v3, such as Rosetta or some virtual machines). The Swift host is
+compiled for each architecture with an explicit `-target`
+(`arm64-apple-macos15.0`, `x86_64-apple-macos15.0`), so either Mac builds
+both and the bytes do not depend on the machine; it uses no v3 instruction,
+so `x64v1mac` links a copy of the `x64mac` host. All three link against the
+one `targets/macos-sysroot`, whose stubs list both TAPI targets
+(xref:architecture-build.adoc#linker-inputs[Linker inputs]).
+
+The deployment target, macOS 15, is the oldest macOS an app runs on, and so
+its `LSMinimumSystemVersion`. Roc's linker writes `minos` 11.0 into every
+program, but Swift 6.2 compiling for macOS 15 references Swift runtime
+symbols, such as `_swiftImmortalRefCount` and
+`swift_getTypeByMangledNameInContext2`, that older macOS releases do not
+export, so an earlier macOS could not load the program.
+
+[#sdk-version]
+=== The SDK version of a program
+
+A program also names the macOS SDK that it was linked for. AppKit and the Swift
+runtime read this version and keep old behaviour for old programs. Roc 0.1.0
+always writes 11.0, and no flag changes it (`roc-sdk-version` in
+`UPSTREAM_COMPILER_BUGS.md`). With 11.0 a colour well has no size of its own, and
+Swift does not stop a call into the page's code from a wrong thread.
+
+So the tool writes 15.0 after each `roc build`, before it joins or signs anything
+(`cli/Stamp.roc`, in plain Roc on any system). Roc's linker has signed the pages of
+the program, so the tool also renews the hash of the header's page. Every script
+that builds an app uses the same module.
+
+The host's tests are linked with Roc's 11.0 and then stamped with it too. So they
+meet the AppKit of an app, and `ActorIsolationTests` shows that Swift stops a
+wrong thread in a program that the tool has stamped.
+
+A program that Roc links or runs by itself keeps 11.0: a direct `roc build`,
+`roc src/main.roc`, and `roc run macos dev` without `--bundle`.
+
+[#program-uuid]
+=== The UUID of a program
+
+macOS tells programs apart by a UUID in their header, among other things. Its local
+network permission needs one that no other program has. Roc 0.1.0 writes none
+(`roc-no-uuid` in `UPSTREAM_COMPILER_BUGS.md`), so the tool adds it in the same step
+as the SDK version, before it joins or signs anything.
+
+The UUID is made from the program's bytes and, for a bundle, from the app's
+identifier, version and build number. So the same build has the same UUID, and two apps that start
+from one template have different ones. In a universal program, each CPU's part has its
+own. The new load command goes into the unused bytes between the header and the
+code. If there are too few, the build stops.
+
+[#universal-program]
+=== The universal program
+
+An app is universal by default. `roc run macos build` builds the app for `arm64mac` and for
+`x64mac` and joins the two programs into one fat Mach-O file (`cli/Universal.roc`),
+written byte for byte as `lipo -create` writes it, so that it needs no Apple
+tool and works on Linux and Windows too: a big-endian header, then each
+thin program at its CPU's page alignment, the Intel one first. Each slice
+keeps its ad hoc signature, and macOS runs the slice
+for its own CPU. `LSArchitecturePriority` is left out: with both slices
+native, macOS's own choice is the right one. `roc run macos build --target
+arm64mac` (or `x64mac`), like `roc build`, makes one thin program
+for one target, which `package` names `<name>-<version>-<target>.zip`. A direct
+`roc build` needs `--specialize=no` (xref:tool.adoc#build-profiles[Build profiles]).
+
+[#linker-inputs]
+== Linker inputs: no Apple SDK files
+
+The host audit inventories the compiled Zig member and the Swift objects
+together. The Zig build uses its bundled headers. Imports must have
+public evidence of library ownership under the rules in
+https://github.com/lukewilliamboswell/roc-native-macos/blob/main/host/PROVENANCE.md[host/PROVENANCE.md].
+Neither Zig's headers nor its C declarations establish that ownership.
+
+Following roc-gui, the platform ships no Apple SDK material. Roc's linker
+links a platform's `targets/macos-sysroot`, the same one for every macOS
+target: minimal TAPI v4 `.tbd` stubs written only from the reviewed catalog
+`host/interfaces.json`, which records each library's install name and
+evidence and each symbol's own evidence (`host/PROVENANCE.md` states what
+may count as evidence and what is never read). Each stub lists both TAPI
+targets, `arm64-macos` and `x86_64-macos`, and the linker reads the slice
+of the architecture it links. The catalog (schema 3) names its targets in
+`tapi_targets`; a symbol only one architecture exports, such as x86-64's
+`objc_msgSend_stret` or `stat$INODE64`, names it in `only`, and its stub
+exports it for that target alone. The platform bundle carries these
+generated stubs, never an SDK file.
+
+The `CoreText` entry covers process-scoped registration and descriptor
+lookup for packaged fonts, and the lines of a printed page and of a drawing. Its symbol evidence comes from Apple's public
+Core Text declarations and the compiled host's imports.
+
+The `libswiftos` entry covers
+https://developer.apple.com/documentation/os/ossignposter[OSSignposter].
+Apple documents the Swift API, the Swift ABI defines its mangling and
+the open-source overlay build names the library. Swift emits a call to
+`_os_signpost_emit_with_name_impl` in libSystem. The open-source Swift
+API notes identify this entry point. The host audit rejects any other
+private `_os_` import from `Signposts.o`. The linker supplies
+`___dso_handle` for the image. See `host/PROVENANCE.md` for the source
+links and the library evidence.
+
+The catalog includes `libswift_Concurrency` for main-actor isolation
+checks and `libswiftSynchronization` for `Mutex` and `Atomic`. Swift's ABI
+mangles actor types such as `MainActor` under `Swift`, the same module
+name it uses for core types. The source directory and build definition in
+swiftlang/swift establish library ownership. `stdlib/public/Concurrency`
+supplies the concurrency library, `stdlib/public/Synchronization` supplies
+the synchronization library, and `stdlib/public/core` supplies
+`libswiftCore`.
+
+The stubs are an external linker input with a release of their own, as
+roc-automation's "Publish linker inputs from a pull request" describes.
+`scripts/link_inputs.roc` (the `link-inputs` task) writes them, with the
+catalog, `PROVENANCE.md` and the licence, into a deterministic
+`link-inputs-macos.tar`, which serves every macOS target, and a
+`build-input-release.json` manifest that binds its SHA-256 and size (its one
+asset, `macos`) to the source commit and an input fingerprint (the catalog,
+the provenance statement, the licence, the producer's source and the
+tooling compiler). The producer workflow `link-inputs.yml` builds it twice,
+requires identical bytes, and links and runs every example against it on
+an Apple silicon and on an Intel Mac; the
+trusted publisher `publish-link-inputs.yml` (`actions/publish-build-inputs`)
+publishes it as `linker-inputs-sha256-<manifest digest>` and commits
+`link-inputs.lock.json` to the pull request. Every other build installs the
+archive the lock selects (`scripts/build.roc`, cached under
+`build/link-inputs-cache` and verified by size and SHA-256), and fails when
+the lock's fingerprint is not the checkout's. Before the first release, with
+no lock, the build generates the stubs from the catalog. After installing
+them it audits each `libhost.a` against what the catalog exports for its
+architecture: a reference the catalog does not own there fails the build,
+so adding one is a reviewed edit that names its library and evidence.
+
+The stubs have a second consumer: Roc's run mode. `roc main.roc` (and
+`roc run`, with `--opt=dev`, the default, or `--opt=interpreter`) links the
+host not with the app's object but with one of the compiler's own run shims,
+`libroc_machine_code_shim.a` or `libroc_interpreter_shim.a`, which load the
+program the compiler publishes into shared memory. Roc embeds both in the
+`roc` binary and extracts one for every run. Their system imports (file and
+mapping calls, futex waits, `dlsym`, `sys_icache_invalidate`,
+`_tlv_bootstrap` and a few others) are not the host's, so the catalog lists
+them as its own consumer, `run_shim`, each owned by a library with its own
+evidence like any other symbol. They are the imports roc-lang/roc's
+`src/machine_code_shim/archive_check.zig` allows a macOS shim, as the shims
+of 0.1.0 RC1 and the nightlies of November 2026 reference them. The build
+audits them as it audits the host: it carves the shims out of the `roc` it
+builds with (`LinkInputs.embedded_archives`, into `build/run-shims`), takes
+their `nm -u` less their own definitions and the `_roc_*` symbols the host
+and the compiler's generated objects supply, and fails on an import the
+catalog does not own or `run_shim` does not list; a `run_shim` name the
+shims no longer import is only noted, as another supported compiler's may.
+A `roc` embeds the shims of its own architecture, and they are audited
+against what the catalog exports for it: the Intel `roc`'s import the libm
+rounding functions (`ceil, floor, trunc` and their `f` forms) and
+`__bzero`, which Apple silicon's inline, so the Intel CI job audits them.
+The check's `examples` stage then runs the counter's first spec
+through `roc src/main.roc`, so a run mode the stubs cannot link fails the gate. The
+`fixtures` stage runs one spec of `tests/apps/worker-waits` the same way,
+because a stop has to find the code that this mode generates.
+
+Swift is compiled with `-disable-autolink-frameworks` and
+`-disable-force-load-symbols`, so the frameworks linked are exactly the
+catalog's, and with `-Xcc -fno-objc-msgsend-selector-stubs`, so every
+Objective-C call is to the catalog's `_objc_msgSend` rather than to an
+`_objc_msgSend$<selector>` stub for the linker to synthesize, which Swift
+6.3 and later emit on arm64 by default. Roc then links each `X.framework/X.tbd` it finds. The resulting
+binaries load only `AppKit, Foundation, CoreGraphics, AVFAudio, AudioToolbox, CoreAudio`,
+`Network, Accelerate, libSystem, libobjc`, SQLite when requested, and the Swift runtime and overlays in
+`/usr/lib/swift`. `Accelerate`'s stub lists the vDSP functions under the
+umbrella's install name, which re-exports vecLib's `libvDSP` where they are
+defined.
+
+Network carries the connections of `Tcp`. AppKit loads it in every app, so an app
+that opens none pays nothing for it.
+
+For a library under `usr/lib` the linker takes a stub when a linked
+object asks for the library by name. In `host/observe/SqliteLibrary.swift` and
+`host/workers/SqliteDatabase.swift`, `import SQLite3` gives the object a `-lsqlite3` linker option. The
+catalog's stub resolves those calls to `/usr/lib/libsqlite3.dylib`.
+macOS supplies the library, so its version and build options are the
+system's. The host checks for mutex support before opening a connection
+and checks the journal mode SQLite actually returns on the capture volume.
+
+A Swift symbol's evidence is the declaration it mangles (Swift's
+`docs/ABI/Mangling.rst`), named by the open-source demangler, in the module
+the library ships; an ObjC class's is its page in Apple's documentation of
+its framework.

@@ -1,0 +1,47 @@
+; The queue is there in the next launch, with its order, lyrics and current song. Nothing is opened
+; before Play, and a song that was renamed meanwhile is found.
+(test "next launch"
+  (setup (audio-clock manual))
+  (steps
+    (scratch-file "tests/fixtures/clicks.wav")
+    (drop "tests/fixtures/clicks.wav" "tests/fixtures/clicks.lrc" "tests/fixtures/tones-44100.wav")
+    (await-work)
+    (click (button "Next"))
+    (await-work)
+    (expect-audio-status :state "Stopped" :duration 22000 :track 2)
+    (rename-scratch "tests/fixtures/clicks.wav" "renamed.wav")
+    (reload)
+    (await-work)
+    (expect-visible (text "Press Play to go on with clicks."))
+    ; The person moves on in the song before it is open, and it starts there.
+    (press "ArrowRight" :heard true)
+    (choose (segmented) "Queue")
+    (expect-visible (text "Queue · 3 songs of 60"))
+    (click (button "Play"))
+    (await-work)
+    (press "cmd+l" :heard true)
+    (render 2000)
+    (expect-audio-status :state "Playing" :position 7000 :duration 22000 :track 1)
+    (expect-visible (text "The first line, at five seconds"))
+    ; The next song is of the last launch too, and plays on.
+    (click (button "Next"))
+    (await-work)
+    (render 100)
+    (expect-audio-status :state "Playing" :position 100 :track 2)
+    ; A song that was removed is gone in the launch after.
+    (context-menu (button "Remove tones-44100") "Remove from Queue")
+    (await-work)
+    (reload)
+    (await-work)
+    (choose (segmented) "Queue")
+    (expect-visible (text "Queue · 2 songs of 60"))
+    (expect-absent (button "Remove tones-44100"))
+    ; An empty queue stays empty.
+    (click (button "Clear Queue"))
+    (click (within (alert "Clear the queue?") (button "Clear")))
+    (await-work)
+    (reload)
+    (await-work)
+    (choose (segmented) "Queue")
+    (expect-visible (text "Queue · 0 songs of 60"))
+    (expect-visible (text "Choose File > Open… or drop songs here, with their .lrc or .txt lyrics."))))

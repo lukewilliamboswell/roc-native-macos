@@ -1,0 +1,21 @@
+; A person with a large folder looks for what is wrong in it.
+(test "only-problems"
+  (steps
+    (click (button "Choose Folder…"))
+    (folder "tests/fixtures/release")
+    (await-work)
+    (click (checkbox "Only problems"))
+    (await-work)
+    (expect-absent (text "Guide.txt"))
+    (expect-visible (text "Extra.txt"))
+    (expect-visible (text "docs/Gone.txt"))
+    (expect-visible (text "2 match, 1 not in the list, 3 missing"))
+    (click (button "Clear"))
+    (await-work)
+    (drop "tests/fixtures/SHA256SUMS" "tests/fixtures/Guide.txt")
+    (await-work)
+    (expect-visible (text "No problems."))
+    (expect-visible (text "1 matches"))
+    (click (checkbox "Only problems"))
+    (await-work)
+    (expect-visible (text "Guide.txt"))))

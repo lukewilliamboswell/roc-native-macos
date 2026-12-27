@@ -1,0 +1,38 @@
+; The page draws each report once its interval is over, and the job's last one
+; with the answer. A march that nobody follows costs its page nothing.
+(test "march"
+  (setup (worker-pool 1) (hold-answers))
+  (expect-jobs :cancelled 1)
+  (steps
+    (choose "March")
+    (click (button "Follow"))
+    ; The job's first sleep ends, so its first report is due 100 ms later.
+    (advance-time 100)
+    (expect-text (progress "March") "idle")
+    (advance-time 100)
+    (expect-text (progress "March") "1/3")
+    (advance-time 100)
+    (expect-text (progress "March") "2/3")
+    (await-work)
+    (expect-text (progress "March") "3/3")
+    (expect-visible (text "Answered: 3 steps"))
+    ; Stopped between two reports.
+    (click (button "Follow"))
+    (advance-time 100)
+    (advance-time 100)
+    (expect-text (progress "March") "1/3")
+    (click (button "Stop"))
+    (advance-time 100)
+    (await-work)
+    (expect-text (progress "March") "1/3")
+    (expect-visible (text "Stopped."))
+    (mark-metrics)
+    (click (button "Don’t Follow"))
+    (advance-time 100)
+    (advance-time 100)
+    (advance-time 100)
+    (await-work)
+    (expect-text (progress "March") "1/3")
+    (expect-visible (text "Answered: 3 steps"))
+    (expect-metric-delta turns 2)
+    (expect-work (progress-made = 3) (progress-given = 0))))

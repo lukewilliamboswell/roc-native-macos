@@ -16,14 +16,42 @@
       "origin": "reviewed"
     },
     {
-      "id": "roc-signals-engine",
-      "name": "roc-signals engine package",
-      "version": "0.8.0-rc2",
+      "id": "roc-time",
+      "name": "roc-time",
+      "version": "0.6.1",
       "producer": "Person: Luke Boswell",
       "license": "UPL-1.0",
       "license_url": "",
-      "identity": "https://github.com/lukewilliamboswell/roc-signals/releases/tag/0.8.0-rc2",
-      "download": "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.8.0-rc2/engine-GKiw1oqhZ1Q3sWgo1mSinHwACzFUCU8cCZPRY7SXYSgh.tar.zst",
+      "identity": "https://github.com/lukewilliamboswell/roc-time/releases/tag/0.6.1",
+      "download": "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "roc-signals-engine",
+      "name": "roc-signals engine package",
+      "version": "0.11.0",
+      "producer": "Person: Luke Boswell",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/roc-signals/releases/tag/0.11.0",
+      "download": "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "roc-cbor",
+      "name": "roc-cbor",
+      "version": "0.6.4-rc.1",
+      "producer": "Person: Heorhii Bulakh",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/roc-cbor/releases/tag/0.6.4-rc.1",
+      "download": "https://github.com/lukewilliamboswell/roc-cbor/releases/download/0.6.4-rc.1/32L5k5DXadhmQePQrTHxBbc2hnjPCMgB8mHp7xEDvcX.tar.zst",
       "sha256": "",
       "modified": "",
       "target": "",
@@ -32,12 +60,26 @@
     {
       "id": "roc-parser",
       "name": "roc-parser",
-      "version": "6.0.0-rc.5",
+      "version": "8.0.0",
       "producer": "Person: Luke Boswell",
       "license": "UPL-1.0",
       "license_url": "",
-      "identity": "https://github.com/lukewilliamboswell/roc-parser/releases/tag/6.0.0-rc.5",
-      "download": "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
+      "identity": "https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0",
+      "download": "https://github.com/lukewilliamboswell/roc-parser/releases/download/8.0.0/QPjv6NUUjYwRwr35Xfj1pjfTLRMre7ZnWq2zyQpxs7M.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "roc-unicode",
+      "name": "roc-lang/unicode",
+      "version": "4.3.3",
+      "producer": "Person: Richard Feldman",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/roc-lang/unicode/releases/tag/4.3.3",
+      "download": "https://github.com/roc-lang/unicode/releases/download/4.3.3/AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7.tar.zst",
       "sha256": "",
       "modified": "",
       "target": "",
@@ -70,6 +112,48 @@
       "modified": "",
       "target": "",
       "origin": "reviewed"
+    },
+    {
+      "id": "zio",
+      "name": "zio",
+      "version": "0.20.1+c1c5371a019260a585064ac2c143aaeb080caef4",
+      "producer": "Person: Lukas Lalinsky",
+      "license": "MIT",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/zio/tree/c1c5371a019260a585064ac2c143aaeb080caef4",
+      "download": "https://github.com/lukewilliamboswell/zio/archive/c1c5371a019260a585064ac2c143aaeb080caef4.tar.gz",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "zig-stdlib",
+      "name": "Zig standard library and stack probe",
+      "version": "0.17.1",
+      "producer": "Organization: Zig Software Foundation",
+      "license": "MIT",
+      "license_url": "",
+      "identity": "pkg:generic/zig-stdlib@0.17.1",
+      "download": "https://ziglang.org/download/0.17.1/zig-0.17.1.tar.xz",
+      "sha256": "1e89bf06610b769a8c77676c6c8d54b093a0db60f4891f2f91014829012f0e24",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "zig-toolchain",
+      "name": "Zig compiler",
+      "version": "0.17.1",
+      "producer": "Organization: Zig Software Foundation",
+      "license": "MIT",
+      "license_url": "",
+      "identity": "pkg:generic/zig@0.17.1",
+      "download": "https://ziglang.org/download/",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
     }
   ],
   "relationships": [
@@ -78,14 +162,28 @@
       "to": "roc-native-macos",
       "relation": "contains",
       "scope": "",
-      "basis": "The platform's own Roc modules, targets/arm64mac/libhost.a and targets/x64mac/libhost.a (the Swift host compiled from host/ and its generated glue for Apple silicon and for Intel; targets/x64v1mac/libhost.a is a copy of the Intel one) and targets/macos-sysroot (TAPI stubs generated from host/interfaces.json, no Apple SDK material)"
+      "basis": "The platform's own Roc modules, targets/arm64mac/libhost.a and targets/x64mac/libhost.a (the Swift host, its generated glue and the Zig runtime built from host/ for Apple silicon and for Intel; targets/x64v1mac/libhost.a is a copy of the Intel one) and targets/macos-sysroot (TAPI stubs generated from host/interfaces.json, no Apple SDK material)"
+    },
+    {
+      "from": "Subject",
+      "to": "roc-time",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "The platform declares roc-time for Gregorian dates. The Roc compiler fetches the package by its content-addressed URL when building an app."
     },
     {
       "from": "Subject",
       "to": "roc-signals-engine",
       "relation": "dependsOn",
       "scope": "",
-      "basis": "platform/main.roc's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and platform/{Engine,Layout,Wire,Worker}.roc re-expose its modules"
+      "basis": "platform/main.roc's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and platform/{Engine,Layout}.roc re-expose its engine and layout APIs"
+    },
+    {
+      "from": "Subject",
+      "to": "roc-cbor",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "The roc-signals engine package's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and it is not in the archive"
     },
     {
       "from": "Subject",
@@ -93,6 +191,13 @@
       "relation": "dependsOn",
       "scope": "",
       "basis": "The roc-signals engine package's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and it is not in the archive"
+    },
+    {
+      "from": "roc-parser",
+      "to": "roc-unicode",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "roc-parser's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and it is not in the archive"
     },
     {
       "from": "Subject",
@@ -107,19 +212,40 @@
       "relation": "dependsOn",
       "scope": "build",
       "basis": "Compiles libhost.a on the release runner; the release notes name the exact Xcode and Swift versions"
+    },
+    {
+      "from": "Subject",
+      "to": "zio",
+      "relation": "contains",
+      "scope": "",
+      "basis": "The worker archive member zl_zcu.o contains zio from the fork and commit pinned by URL and Zig content hash in host/zig/build.zig.zon."
+    },
+    {
+      "from": "Subject",
+      "to": "zig-stdlib",
+      "relation": "contains",
+      "scope": "",
+      "basis": "The worker runtime embeds Zig standard library code and an adapted stack probe on Intel. The digest identifies the Zig 0.17.1 source archive."
+    },
+    {
+      "from": "Subject",
+      "to": "zig-toolchain",
+      "relation": "dependsOn",
+      "scope": "build",
+      "basis": "The pinned Zig compiler builds the worker archive member for both targets. The setup action verifies the compiler download for the runner architecture."
     }
   ],
   "coverage": [
     {
       "scope": "native-closure",
       "status": "incomplete",
-      "reason": "libhost.a may hold Swift standard library code the compiler inlined or specialized into the host's object files; it is not itemized.",
+      "reason": "The archive contains Swift compiler specializations and Zig standard library code. This inventory identifies the Zig release and zio revision but does not enumerate every inlined function.",
       "contact": "https://github.com/lukewilliamboswell/roc-native-macos/security"
     },
     {
       "scope": "bundling-compiler",
       "status": "incomplete",
-      "reason": "roc bundle and roc glue run the latest Roc nightly at release time; the release notes name it under Compilers. roc bundle compresses files and adds nothing of its own.",
+      "reason": "roc bundle and roc glue run the pinned Roc release; the release notes name it under Compilers. roc bundle compresses files and adds nothing of its own.",
       "contact": "https://github.com/lukewilliamboswell/roc-native-macos/security"
     }
   ],
@@ -130,9 +256,19 @@
       "reason": "Pinned compiler that runs repository scripts; it does not build the bundle"
     },
     {
+      "input": "program:roc:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned package compiler runs glue, build, test and bundle commands. Its executable is not distributed."
+    },
+    {
       "input": "program:roc-policy:aarch64-darwin",
       "component": "",
       "reason": "roc-automation's source-policy utility, which checks the compiler pins in the check gate; it does not build the bundle"
+    },
+    {
+      "input": "program:release-package:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned roc-automation runner checks the recorded examples ZIP before publishing."
     },
     {
       "input": "roc-package:7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr",
@@ -148,6 +284,26 @@
       "input": "roc-package:6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
       "component": "",
       "reason": "Package the repository scripts import (https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst); scripts do not ship"
+    },
+    {
+      "input": "roc-package:HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Blueprint prefetches roc-star for the roc-star suites. The release omits the package source."
+    },
+    {
+      "input": "roc-package:3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Blueprint prefetches rocsat for the roc-star suites. The release omits the package source."
     },
     {
       "input": "build-source:roc-6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
@@ -170,6 +326,31 @@
       "reason": "Development task; it builds and starts one example and adds nothing to any released file"
     },
     {
+      "input": "task:test-models",
+      "component": "",
+      "reason": "The model checker and replay tests run only in the checkout."
+    },
+    {
+      "input": "task:test-host",
+      "component": "",
+      "reason": "The Swift unit test runner and its stub engine are used only in the checkout."
+    },
+    {
+      "input": "task:prepare-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:test-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:bench-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
       "input": "task:test",
       "component": "",
       "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
@@ -190,6 +371,11 @@
       "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
     },
     {
+      "input": "task:release-suite",
+      "component": "",
+      "reason": "Replays the recorded suite against the candidate bundles before publishing."
+    },
+    {
       "input": "task:tooling-version",
       "component": "",
       "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
@@ -201,6 +387,11 @@
     },
     {
       "input": "task:docs",
+      "component": "",
+      "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
+    },
+    {
+      "input": "task:docs-api",
       "component": "",
       "reason": "Development or release task; the bundle's contents are stated by its components and archive members"
     },

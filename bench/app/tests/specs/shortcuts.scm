@@ -1,0 +1,42 @@
+; Four windows have shortcuts, and most have a chord that others have too. Two are made
+; from a list and hold at most 64 each, so only Bench and Window 1 grow. A key press goes over what listens for its chord in its window. A page
+; change goes over only the shortcuts that it mounts or releases.
+(test "shortcuts"
+  (setup
+    (local-storage "bench-scenario" "shortcuts")
+    (sizes "bench-size" 16 256 4096))
+  (steps
+    (expect-growth linear)
+    (expect-visible (text "None chosen"))
+    (activate-window (window "Bench"))
+    (press "ctrl+b" :heard true)
+    (expect-growth constant)
+    (expect-work (shortcut-visit = 1))
+    (expect-visible (text "Chose 0"))
+    (activate-window (window "Window 3"))
+    (press "ctrl+b" :heard true)
+    (expect-growth constant)
+    (expect-work (shortcut-visit = 1))
+    (expect-visible (text "Chose 30000"))
+    (activate-window (window "Bench"))
+    (click (button "Change one"))
+    (expect-growth constant)
+    (expect-work (shortcut-visit = 0))
+    (expect-visible (text "Item 0 is 1"))
+    ; These 32 cost the same, however many shortcuts there are.
+    (click (button "Open"))
+    (expect-growth constant)
+    (expect-work (shortcut-visit = 32))
+    (press "ctrl+a" :heard true)
+    (expect-growth constant)
+    (expect-work (shortcut-visit = 1))
+    (expect-visible (text "None chosen"))
+    (click (button "Open"))
+    (expect-growth constant)
+    (expect-work (shortcut-visit <= 128))
+    (press "ctrl+a" :heard false)
+    (expect-work (shortcut-visit = 0))
+    (press "ctrl+b" :heard true)
+    (expect-growth constant)
+    (expect-work (shortcut-visit = 1))
+    (expect-visible (text "Chose 0"))))

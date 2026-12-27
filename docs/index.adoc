@@ -3,21 +3,105 @@
 :toc: left
 :toclevels: 2
 
-roc-native-macos is a new Roc platform for native Mac apps. The
-roc-signals engine updates AppKit controls through a Swift host.
+roc-native-macos is a Roc platform for native macOS apps, built on the
+roc-signals reactive engine with a Swift host that draws AppKit controls.
+It is new: a fresh take on UI for productivity apps that puts ideas matured
+across other Roc platforms to the test. Consider it experimental until more
+people have used it and given feedback on the approach.
 
-App authors can create and run a project from a release. Start with
-xref:apps.adoc#get-started[Build an app] and look up controls in
-xref:ui.adoc#builders[the Ui reference].
+App authors need only Roc and a release. xref:get-started.adoc#get-started[Get
+started] takes you from nothing to a running app with the tool
+each release publishes. You can write, test and share the app from a
+downloaded release without a checkout, Xcode, Swift or an Apple SDK.
+Look up a command or setting in xref:tool.adoc#the-tool[the app tool reference],
+a builder in xref:ui.adoc#builders[the Ui reference], an effect in
+xref:services.adoc#effects[the effects and services reference], or a test
+step in xref:specs.adoc#steps[the spec reference]. Search the platform
+modules and manual chapters in the
+https://lukewilliamboswell.github.io/roc-native-macos/api/[API reference].
 
-Contributors can build the platform from a checkout. Start with
-xref:contributing.adoc#build-the-platform[Contributing] and read
-xref:architecture.adoc#how-it-fits-together[Architecture] for the design.
+Contributors changing the platform from a checkout can start with
+xref:contributing.adoc#build-the-platform[Contributing] and
+xref:architecture.adoc#how-it-fits-together[Architecture] and look up
+allocations in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers]. Maintainers
+publishing the platform can start with xref:releasing.adoc#releasing[Releasing].
 
-include::apps.adoc[leveloffset=+1]
+The manual is also three PDFs: for app authors a
+https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf[guide]
+and a
+https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos-reference.pdf[reference],
+and one
+https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos-contributors.pdf[for contributors].
+Each chapter is also a Markdown file, and
+https://lukewilliamboswell.github.io/roc-native-macos/llms.txt[llms.txt]
+lists them for a language model.
+
+// tag::chapters[]
+include::get-started.adoc[leveloffset=+1]
+
+include::first-app.adoc[leveloffset=+1]
+
+include::develop.adoc[leveloffset=+1]
+
+include::windows.adoc[leveloffset=+1]
+
+include::lists.adoc[leveloffset=+1]
+
+include::controls.adoc[leveloffset=+1]
+
+include::commands.adoc[leveloffset=+1]
+
+include::files.adoc[leveloffset=+1]
+
+include::connections.adoc[leveloffset=+1]
+
+include::background.adoc[leveloffset=+1]
+
+include::desktop.adoc[leveloffset=+1]
+
+include::accessibility.adoc[leveloffset=+1]
+
+include::grants.adoc[leveloffset=+1]
+
+include::test.adoc[leveloffset=+1]
+
+include::observatory.adoc[leveloffset=+1]
+
+include::ship.adoc[leveloffset=+1]
+
+include::examples.adoc[leveloffset=+1]
+
+include::tool.adoc[leveloffset=+1]
 
 include::ui.adoc[leveloffset=+1]
 
-include::architecture.adoc[leveloffset=+1]
+include::services.adoc[leveloffset=+1]
+
+include::specs.adoc[leveloffset=+1]
+
+include::captures.adoc[leveloffset=+1]
+
+include::security.adoc[leveloffset=+1]
 
 include::contributing.adoc[leveloffset=+1]
+
+include::extending.adoc[leveloffset=+1]
+
+include::checking.adoc[leveloffset=+1]
+
+include::conventions.adoc[leveloffset=+1]
+
+include::wire-numbers.adoc[leveloffset=+1]
+
+include::architecture.adoc[leveloffset=+1]
+
+include::architecture-views.adoc[leveloffset=+1]
+
+include::architecture-media.adoc[leveloffset=+1]
+
+include::architecture-services.adoc[leveloffset=+1]
+
+include::architecture-build.adoc[leveloffset=+1]
+
+include::releasing.adoc[leveloffset=+1]
+// end::chapters[]

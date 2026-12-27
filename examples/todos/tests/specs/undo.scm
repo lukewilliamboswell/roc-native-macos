@@ -1,0 +1,58 @@
+; Take changes back and make them again from the Edit menu. The database follows.
+(test "undo"
+  (setup (database "todos" "tests/fixtures/four.db"))
+  (steps
+    (await-work)
+    (press "cmd+z" :heard false)
+    (focus (list "To-dos"))
+    (press "Backspace" :heard false)
+    ; A removed task comes back to its place, and is selected.
+    (select (list-row "Keep last"))
+    (press "Backspace" :heard true)
+    (expect-visible (text "1 of 3 left"))
+    (press "Backspace" :heard false)
+    (expect-menu-bar :contains
+      (menu-bar
+        (menu "Edit"
+          (item "Undo Remove Task" :key "cmd+z")
+          (item "Redo" :key "cmd+shift+z")
+          (separator)
+          (item "Cut" :key "cmd+x")
+          (item "Copy" :key "cmd+c")
+          (item "Paste" :key "cmd+v")
+          (item "Delete")
+          (item "Select All" :key "cmd+a"))))
+    (press "cmd+z" :heard true)
+    (expect-visible (within (list-row 3) (checkbox "Keep last")))
+    (expect-selected (list-row 3) true)
+    ; Clearing is one step, with a move on either side of it. The two tasks
+    ; stood together, and come back before the one that stayed.
+    (menu "Task" "Move Down")
+    (click (button "Clear Completed"))
+    (press "ctrl+cmd+ArrowUp" :heard true)
+    (expect-visible (within (list-row 1) (checkbox "Keep last")))
+    (expect-visible (text "2 of 2 left"))
+    (press "cmd+z" :heard true)
+    (press "cmd+z" :heard true)
+    (expect-visible (text "2 of 4 left"))
+    (expect-visible (within (list-row 2) (checkbox "Clear this")))
+    (expect-visible (within (list-row 3) (checkbox "Clear this too")))
+    (press "cmd+shift+z" :heard true)
+    (expect-visible (text "2 of 2 left"))
+    (press "cmd+z" :heard true)
+    ; Each task gets the state back that it had.
+    (toggle (checkbox "Mark all as done"))
+    (expect-visible (text "0 of 4 left"))
+    (press "cmd+z" :heard true)
+    (expect-visible (text "2 of 4 left"))
+    (await-work)
+    (reload)
+    (await-work)
+    (press "cmd+z" :heard false)
+    (expect-visible (within (list-row 1) (checkbox "Keep first")))
+    (expect-visible (within (list-row 2) (checkbox "Clear this")))
+    (expect-visible (within (list-row 3) (checkbox "Clear this too")))
+    (expect-visible (within (list-row 4) (checkbox "Keep last")))
+    (expect-checked (checkbox "Keep last") false)
+    (expect-checked (checkbox "Clear this") true)
+    (expect-visible (text "2 of 4 left"))))

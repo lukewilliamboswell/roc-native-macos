@@ -1,0 +1,23 @@
+; The gallery opens on the palette. Go through a few categories.
+(demo "design-system demo"
+  (setup (live-effects))
+  (steps
+    (wait 900)
+    (select (list-row "Sand"))
+    (wait 800)
+    (press "cmd+3")
+    (wait 700)
+    (click (checkbox "Helpers on the canvas"))
+    (wait 500)
+    (slide (slider "Opacity") 40)
+    (wait 700)
+    (press "cmd+7")
+    (wait 500)
+    (click (button "Export Pages"))
+    (wait 800)
+    (wait 800)
+    (wait 800)
+    (press "cmd+8")
+    (wait 700)
+    (fill (search-field "Search tokens") "title")
+    (wait 1300)))

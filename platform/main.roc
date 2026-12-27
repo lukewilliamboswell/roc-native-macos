@@ -1,49 +1,85 @@
-## A native macOS platform spike over the roc-signals reactive engine.
-##
-## The engine is roc-signals' engine package (`engine`), driven through its
-## `EngineHost`; `Engine.roc`, `Layout.roc`, `Wire.roc` and `Worker.roc` are
-## generated facades that re-expose its modules as the platform's own
-## (`scripts/src/Facade.roc`). The engine emits the roc-signals
-## command stream (design.md, Appendix B); instead of a browser runtime, the
-## Swift host (`../host/Host.swift`) applies those commands to AppKit views and
-## routes AppKit events back as turns. `Ui.roc` is the small native
-## vocabulary apps use, built only on `Engine`.
-##
-## The page instance's entry points are provided, including files-kind
-## events (`roc_engine_files`), and so are a worker instance's
-## (`roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask`,
-## `roc_engine_forget`), which the host runs on its worker threads, one Roc
-## instance per thread (docs/architecture.adoc, "Workers"). A job's hosted
-## effects (`Hosted.roc`, reached only through `Effects.roc` and `Files.roc`)
-## are the platform's `roc_task_*` functions. There are no ports or crypto
-## keys, and the declarations (`roc_engine_keys`) cross without roc-signals'
-## section 12.
+# TODO(fmt-requires)
+
+## Native macOS platform driven through the roc-signals engine.
+## The Swift host applies its command stream to AppKit views and passes
+## events back to Roc. The platform supplies the services and native UI.
 platform ""
 	requires {
-		[Store : st] for main : Engine.Program(st)
+		[Store : st] for grants : Grants.Config,
+		main : Engine.Program(Store)
 	}
-	exposes [Audio, Engine, Files, Layout, Ui, Wire, Worker]
-	packages { engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.8.0-rc2/engine-GKiw1oqhZ1Q3sWgo1mSinHwACzFUCU8cCZPRY7SXYSgh.tar.zst" }
+	exposes [App, Audio, Charts, Clipboard, Cmd, Engine, Files, Format, Grants, Layout, Notifications, Print, RowSet, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker, Workspace]
+	packages { engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
+		"roc_engine_collect": collect_for_host,
 		"roc_engine_drop": drop_for_host,
 		"roc_engine_event": event_for_host,
-		"roc_engine_files": files_for_host,
 		"roc_engine_forget": forget_for_host,
+		"roc_engine_grants": grants_for_host,
+		"roc_engine_handles": handles_for_host,
 		"roc_engine_init": init_for_host,
 		"roc_engine_keys": keys_for_host,
 		"roc_engine_prepare": prepare_for_host!,
+		"roc_engine_register_grants": register_grants_for_host!,
+		"roc_engine_settle": settle_for_host,
 		"roc_engine_version": version_for_host,
 		"roc_engine_work": work_for_host!,
 	}
 	hosted {
+		"roc_cmd_boxed": CmdHost.boxed!,
+		"roc_cmd_close_input": CmdHost.close_input!,
+		"roc_cmd_kill": CmdHost.kill!,
+		"roc_cmd_spawn": CmdHost.spawn!,
+		"roc_folder_boxed": FolderHost.boxed!,
+		"roc_grant_register_audio": Hosted.register_audio!,
+		"roc_grant_register_cmd": Hosted.register_cmd!,
+		"roc_grant_register_http": Hosted.register_http!,
+		"roc_grant_register_notifications": Hosted.register_notifications!,
+		"roc_grant_register_sqlite": Hosted.register_sqlite!,
+		"roc_grant_register_tcp": Hosted.register_tcp!,
+		"roc_grant_register_workers": Hosted.register_workers!,
+		"roc_job_clock_monotonic": JobInputHost.clock_monotonic!,
+		"roc_job_clock_now": JobInputHost.clock_now!,
+		"roc_job_random_bytes": JobInputHost.random_bytes!,
+		"roc_progress_report": ProgressHost.report!,
+		"roc_sqlite_boxed": SqliteHost.boxed!,
+		"roc_sqlite_open": SqliteHost.open!,
+		"roc_sqlite_run": SqliteHost.run!,
+		"roc_stream_emit": StreamHost.emit!,
+		"roc_task_answer_stored": Hosted.answer_stored!,
 		"roc_task_append": Hosted.append!,
 		"roc_task_append_file": Hosted.append_file!,
+		"roc_task_asset": Hosted.asset!,
+		"roc_task_digest": Hosted.digest!,
 		"roc_task_finish": Hosted.finish!,
+		"roc_task_mime": Hosted.mime!,
 		"roc_task_mint": Hosted.mint!,
 		"roc_task_open": Hosted.open!,
 		"roc_task_read": Hosted.read!,
+		"roc_task_read_bytes": Hosted.read_bytes!,
+		"roc_task_remove_stored": Hosted.remove_stored!,
 		"roc_task_size": Hosted.size!,
+		"roc_task_store": Hosted.store!,
+		"roc_task_stored": Hosted.stored!,
+		"roc_tcp_boxed": TcpHost.boxed!,
+		"roc_tcp_close": TcpHost.close!,
+		"roc_wait_cmd_line": CmdHost.line!,
+		"roc_wait_cmd_output": CmdHost.output!,
+		"roc_wait_cmd_read": CmdHost.read!,
+		"roc_wait_cmd_wait": CmdHost.wait!,
+		"roc_wait_cmd_write": CmdHost.write!,
+		"roc_wait_folder_entries": FolderHost.entries!,
+		"roc_wait_folder_more": FolderHost.more!,
+		"roc_wait_folder_open": FolderHost.open!,
+		"roc_wait_look_again": WaitHost.look_again!,
+		"roc_wait_read": WaitHost.read!,
+		"roc_wait_sleep": WaitHost.sleep!,
+		"roc_wait_stored": WaitHost.stored!,
+		"roc_wait_tcp_connect": TcpHost.connect!,
+		"roc_wait_tcp_line": TcpHost.line!,
+		"roc_wait_tcp_read": TcpHost.read!,
+		"roc_wait_tcp_write": TcpHost.write!,
 	}
 	targets: {
 		inputs_dir: "targets/",
@@ -53,123 +89,143 @@ platform ""
 	}
 
 import engine.EngineHost
+import App
 import Audio
+import Charts
+import Clipboard
 import Effects
 import Engine
 import Files
+import Format
+import FolderHost
+import GrantHost
+import Grants
 import Hosted
+import JobInputHost
 import Layout
+import Notifications
+import Print
+import ProgramCore
+import ProgressHost
+import RowSet
+import Sqlite
+import SqliteHost
+import StreamHost
+import System
+import SystemFacts
+import Cmd
+import CmdHost
+import Tcp
+import TcpHost
 import Ui
+import WaitHost
 import Wire
 import Worker
+import Workspace
+import WorkerRuntime
 
 ## One host call's result: the state (owned by the host until the next call),
 ## this turn's command bytes and the instance's work record (both owned
 ## by the host and passed back into the next call for reuse).
 Step : { cmds : List(U8), state : Handle, work : List(U8) }
 
-## Copied from roc-signals `platform/main.roc`: the host owns one opaque box
-## containing the store as plain Roc data and the site tree beside it.
-## The nested boxed Iter is the narrow #12953 workaround for sites containing
-## functions: https://github.com/roc-lang/roc/issues/12953.
-Handle : Box({ store : Store, sites : Box(Iter(EngineHost.Sites(Store))) })
+## The opaque engine state the host passes back to Roc without reading it.
+Handle : Box(EngineHost.App(Store))
 
-## The handle over the state the host keeps until its next call.
-hold : EngineHost.App(Store) -> Handle
-hold = |engine| {
-	(store, sites) = EngineHost.split(engine)
-	Box.box({
-		store,
-		sites: Box.box(
-			Iter.custom(
-				Some(sites),
-				Ok(1),
-				|seed|
-					match seed {
-						Some(state) => Ok((state, None))
-						None => Err(NoMore)
-					},
-			),
-		),
-	})
-}
-
-## The state a handle holds; the host passes each handle back once.
-release : Handle -> EngineHost.App(Store)
-release = |handle| {
-	{ store, sites } = Box.unbox(handle)
-	match Box.unbox(sites).next() {
-		One({ item, rest: _ }) => EngineHost.join(store, item)
-		_ => crash "internal: the host passed an engine handle whose state was already taken"
-	}
-}
-
-## The wire protocol version the engine speaks (design.md, Appendix B).
+## The wire protocol version the engine speaks (Appendix B of
+## https://github.com/lukewilliamboswell/roc-signals/blob/0.11.0/design.md).
 version_for_host : () -> U32
-version_for_host = || EngineHost.driver(main).version
+version_for_host = || ProgramCore.driver(main).version
 
-## The program's declaration sections (2, 5, 6, 10, 11 and 14), which tell
-## the host what to read before mount: storage keys, media queries, the zone
-## span and the startup profile. roc-signals appends section 12 (protocol
-## facts, a CBOR item) here with `ProtocolFacts.append_declaration`; this
-## host binds no roles from it and would need the cbor package to build it,
-## so the declarations cross as the engine writes them.
+## Declarations the host reads before mount: local and session storage keys,
+## media queries, time-zone span, environment variable names and the startup profile.
 keys_for_host : () -> List(U8)
-keys_for_host = || (EngineHost.driver(main).keys)()
+keys_for_host = || {
+	declarations = (ProgramCore.driver(main).keys)()
+	# A worker catalogue is a property of the program. Its empty marker
+	# makes a missing grant observable before the first job is requested.
+	if (ProgramCore.workers(main).is_empty()) declarations else declarations.concat([15, 0, 0, 0, 0])
+}
+
+## Parse the authority before evaluating the program or registering services.
+grants_for_host : () -> List(U8)
+grants_for_host = || match GrantHost.seal(grants) {
+	Ok(bytes) => [0].concat(bytes)
+	Err(problem) => [1].concat(GrantHost.explain(problem).to_utf8())
+}
+
+## Register the services named by a configuration the host has sealed.
+register_grants_for_host! : () => {}
+register_grants_for_host! = || GrantHost.register!(grants)
 
 ## Mount with the boot bytes the host read for those declarations.
 init_for_host : List(U8) -> Step
 init_for_host = |boot| {
-	(state, cmds, work) = (EngineHost.driver(main).init)(boot)
-	{ cmds, state: hold(state), work }
+	(state, cmds, work) = (ProgramCore.driver(main).init)(boot)
+	{ cmds, state: Box.box(state), work }
 }
 
 ## Route an event (node id, handler number, payload bytes) through one
 ## turn, reusing the previous call's command and work buffers.
 event_for_host : Handle, List(U8), List(U8), U32, U32, List(U8) -> Step
 event_for_host = |boxed, buf, wbuf, node, handler, payload| {
-	(next, cmds, work) = (EngineHost.driver(main).event)(release(boxed), buf, wbuf, node, handler, payload)
-	{ cmds, state: hold(next), work }
+	(next, cmds, work) = EngineHost.deliver_event(Box.unbox(boxed), buf, wbuf, node, handler, payload)
+	{ cmds, state: Box.box(next), work }
 }
 
-## Copied from roc-signals `platform/main.roc`: a files-kind event, the file
-## record and the handles the host minted for its files, which move into the
-## engine with the call.
-files_for_host : Handle, List(U8), List(U8), U32, U32, List(U8), List(Box(U64)) -> Step
-files_for_host = |boxed, buf, wbuf, node, handler, record, blobs| {
-	(next, cmds, work) = (EngineHost.driver(main).files)(release(boxed), buf, wbuf, node, handler, record, blobs)
-	{ cmds, state: hold(next), work }
+## Route an event that brings handles through one turn. The staged handles
+## move into the engine with the call.
+handles_for_host : Handle, List(U8), List(U8), U32, U32, List(U8), List(Box(U64)) -> Step
+handles_for_host = |boxed, buf, wbuf, node, handler, record, blobs| {
+	(next, cmds, work) = EngineHost.deliver_handles(Box.unbox(boxed), buf, wbuf, node, handler, record, blobs)
+	{ cmds, state: Box.box(next), work }
 }
 
-## Copied from roc-signals `platform/main.roc`: a worker instance's job
-## (design.md, "Workers"): run the task named in the payload
+## Run the handler of the answer to request `id` in a turn that it shares with the
+## answers before it and after it. The staged handles move into the engine with
+## the call. The host calls `settle_for_host` before any other entry.
+collect_for_host : Handle, U64, List(U8), List(Box(U64)) -> Handle
+collect_for_host = |boxed, id, record, handles| Box.box(ProgramCore.collect_answer(main, Box.unbox(boxed), { id, record, handles }))
+
+## End the shared turn: refresh what its answers wrote, once, and hand over
+## their commands as one batch.
+settle_for_host : Handle, List(U8), List(U8) -> Step
+settle_for_host = |boxed, buf, wbuf| {
+	(next, cmds, work) = EngineHost.settle_answers(Box.unbox(boxed), buf, wbuf)
+	{ cmds, state: Box.box(next), work }
+}
+
+## A worker instance's job
+## (see `docs/architecture-services.adoc#workers`): run the task named in the payload
 ## (`name:str input:rest`) with the handles the host minted for the job's
 ## files, which move into Roc with the call, and return its answer,
 ## `n:u32 (token:u64)* output:rest`. The engine gets the platform's hosted
 ## effects with the call (`Effects.job`), and the job's files and builders
 ## carry them. A worker instance never mounts.
 work_for_host! : List(U8), List(Box(U64)) => List(U8)
-work_for_host! = |payload, handles| EngineHost.work!(main, Effects.job, payload, handles)
+work_for_host! = |payload, handles| WorkerRuntime.work!(ProgramCore.workers(main), Effects.job, payload, handles)
 
-## Copied from roc-signals `platform/main.roc`: a worker instance's
-## preparation (design.md, "Prepared state"): run the preparation named in
+## A worker instance's preparation (see `docs/architecture-services.adoc#workers`): run the preparation named in
 ## `prep:str init:rest` with the handles of its files and return the state
 ## the instance keeps, which the host owns until a job runs a task on it or
-## the instance forgets it.
-prepare_for_host! : List(U8), List(Box(U64)) => Box(EngineHost.Kept)
-prepare_for_host! = |payload, handles| Box.box(EngineHost.work_prepare!(main, Effects.job, payload, handles))
+## the instance forgets it, and whether it is only the preparation's error.
+prepare_for_host! : List(U8), List(Box(U64)) => { failed : Bool, held : Box(WorkerRuntime.Kept) }
+prepare_for_host! = |payload, handles| {
+	kept = WorkerRuntime.work_prepare!(ProgramCore.workers(main), Effects.job, payload, handles)
+	{ failed: kept.failed(), held: Box.box(kept) }
+}
 
-## Copied from roc-signals `platform/main.roc`: a job of a preparation's task
+## A job of a preparation's task
 ## on the held state; the state moves in and back out with the job's answer.
-ask_for_host! : Box(EngineHost.Kept), List(U8), List(Box(U64)) => { held : Box(EngineHost.Kept), out : List(U8) }
+ask_for_host! : Box(WorkerRuntime.Kept), List(U8), List(Box(U64)) => { held : Box(WorkerRuntime.Kept), out : List(U8) }
 ask_for_host! = |boxed, payload, handles| {
 	state = Box.unbox(boxed)
-	out = EngineHost.work_ask!(state, payload, handles)
+	out = WorkerRuntime.work_ask!(state, payload, handles)
 	{ held: Box.box(state), out }
 }
 
 ## Let go of the held state: the instance evicts it or prepares another.
-forget_for_host : Box(EngineHost.Kept) -> {}
+forget_for_host : Box(WorkerRuntime.Kept) -> {}
 forget_for_host = |_boxed| {}
 
 ## Teardown: the state and both buffers are released with the call.

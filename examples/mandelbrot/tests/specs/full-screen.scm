@@ -1,0 +1,16 @@
+(test "full screen hides the controls and keeps the plot interactive"
+  (setup (worker-pool 2) (hold-answers) (screen-size 960 640))
+  (expect-jobs :cancelled 7)
+  (steps
+    (expect-visible (button "Zoom In"))
+    (expect-visible (dropdown "Saved location"))
+    (set-window-state full-screen)
+    (expect-absent (button "Zoom In"))
+    (expect-absent (dropdown "Saved location"))
+    (expect-absent (segmented "Iteration limit"))
+    (press "=")
+    (await-work)
+    (expect-visible (text "Centre -0.65, 0   ·   2×"))
+    (set-window-state normal)
+    (expect-visible (button "Zoom In"))
+    (expect-visible (dropdown "Saved location"))))

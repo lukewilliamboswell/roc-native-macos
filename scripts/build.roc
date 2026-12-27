@@ -1,25 +1,41 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-22-3350b1c",
+	roc: "0.1.0",
+	tool: "../cli/development.roc",
 }
 
 import cli.Cmd
 import cli.Env
+import cli.Monotonic
 import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import tool.VariantFiles
+import src/BuildProfile
 import src/Build
 import src/Facade
+import src/HostModules
+import src/HostRecord
+import src/HostSources
+import src/Jobs
+import src/Icon
+import src/ZigBuild
+import src/Meta
+import src/Programs
+import src/Files
+import src/Repo
 import src/LinkInputs
+import src/SwiftRecords
 import src/Tar
 
-## The `build` task: the platform's native inputs and every example.
+## The `build` task: the platform's native inputs, examples and fixture apps.
 ##
-##     blueprint run build                         # the host, the linker inputs, then every example
+##     blueprint run build                         # the host, the linker inputs, examples and fixture apps
 ##     blueprint run build -- counter todos        # the named examples (after the platform is built)
 ##     blueprint run build -- --platform           # the platform only: the host and the linker inputs
+##     blueprint run build -- --platform --native  # the same with only this Mac's host, for work in progress: only what changed is compiled
 ##     blueprint run build -- --link-inputs DIR    # with a candidate from `link-inputs -- build DIR`
 ##     blueprint run build -- glue                 # regenerate the committed glue in host/
 ##     blueprint run build -- glue --check         # require the committed glue to be what roc generates
@@ -28,8 +44,9 @@ import src/Tar
 ##     blueprint run build -- host --fingerprint   # print the hosts' fingerprint (CI's cache key)
 ##     blueprint run build -- host --reproduce     # build each host twice and require identical bytes
 ##
-## The host: `host/*.swift`, with the committed glue `host/roc_swift_abi.h` as
-## its bridging header, compiled for each of the platform's targets
+## The host: Swift sources under `host/`, the runtime in `host/zig/` and
+## their shared `host/bridging.h`, compiled module by module
+## (`HostModules.host`) for each target
 ## (`Build.host_targets`: `arm64mac` and `x64mac`, with an explicit Swift
 ## `-target`, so either Mac cross-compiles both) object by object under
 ## `build/host-<target>` and archived by `libtool -static -D` into
@@ -52,9 +69,9 @@ import src/Tar
 ## into `build/run-shims`): one the catalog does not own, or owns without
 ## listing it in `run_shim`, fails the build too.
 ##
-## An example: `roc build`, then `<name>.app` beside the binary, with its
-## `assets/` under `Contents/Resources/assets` and an `assets/icon.icns` as
-## its icon. The package compiler is `$ROC`, by default the `roc` on PATH.
+## An example or fixture app: `roc build`, then the display-named bundle beside
+## the binary, with its `assets/` under `Contents/Resources/assets` and its
+## PNG or ICNS app icon. The package compiler is `$ROC`, by default `roc` on PATH.
 main! : List(OsStr) => Try({}, _)
 main! = |raw_args| {
 	options = match Build.options(raw_args.map(OsStr.display)) {
@@ -67,13 +84,17 @@ main! = |raw_args| {
 	roc = env!("ROC", "roc")
 	result = match options.command {
 		All => everything!(roc, options.link_inputs)
-		Platform => platform!(roc, options.link_inputs)
-		Examples(names) => examples!(roc, Ok(names))
+		Platform => platform!(roc, options.link_inputs, Build.host_targets, Clean)
+		NativePlatform => {
+			machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
+			platform!(roc, options.link_inputs, Build.native_targets(machine), Development)
+		}
+		Examples(names) => build_apps!(roc, names.map(|name| ("examples", name)))
 		Glue => glue!(roc, Bool.False)
 		GlueCheck => glue!(roc, Bool.True)
 		Engine => engine!(Bool.False)
 		EngineCheck => engine!(Bool.True)
-		Host => host!()
+		Host => host!(Build.host_targets, Clean).map_ok(|_| {})
 		HostFingerprint => print_fingerprint!()
 		HostReproduce => reproduce!()
 	}
@@ -89,8 +110,16 @@ main! = |raw_args| {
 ## The platform, then every example.
 everything! : Str, Str => Try({}, Str)
 everything! = |roc, candidate| {
-	platform!(roc, candidate)?
-	examples!(roc, Err(All))
+	platform!(roc, candidate, Build.host_targets, Clean)?
+	var $apps = []
+	for parent in ["examples", Repo.fixture_apps] {
+		for name in list!(parent)? {
+			if Path.exists!(Path.utf8("${parent}/${name}/${example_entry}")) ?? Bool.False {
+				$apps = $apps.append((parent, name))
+			}
+		}
+	}
+	build_apps!(roc, $apps)
 }
 
 ## The hosts' fingerprint, over every target's, also as the step output
@@ -98,9 +127,11 @@ everything! = |roc, candidate| {
 ## for every `libhost.a`).
 print_fingerprint! : () => Try({}, Str)
 print_fingerprint! = || {
+	sources = swift_sources!()?
+	{ version, .. } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	var $each = []
 	for target in Build.host_targets {
-		$each = $each.append((target, host_fingerprint!(target)?))
+		$each = $each.append((target, host_fingerprint!(target, sources, version)?))
 	}
 	write!("build/hosts-fingerprint.txt", Build.hosts_fingerprint_text($each))?
 	found = sha256!("build/hosts-fingerprint.txt")?
@@ -116,27 +147,36 @@ print_fingerprint! = || {
 
 ## The host, the linker inputs, and the audit of the host and of the
 ## compiler's run shims against them.
-platform! : Str, Str => Try({}, Str)
-platform! = |roc, candidate| {
-	host!()?
+platform! : Str, Str, List(Build.HostTarget), HostBuild => Try({}, Str)
+platform! = |roc, candidate, hosts, mode| {
+	engine_checkout!()?
+	zig_note = host!(hosts, mode)?
 	link_inputs!(candidate)?
-	audit!(roc)
+	audit!(roc, zig_note, hosts, mode)
 }
 
-## The Swift sources of the host, relative to the checkout.
+## The sorted Swift sources of the host, relative to the checkout.
 swift_sources! : () => Try(List(Str), Str)
 swift_sources! = || {
-	names = list!("host")?
-	Ok(names.keep_if(|name| name.ends_with(".swift")).map(|name| "host/${name}"))
+	sources = HostSources.collect!("host", ["host/tests", "host/zig"])?
+	match Build.shared_names(sources) {
+		[] => Ok(sources)
+		[collision, ..] => {
+			paths = Str.join_with(collision.paths.map(Str.inspect), ", ")
+			Err("Every host Swift source needs a unique file name, but ${paths} match ${Str.inspect(collision.name)} when ASCII case is ignored.")
+		}
+	}
 }
 
-host_fingerprint! : Build.HostTarget => Try(Str, Str)
-host_fingerprint! = |target| {
+host_fingerprint! : Build.HostTarget, List(Str), Str => Try(Str, Str)
+host_fingerprint! = |target, sources, zig| {
+	paths = Build.host_inputs(sources, HostSources.zig!()?, HostSources.headers!()?)
+	digests = Files.digests!(paths)?
 	var $files = []
-	for path in Build.host_inputs(swift_sources!()?) {
-		$files = $files.append({ path, sha256: sha256!(path)? })
+	for path in paths {
+		$files = $files.append({ path, sha256: digests.get(path) ? |_| "${path} has no digest" })
 	}
-	text = Build.host_fingerprint_text({ target, swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
+	text = Build.host_fingerprint_text({ target, zig, allow_warnings: allow_warnings!(), swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
 	path = "build/host-fingerprint-${target.roc}.txt"
 	write!(path, text)?
 	sha256!(path)
@@ -168,26 +208,60 @@ require_toolchain! = || {
 	Ok({})
 }
 
-## Build each target's host unless its recorded fingerprint is this
-## checkout's.
-host! : () => Try({}, Str)
-host! = || {
-	require_toolchain!()?
-	for target in Build.host_targets {
-		fingerprint = host_fingerprint!(target)?
-		library = "platform/${Build.host_library(target)}"
-		recorded = "platform/${Build.host_fingerprint_file(target)}"
-		current = (Path.exists!(Path.utf8(library)) ?? Bool.False) and (read!(recorded) ?? "").trim() == fingerprint
-		if current {
-			note!("build: ${library} is current (host fingerprint ${fingerprint})")
-		} else {
-			compile!(target, Build.objects_dir(target), library)?
-			write!(recorded, "${fingerprint}\n")?
-			note!("build: ${library}, host fingerprint ${fingerprint}")
-		}
-		copies!(target)?
+## Only the explicit toolchain override allows compiler warnings.
+allow_warnings! : () => Bool
+allow_warnings! = || env!("ROC_HOST_TOOLCHAIN", "") == "any"
+
+## The core module may import only what runs without AppKit. The compiler
+## holds every other boundary, because a module sees only its imports.
+check_core! : List(Str) => Try({}, Str)
+check_core! = |sources| {
+	for path in sources.keep_if(|source| HostModules.owner(HostModules.host, source) == "HostCore") {
+		Build.core_import_check(path, read!(path)?)?
 	}
 	Ok({})
+}
+
+## `Clean` empties the objects first. `Separate` also builds the worker
+## runtime with its own caches, to compare two hosts. `Development` compiles
+## what changed.
+HostBuild : [Clean, Separate, Development]
+
+## Build each target's host unless its recorded fingerprint is this
+## checkout's. A development build marks its fingerprint, and accepts a
+## host that was compiled from clean.
+host! : List(Build.HostTarget), HostBuild => Try(Str, Str)
+host! = |hosts, mode| {
+	sources = swift_sources!()?
+	require_toolchain!()?
+	check_core!(sources)?
+	{ version, audit_note } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
+	for target in hosts {
+		fingerprint = host_fingerprint!(target, sources, version)?
+		library = "platform/${Build.host_library(target)}"
+		record = "platform/${Build.host_fingerprint_file(target)}"
+		found = HostRecord.read!({ library, record })
+		development = Build.development_fingerprint(fingerprint)
+		current = Build.accepts_host({ found, fingerprint, development: mode == Development })
+		if current {
+			note!("build: ${library} is current (host fingerprint ${fingerprint})")
+			copies!(target)?
+		} else {
+			dir = if (mode == Development) Build.development_dir(target) else Build.objects_dir(target)
+			made = if (mode == Development) development else fingerprint
+			# The record speaks for the copies too.
+			HostRecord.replace!(
+				record,
+				made,
+				|| {
+					compile!(target, sources, dir, library, mode)?
+					copies!(target)
+				},
+			)?
+			note!("build: ${library}, host fingerprint ${made}")
+		}
+	}
+	Ok(audit_note)
 }
 
 ## Copy a target's host to the other Roc targets that link it (`also`).
@@ -203,40 +277,99 @@ copies! = |target| {
 	Ok({})
 }
 
-## Compile a target's host objects in `dir` (two levels below the checkout)
-## and archive them into `library`.
-compile! : Build.HostTarget, Str, Str => Try({}, Str)
-compile! = |target, dir, library| {
+## Compile a target's host modules in `dir` (two levels below the checkout)
+## and archive their objects into `library`.
+compile! : Build.HostTarget, List(Str), Str, Str, HostBuild => Try({}, Str)
+compile! = |target, sources, dir, library, mode| {
 	root = cwd!()?
-	fresh!(dir)?
+	groups = HostModules.groups(HostModules.host, sources)
+	warnings = allow_warnings!()
+	added = if (mode == Development) Build.development_flags else []
+	compiles = groups.map(|group| { group, args: added.concat(Build.swiftc_args(target, group, warnings)) })
+	match mode {
+		Clean | Separate => fresh!(dir)?
+		Development => SwiftRecords.keep!(dir, compiles, { headers: HostSources.headers!()?, facts: [capture!("swiftc", ["--version"])?, capture!("xcodebuild", ["-version"])?, "checkout ${root}"] })?
+	}
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
-	Path.create_all!(Path.utf8(parent)) ? |error| "could not create ${parent}: ${Str.inspect(error)}"
-	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, swift_sources!()?).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
-	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
-	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} objects)")
+	for path in HostModules.directories(dir, groups).append(parent) {
+		Path.create_all!(Path.utf8(path)) ? |error| "could not create ${path}: ${Str.inspect(error)}"
+	}
+	for path in sources {
+		source = read!(path)?
+		Build.host_task_check(path, source)?
+		Build.defined_for_zig(path, source)?
+	}
+	# Each source has its own object, so the number of jobs changes only the
+	# time and stays out of the host's fingerprint.
+	jobs = "-j${Jobs.machine!().swift.to_str()}"
+	# Without batches the driver starts a compiler for each source, and each
+	# one loads AppKit again.
+	flags = if (mode == Development) [jobs, "-incremental", "-enable-batch-mode"] else [jobs]
+	for { group, args } in compiles {
+		write!(HostModules.map_file(dir, group), HostModules.output_map(".", "../../", group))?
+		step!(Cmd.new("swiftc").args(flags.concat(args).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (${group.name}, into ${dir})")?
+	}
+	var $made = []
+	for group in groups {
+		$made = $made.concat(list!("${dir}/${group.name}")?.keep_if(|name| name.ends_with(".o")))
+	}
+	Build.archive_members($made, sources.len(), dir)?
+	objects = HostModules.objects(".", groups)
+	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(HostModules.objects(dir, groups)))?
+	Build.park_check(swift_imports.split_on("\n"), Build.beneath_roc)?
+	runtime = match mode {
+		Clean | Development => ZigBuild.library!(target, Plain)?
+		Separate => ZigBuild.private!(target, dir)?
+	}
+	runtime_imports = capture!("nm", ["-A", "-u", "-j", runtime])?.split_on("\n")
+	Build.park_check(runtime_imports, [])?
+	shared = HostModules.import_problems(HostModules.host, swift_imports.split_on("\n").concat(runtime_imports)).concat(HostModules.runtime_problems(capture!("nm", ["-A", "-U", "-j", runtime])?.split_on("\n")))
+	if !shared.is_empty() {
+		return Err(Str.join_with(shared, "\n"))
+	}
+	# It warns about the member without the symbol. An empty answer fails the check below.
+	disassembled! = |symbol| Cmd.new("objdump").args(["--disassemble-symbols=${symbol}", runtime].map(OsStr.from_str)).stderr(Null).capture!().map_err(|error| "objdump failed for ${symbol} in ${runtime}: ${Str.inspect(error)}")
+	Build.signal_order(target, { raise: disassembled!("_zl_signal_raise")?, clear: disassembled!("_zl_signal_clear")? })?
+	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects, "${root}/${runtime}").map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")?
+	archive = Path.utf8(library)
+	bytes = Path.read_bytes!(archive) ? |error| "could not read ${library}: ${Str.inspect(error)}"
+	host = Build.host_section(bytes)?
+	if host.objects != objects.len() + Build.zig_members.len() {
+		return Err("${library} has ${host.objects.to_str()} objects for ${objects.len().to_str()} Swift objects and libzl.a.")
+	}
+	Path.write_bytes!(archive, host.bytes).map_err(|error| "could not write ${library}: ${Str.inspect(error)}")
 }
 
 ## Build each target's host twice, in two directories, require the same
 ## bytes, and install the first as the platform's host with its fingerprint.
 reproduce! : () => Try({}, Str)
 reproduce! = || {
+	sources = swift_sources!()?
 	require_toolchain!()?
+	check_core!(sources)?
+	{ version, .. } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in Build.host_targets {
-		fingerprint = host_fingerprint!(target)?
+		fingerprint = host_fingerprint!(target, sources, version)?
 		first_path = "build/host-${target.roc}-first.a"
 		second_path = "build/host-${target.roc}-second.a"
-		compile!(target, Build.objects_dir(target), first_path)?
-		compile!(target, "build/again-${target.roc}", second_path)?
+		compile!(target, sources, Build.objects_dir(target), first_path, Separate)?
+		compile!(target, sources, "build/again-${target.roc}", second_path, Separate)?
 		first = sha256!(first_path)?
 		second = sha256!(second_path)?
 		if first != second {
 			return Err("two builds of the ${target.roc} host differ: ${first} and ${second}")
 		}
 		library = "platform/${Build.host_library(target)}"
-		write!("platform/${Build.host_fingerprint_file(target)}", "${fingerprint}\n")?
-		Path.copy!(Path.utf8(first_path), Path.utf8(library)) ? |error| "could not install ${library}: ${Str.inspect(error)}"
+		HostRecord.replace!(
+			"platform/${Build.host_fingerprint_file(target)}",
+			fingerprint,
+			|| {
+				Path.create_all!(Path.utf8("platform/targets/${target.roc}")) ? |error| "could not create platform/targets/${target.roc}: ${Str.inspect(error)}"
+				Path.copy!(Path.utf8(first_path), Path.utf8(library)) ? |error| "could not install ${library}: ${Str.inspect(error)}"
+				copies!(target)
+			},
+		)?
 		note!("build: the ${target.roc} host is reproducible: both builds are sha256 ${first}; installed as ${library}, host fingerprint ${fingerprint}")
-		copies!(target)?
 	}
 	Ok({})
 }
@@ -338,9 +471,11 @@ install! = |archive| {
 
 ## Each target's host's unresolved references against what the catalog
 ## exports for that target, then the system imports of the compiler's run
-## shims against what it exports for the compiler's own.
-audit! : Str => Try({}, Str)
-audit! = |roc| {
+## shims against what it exports for the compiler's own. Reading the shims out
+## of the compiler is slow, and only `roc main.roc` links them, so a
+## development build leaves them out.
+audit! : Str, Str, List(Build.HostTarget), HostBuild => Try({}, Str)
+audit! = |roc, zig_note, hosts, mode| {
 	text = read!("host/interfaces.json")?
 	parsed : Try(LinkInputs.Catalog, _)
 	parsed = Json.parse(text)
@@ -348,19 +483,19 @@ audit! = |roc| {
 	owners = LinkInputs.check(catalog) ? |problem| "host/interfaces.json: ${problem}"
 	# Noted only when no target's host references it.
 	var $unused = owners.map(|(name, _)| name)
-	for target in Build.host_targets {
+	for target in hosts {
 		library = "platform/${Build.host_library(target)}"
 		undefined = capture!("nm", ["-u", library])?.split_on("\n")
 		defined = capture!("nm", ["-gUj", library])?.split_on("\n")
 		exported = LinkInputs.exported(catalog, target.tapi)
 		result = LinkInputs.audit({ undefined, defined, owners: exported, run_shim: catalog.run_shim.symbols })
 		if !result.missing.is_empty() {
-			# A host built with another Xcode (ROC_HOST_TOOLCHAIN=any) says so.
+			# Name any compiler overrides used for this build.
 			note = match toolchain!() {
 				Ok(Differs(found)) => Build.toolchain_audit_note(pin!()?, found)
 				_ => ""
 			}
-			return Err("${target.roc}: ${LinkInputs.missing_message(result.missing)}${note}")
+			return Err("${target.roc}: ${LinkInputs.missing_message(result.missing)}${note}${zig_note}")
 		}
 		note!("build: the ${target.roc} host references only symbols the catalog exports for ${target.tapi} (${exported.len().to_str()} symbols)")
 		here = LinkInputs.audit({ undefined, defined, owners, run_shim: catalog.run_shim.symbols }).unused
@@ -369,7 +504,7 @@ audit! = |roc| {
 	if !$unused.is_empty() {
 		warn!(LinkInputs.unused_message($unused.sort_with(LinkInputs.compare)))
 	}
-	shim_audit!(roc, catalog, catalog.run_shim.symbols)
+	if (mode == Development) Ok({}) else shim_audit!(roc, catalog, catalog.run_shim.symbols)
 }
 
 ## The run shims embedded in the compiler `roc`, carved out into
@@ -450,18 +585,38 @@ glue! = |roc, check| {
 	}
 }
 
-## Regenerate the engine facades, `platform/{Engine,Layout,Wire,Worker}.roc`,
+## Require the engine that `platform/main.roc` names by a path to be the
+## commit in `Facade.engine_commit`. A release's URL holds its own hash.
+engine_checkout! : () => Try({}, Str)
+engine_checkout! = || {
+	url = Facade.package_url(read!("platform/main.roc")?) ? |_| "platform/main.roc names no `engine:` package"
+	if url.starts_with("https://") {
+		return Ok({})
+	}
+	dir = url.drop_prefix("../").drop_suffix("/engine/main.roc")
+	# Git names this checkout to its hooks in these variables, and they win
+	# over `-C`. The engine stage of the check sets them as a hook would.
+	ours = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"].map(|name| ["-u", name]).join()
+	git! = |args| Cmd.new("env").args(ours.concat(["git", "-C", dir]).concat(args).map(OsStr.from_str)).capture!().map_ok(Str.trim)
+	head = git!(["rev-parse", "HEAD"])
+	changes = if (head.is_ok()) git!(["status", "--porcelain", "--", "engine"]) ? |_| "git could not list the changes of the engine in ${dir}" else ""
+	Facade.checkout({ dir, head, changes })
+}
+
+## Regenerate the engine facades, `platform/{Engine,Layout}.roc`,
 ## from the engine package `platform/main.roc` names (`scripts/src/Facade.roc`),
 ## or check that the committed ones are current. The package is downloaded
 ## once into `build/engine-package`; `roc` verifies the same URL's hash
-## whenever it builds the platform.
+## whenever it builds the platform. A path to a checkout is read in place.
 engine! : Bool => Try({}, Str)
 engine! = |check| {
+	engine_checkout!()?
 	url = Facade.package_url(read!("platform/main.roc")?) ? |_| "platform/main.roc names no `engine:` package"
 	archive = url.split_on("/").last() ? |_| "${url} names no file"
 	cache = "build/engine-package"
-	source = "${cache}/${archive.drop_suffix(".tar.zst")}"
-	if !(Path.exists!(Path.utf8("${source}/main.roc")) ?? Bool.False) {
+	local = !url.starts_with("https://")
+	source = if (local) "platform/${url.drop_suffix("/main.roc")}" else "${cache}/${archive.drop_suffix(".tar.zst")}"
+	if !local and !(Path.exists!(Path.utf8("${source}/main.roc")) ?? Bool.False) {
 		fresh!(source)?
 		download = "${cache}/${archive}"
 		step!(Cmd.new("curl").args(["-fsSL", "--retry", "3", "-o", download, url].map(OsStr.from_str)), "curl ${url}")?
@@ -470,7 +625,15 @@ engine! = |check| {
 	}
 	var $stale = []
 	for name in Facade.modules {
-		text = Facade.source_of(name, read!("${source}/${name}.roc")?, url) ? |_| "${source}/${name}.roc has no `${name} := [].{` block"
+		var $inputs = []
+		for entry in Facade.sources(name) {
+			root = if (entry.upstream) source else "platform"
+			$inputs = $inputs.append({ source: entry, text: read!("${root}/${entry.module_name}.roc")? })
+		}
+		text = Facade.source_of(name, $inputs, url) ? |error| match error {
+			NoBlock(module_name) => "${module_name}.roc has no `${module_name} := [].{` block"
+			NoMember({ module_name, member }) => "${module_name}.roc has no facade member `${member}`"
+		}
 		path = "platform/${name}.roc"
 		if check {
 			if (Path.read_utf8!(Path.utf8(path)) ?? "") != text {
@@ -491,56 +654,124 @@ engine! = |check| {
 	}
 }
 
-## Every example, or the named ones.
-examples! : Str, Try(List(Str), [All]) => Try({}, Str)
-examples! = |roc, named| {
-	names = match named {
-		Ok(given) => given
-		Err(All) => {
-			var $found = []
-			for name in list!("examples")? {
-				if Path.exists!(Path.utf8("examples/${name}/${example_entry}")) ?? Bool.False {
-					$found = $found.append(name)
-				}
-			}
-			$found
+## Build applications from the example and fixture trees. The compiler runs
+## for a few at once.
+build_apps! : Str, List((Str, Str)) => Try({}, Str)
+build_apps! = |roc, apps| {
+	engine_checkout!()?
+	machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
+	for target in Build.native_targets(machine) {
+		library = "platform/${Build.host_library(target)}"
+		if HostRecord.read!({ library, record: "platform/${Build.host_fingerprint_file(target)}" }).is_empty() {
+			return Err("${library} is missing, or was left by a build that stopped: run `blueprint run build -- --platform --native` first")
 		}
 	}
-	for name in names {
-		example!(roc, name)?
+	var $staged = []
+	for (parent, name) in apps {
+		$staged = $staged.append(stage_app!("${parent}/${name}", name, parent == "examples")?)
+	}
+	programs = $staged.map(|{ dir, name, .. }| { entry: "${dir}/${example_entry}", output: "${dir}/${name}", flags: BuildProfile.flags(Repo.profile) })
+	problems = Programs.apps!(roc, Jobs.machine!().heavy, programs)?
+	for { dir, selection, .. } in $staged {
+		VariantFiles.verify!(selection) ? |_| "The config selection for ${dir} changed during compilation."
+	}
+	match problems.first() {
+		Ok(problem) => return Err(problem)
+		Err(_) => {}
+	}
+	for ready in $staged {
+		bundle_app!(ready)?
 	}
 	Ok({})
 }
 
-## An example's entry, where `macos.roc` finds an app's.
+## An example's entry, where the tool finds an app's.
 example_entry : Str
 example_entry = "src/main.roc"
 
-## One example's binary and its `.app`.
-example! : Str, Str => Try({}, Str)
-example! = |roc, name| {
-	dir = "examples/${name}"
-	main = example_entry
-	note!("building ${dir}")
-	# TODO(slow-lambda-sets): restore the default `--opt=speed`; see
-	# `App.build_opt` in cli/App.roc. Built as `macos.roc build` builds apps.
-	step!(Cmd.new(OsStr.from_str(roc)).args(["build", main, "--opt=size", "--output=${name}"].map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")?
-	bundle_dir = "${dir}/${name}.app"
-	if Path.exists!(Path.utf8(bundle_dir)) ?? Bool.False {
-		Path.delete_all!(Path.utf8(bundle_dir)) ? |error| "could not replace ${bundle_dir}: ${Str.inspect(error)}"
+## What an app's bundle needs, checked before its compile starts.
+Staged : { dir : Str, name : Str, meta : Meta.Resolved, bundle_dir : Str, assets : Str, has_assets : Bool, icon : List(U8), selection : VariantFiles.Selection }
+
+stage_app! : Str, Str, Bool => Try(Staged, Str)
+stage_app! = |dir, project, is_example| {
+	name = Repo.app_binary(project)
+	path = "${dir}/${Meta.file}"
+	fields = if is_example and (Path.exists!(Path.utf8(path)) ? |problem| "could not inspect ${path}: ${Str.inspect(problem)}") {
+		Repo.example_metadata(read!(path)?) ? |problem| "${path} has ${problem}"
+	} else if is_example and !Repo.scaffold_examples.contains(project) and !Repo.examples_below_bar.contains(project) {
+		return Err("${path} is required for an example")
+	} else {
+		{ ..Meta.none, id: "dev.roc.native.${name}" }
 	}
-	Path.create_all!(Path.utf8("${bundle_dir}/Contents/MacOS")) ? |error| "could not create ${bundle_dir}: ${Str.inspect(error)}"
-	Path.copy!(Path.utf8("${dir}/${name}"), Path.utf8("${bundle_dir}/Contents/MacOS/${name}")) ? |error| "could not copy ${name} into ${bundle_dir}: ${Str.inspect(error)}"
+	meta = Meta.resolve(fields, name)
+	bundle_dir = "${dir}/${Meta.bundle_name(meta.name)}.app"
 	assets = "${dir}/assets"
-	icon = (Path.is_dir!(Path.utf8(assets)) ?? Bool.False) and (Path.exists!(Path.utf8("${assets}/icon.icns")) ?? Bool.False)
-	if Path.is_dir!(Path.utf8(assets)) ?? Bool.False {
-		Path.create_all!(Path.utf8("${bundle_dir}/Contents/Resources")) ? |error| "could not create ${bundle_dir}/Contents/Resources: ${Str.inspect(error)}"
-		Path.copy_dir!(Path.utf8(assets), Path.utf8("${bundle_dir}/Contents/Resources/assets")) ? |error| "could not copy ${assets}: ${Str.inspect(error)}"
-		if icon {
-			Path.copy!(Path.utf8("${assets}/icon.icns"), Path.utf8("${bundle_dir}/Contents/Resources/AppIcon.icns")) ? |error| "could not copy the icon: ${Str.inspect(error)}"
+	has_assets = Path.exists!(Path.utf8(assets)) ? |error| "could not inspect ${assets}: ${Str.inspect(error)}"
+	if has_assets and !(Path.is_dir!(Path.utf8(assets)) ? |error| "could not inspect ${assets}: ${Str.inspect(error)}") {
+		return Err("${assets} must be a directory")
+	}
+	icon = app_icon!(assets)?
+	replaceable_bundle!(bundle_dir, name)?
+	selection = VariantFiles.select_in!(dir, BuildCmd, DefaultVariant) ? |error| "could not select release config for ${dir}: ${Str.inspect(error)}"
+	Ok({ dir, name, meta, bundle_dir, assets, has_assets, icon, selection })
+}
+
+## One compiled app's bundle.
+bundle_app! : Staged => Try({}, Str)
+bundle_app! = |{ dir, name, meta, bundle_dir, assets, has_assets, icon, .. }| {
+	fresh!(bundle_dir)?
+	resources = "${bundle_dir}/Contents/Resources"
+	Path.create_all!(Path.utf8("${bundle_dir}/Contents/MacOS")) ? |error| "could not create ${bundle_dir}: ${Str.inspect(error)}"
+	Path.create_all!(Path.utf8(resources)) ? |error| "could not create ${resources}: ${Str.inspect(error)}"
+	write!("${bundle_dir}/Contents/Info.plist", Build.info_plist(meta, name, !icon.is_empty()))?
+	Path.copy!(Path.utf8("${dir}/${name}"), Path.utf8("${bundle_dir}/Contents/MacOS/${name}")) ? |error| "could not copy ${name} into ${bundle_dir}: ${Str.inspect(error)}"
+	if has_assets {
+		Path.copy_dir!(Path.utf8(assets), Path.utf8("${resources}/assets")) ? |error| "could not copy ${assets}: ${Str.inspect(error)}"
+	}
+	if !icon.is_empty() {
+		path_to_icon = "${resources}/${Icon.bundled}"
+		Path.write_bytes!(Path.utf8(path_to_icon), icon) ? |error| "could not write ${path_to_icon}: ${Str.inspect(error)}"
+	}
+	Ok({})
+}
+
+## A metadata-derived bundle name may coincide with an unrelated path.
+replaceable_bundle! : Str, Str => Try({}, Str)
+replaceable_bundle! = |dir, name| {
+	checked = Cmd.new("test").args(["-L", OsStr.from_str(dir)]).run!() ? |error| "could not inspect ${dir}: ${Str.inspect(error)}"
+	match checked.status {
+		Exited(0) => return Err("refusing to replace the symbolic link ${dir}")
+		Exited(1) => {}
+		_ => return Err("could not inspect ${dir}: ${Str.inspect(checked.status)}")
+	}
+	if Path.exists!(Path.utf8(dir)) ? |error| "could not inspect ${dir}: ${Str.inspect(error)}" {
+		plist = read!("${dir}/Contents/Info.plist") ?? ""
+		if !plist.contains(Build.executable_plist_key(name)) {
+			return Err("refusing to replace ${dir} without a bundle plist for ${name}")
 		}
 	}
-	write!("${bundle_dir}/Contents/Info.plist", Build.info_plist(name, icon))
+	Ok({})
+}
+
+## Read an existing icon or wrap a PNG with the same rules as the tool.
+app_icon! : Str => Try(List(U8), Str)
+app_icon! = |assets| {
+	png = "${assets}/${Icon.png}"
+	icns = "${assets}/${Icon.icns}"
+	has_png = Path.exists!(Path.utf8(png)) ? |error| "could not inspect ${png}: ${Str.inspect(error)}"
+	has_icns = Path.exists!(Path.utf8(icns)) ? |error| "could not inspect ${icns}: ${Str.inspect(error)}"
+	match (has_png, has_icns) {
+		(Bool.True, Bool.True) => Err("keep just one of ${png} and ${icns}")
+		(Bool.True, _) => {
+			bytes = Path.read_bytes!(Path.utf8(png)) ? |error| "could not read ${png}: ${Str.inspect(error)}"
+			Icon.from_png(bytes).map_err(|error| "${png} cannot be used as an app icon: ${Str.inspect(error)}")
+		}
+		(_, Bool.True) => {
+			bytes = Path.read_bytes!(Path.utf8(icns)) ? |error| "could not read ${icns}: ${Str.inspect(error)}"
+			if (Icon.is_icns(bytes)) Ok(bytes) else Err("${icns} is not an ICNS file")
+		}
+		_ => Ok([])
+	}
 }
 
 ## A directory's entry names, sorted.
@@ -593,9 +824,13 @@ fresh! = |dir| {
 step! : Cmd.Command, Str => Try({}, Str)
 step! = |command, shown| {
 	note!("RUN ${shown}")
+	started = Monotonic.now!()
 	output = command.inherit_stdio().run!() ? |error| "${shown} did not run: ${Str.inspect(error)}"
 	match output.status {
-		Exited(0) => Ok({})
+		Exited(0) => {
+			note!("TIME ${shown}: ${Monotonic.elapsed!(started).to_millis().to_str()} ms")
+			Ok({})
+		}
 		_ => Err("${shown} failed: ${Str.inspect(output.status)}")
 	}
 }

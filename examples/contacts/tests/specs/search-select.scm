@@ -1,45 +1,36 @@
-; Filling the search field filters the rows. Selecting a match opens
-; that contact's detail pane.
+; Search narrows the table and opening a match shows the full card.
 (test "search-select"
   (steps
-    (fill (text-field) "ada")
-    (wait 200)
-    (select (list-row "Ada A. Liskov"))
-    (expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) (vstack :views 2 (text "Ada A. Liskov" _ _) _)))
-    (expect-dump (window :width 740 :height 486
-                   (vstack :views 1
-                     (vstack :views 2
-                       (hstack :views 4
-                         (text "Contacts" :text-style title2 :weight semibold)
-                         (image magnifyingglass)
-                         (text-field "ada")
-                         (text "371 of 10000" :color secondary-label :design monospaced-digits :text-style caption1))
-                       (hstack :views 2
-                         (list :rows 371 :with-views 11 :selected 2 :height 400 :visible-from 0 :visible-to 10
-                           (row :views 2
-                             (image person.crop.circle.fill)
-                             (vstack :views 2
-                               (text "Ada A. Lovelace" :text-style headline)
-                               (text "ada.lovelace0@example.com · Amsterdam" :color secondary-label :text-style caption1)))
-                           (row :views 2
-                             (image person.crop.circle.fill)
-                             (vstack :views 2
-                               (text "Ada A. Turing" :text-style headline)
-                               (text "ada.turing27@example.com · Dublin" :color secondary-label :text-style caption1)))
-                           (row :views 2
-                             (image person.crop.circle.fill)
-                             (vstack :views 2
-                               (text "Ada A. Liskov" :text-style headline)
-                               (text "ada.liskov54@example.com · Lisbon" :color secondary-label :text-style caption1)))
-                           (more))
-                         (box :border line:1:separator :fill text-background
-                           (vstack :views 5
-                             (image person.crop.circle.fill)
-                             (text "Ada A. Liskov" :text-style title1 :weight semibold)
-                             (divider)
-                             (hstack :views 2
-                               (image envelope)
-                               (text "ada.liskov54@example.com"))
-                             (hstack :views 2
-                               (image mappin.and.ellipse)
-                               (text "Lisbon")))))))))))
+    (await-work)
+    (expect-accessible (toolbar-search) :label "Search contacts")
+    (expect-accessible (list "Contacts") :role table :label "Contacts")
+    (fill (toolbar-search) "Lisbon")
+    (await-work)
+    (expect-visible (text "12 of 200"))
+    (expect-visible (text "Meera Anand"))
+    (select (list-row "Alma Ruiz"))
+    (await-work)
+    (expect-visible (text "alma.ruiz@example.com" 2))
+    (expect-visible (text "Send the updated workshop schedule on Friday."))
+    (expect-work (view-create <= 40))
+    (expect-accessible (image "Email") :role image :label "Email")
+    (expect-accessible (image "City") :role image :label "City")
+    (expect-aligned (text "alma.ruiz@example.com" 2) (text "+1-415-555-0100") (text "Send the updated workshop schedule on Friday."))
+    (screenshot "readme")
+    (expect-selected (list-row "Alma Ruiz") true)
+    (expect-selected (within (list "Contacts") (list-row 12)) true)
+    ; The selection stays when the search narrows to a single match.
+    (clear (toolbar-search))
+    (await-work)
+    (expect-visible (text "200 of 200"))
+    (fill (toolbar-search) "ALMA RUIZ")
+    (await-work)
+    (expect-visible (text "1 of 200"))
+    (expect-selected (list-row "Alma Ruiz") true)
+    (expect-tree (list "Contacts")
+      (list :rows 1 :with-views 1 :selected-count 1 :height _ :visible-from 0 :visible-to 0 :columns _ :headings _ :widths _ :fill ("Email")
+        (row :selected #t
+          (text "Alma Ruiz" :text-style headline)
+          (text "Juniper Press" :color secondary-label :text-style caption1)
+          (text "Lisbon" :color secondary-label :text-style caption1)
+          (text "alma.ruiz@example.com" :color secondary-label :text-style caption1))))))

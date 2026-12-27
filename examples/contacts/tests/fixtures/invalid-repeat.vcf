@@ -1,0 +1,12 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:A Valid Card
+N:Card;A Valid;;;
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Malformed Duplicate
+N:Duplicate;Malformed;;;
+EMAIL:first@example.com
+EMAIL:broken\q@example.com
+END:VCARD

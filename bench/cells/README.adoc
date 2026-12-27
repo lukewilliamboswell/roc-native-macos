@@ -1,0 +1,19 @@
+= The bench of a store with many cells
+
+What a write costs when its cell stands behind 3, 15 or 63 others in one
+record. A store keeps its cells as nested pairs, and a build that is not
+specialized allocates for each pair around the cell that it writes. So the cost
+may follow the place of the cell. The first cell costs the same at each size,
+because the store always has 64.
+
+It has an app of its own, because a turn writes the values of the whole store
+again. In `bench/app`, 64 more cells would raise the counts of every scenario.
+
+[source,shell]
+----
+blueprint run check -- --bench bench
+----
+
+`UPSTREAM_COMPILER_BUGS.md` has the cause, in "An unspecialized build copies a
+list written through a generic record". When it is gone, the first step is
+`constant` too.

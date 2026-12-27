@@ -5,26 +5,26 @@ name: Release
 #
 # A maintainer dispatches it from the default branch with a version, such as
 # 0.0.1 or 0.1.0-rc1; the publisher creates the tag, which is the bare version.
-# A pull request that changes what a release is made of runs the same build
-# and tests as a dry run, under 0.0.1-dryrun, and publishes nothing.
+# Run for a pull request, it would do the same build and tests as a dry run,
+# under 0.0.1-dryrun, and publish nothing.
 #
 #   validate   the version, the default branch, an unused tag, the notes,
-#              the nightly, the latest final release (workflow -- validate)
+#              the pinned compiler, the latest final release (workflow -- validate)
 #   build      macos-15: the version against that release (roc bump), the
 #              whole check gate, then the bundle from the very
 #              hosts the gate built and tested (Apple silicon and Intel), the
-#              macos.roc tool, the examples archive, every archived example
+#              tool bundle, the examples and fixtures archives, every archived app
 #              built against the served bundle and run, an app created, built
-#              and tested with macos.roc, the bundle's SBOM sidecars and the
+#              and tested with the installed tool, the bundle's SBOM sidecars and the
 #              notes
 #   intel      macos-15-intel: the same candidate's files on an Intel Mac:
-#              every archived example built natively against the served
+#              every archived app built natively against the served
 #              bundle and run, and an app created, built (universal) and
-#              tested with macos.roc
+#              tested with the installed tool
 #   cross      Linux x64, Linux arm64 and Windows, with nothing but Roc: every
-#              archived example cross-compiled for arm64mac and x64mac from
-#              the bundle, an app created and built with macos.roc into a
-#              universal .app, and each example with assets/ built with it
+#              archived app cross-compiled for arm64mac and x64mac from
+#              the bundle, an app created, checked, built and packaged with the
+#              installed tool, and each archived app with assets/ built with it
 #   cross-run  macos-15 and macos-15-intel: those cross-compiled apps run
 #              their specs, each Mac its own programs and the
 #              universal .apps
@@ -37,19 +37,8 @@ on:
         description: Release version without a v prefix, such as 0.0.1 or 0.1.0-rc1; docs/releases/VERSION.adoc must exist
         type: string
         required: true
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .github/actions/**
-      - Blueprint.roc
-      - Blueprint.lock
-      - cli/**
-      - docs/releases/**
-      - examples/**
-      - host/**
-      - platform/**
-      - sbom/**
-      - scripts/**
+  # The pull_request trigger, a dry run of the whole release on changes to what
+  # it is made of, returns when the roadmap is complete.
 
 permissions: {}
 
@@ -58,8 +47,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  # One run, one compiler: the nightly is resolved here and passed to every
-  # job. The version is checked before anything is built.
+  # Pass the pinned version to the cross-build jobs, which have no checkout.
   validate:
     name: Validate the release
     runs-on: macos-15
@@ -67,7 +55,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      nightly-tag: ${{ steps.validate.outputs.nightly-tag }}
+      compiler: ${{ steps.validate.outputs.compiler }}
       version: ${{ steps.validate.outputs.version }}
       prerelease: ${{ steps.validate.outputs.prerelease }}
       latest-tag: ${{ steps.validate.outputs.latest-tag }}
@@ -76,9 +64,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
+        with:
+          sha256-aarch64-darwin: e32a3639434ef05faf5963f7b9d28ce42d9687af93c58cf11fc99b6dc60ce758
       # scripts/workflow.roc: the version (a dispatch from the default branch,
-      # an unused tag, written notes, SemVer), the nightly for the whole run,
+      # an unused tag, written notes, SemVer), the pinned compiler,
       # and the latest final release with its bundle URL, which `roc bump`
       # compares the API with.
       - id: validate
@@ -103,18 +93,16 @@ jobs:
     outputs:
       bundle: ${{ steps.bundle.outputs.name }}
       tool: ${{ steps.bundle.outputs.tool-name }}
-      bootstrap: ${{ steps.bundle.outputs.bootstrap-name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: ./.github/actions/setup-zig
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.validate.outputs.nightly-tag }}
-          cache: 'false'
-      - name: Report the compilers and the Swift toolchain
+          sha256-aarch64-darwin: e32a3639434ef05faf5963f7b9d28ce42d9687af93c58cf11fc99b6dc60ce758
+      - name: Report the Roc, Swift and Zig toolchains
         run: blueprint run release -- versions
       # A version understating the API change stops here: `roc bump --expect`
       # against the latest final release (scripts/release.roc -- bump). A dry
@@ -129,16 +117,40 @@ jobs:
         run: blueprint run check
       - name: Bundle the host the gate tested
         run: blueprint run bundle -- --prebuilt --output-dir build/release
-      - name: Make the macos.roc tool naming the release
+      - name: Make the tool bundle naming the release
         env:
           VERSION: ${{ needs.validate.outputs.version }}
         run: blueprint run release -- tool "$VERSION" build/release
-      - name: Archive the examples against the release URL
+      - name: Archive the examples and fixtures against the release URL
         env:
           VERSION: ${{ needs.validate.outputs.version }}
         run: blueprint run release -- archive "$VERSION" build/release
-      - name: Build every archived example against the served bundle and run its cases, then init, build and test an app with macos.roc
-        run: blueprint run release -- test build/release
+      - name: Record judged portable specs and seal the examples archive
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: blueprint run release -- record "$VERSION" build/release
+      - name: Replay the exact examples archive on Apple silicon
+        run: blueprint run release-suite
+      - name: Check that replay catches a changed expectation
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          changed=$(python3 tests/release/corrupt_suite.py build/release "$scratch")
+          status=0
+          RP_OUTPUT="$scratch" blueprint run release-suite > "$scratch/result.log" 2>&1 || status=$?
+          test "$status" -ne 0
+          grep -F "FAIL $changed: unexpected stdout" "$scratch/result.log" || { cat "$scratch/result.log"; exit 1; }
+          grep -E "Archived examples against the bundles: [0-9]+ tested, 1 failed, 0 skipped" "$scratch/result.log"
+      - name: Build and test the archived apps and take an author's first steps with the installed tool
+        run: blueprint run release -- test build/release --require-fixtures
+      - name: Stage the fixtures for release test jobs
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          mkdir -p build/release-fixtures
+          mv "build/release/roc-native-macos-fixtures-$VERSION.zip" build/release-fixtures/
       - id: bundle
         name: Name the files the release publishes
         env:
@@ -150,7 +162,7 @@ jobs:
       # documents and an evidence manifest to each file's final bytes.
       - id: sbom
         name: Bind the bundle's SBOM sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           files: ${{ steps.bundle.outputs.file }}
           version: ${{ needs.validate.outputs.version }}
@@ -160,7 +172,7 @@ jobs:
           url-base: https://github.com/${{ github.repository }}/releases/download/${{ needs.validate.outputs.version }}
       - id: examples-sbom
         name: Bind the examples archive's SBOM sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           files: build/release/roc-native-macos-examples-${{ needs.validate.outputs.version }}.zip
           composition: sbom/examples.json
@@ -170,13 +182,10 @@ jobs:
           spdx-2-3: 'true'
           url-base: https://github.com/${{ github.repository }}/releases/download/${{ needs.validate.outputs.version }}
       - id: tool-sbom
-        name: Bind the macos.roc tool's SBOM sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+        name: Bind the tool bundle's SBOM sidecars
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          files: |
-            ${{ steps.bundle.outputs.tool }}
-            ${{ steps.bundle.outputs.bootstrap }}
-            build/release/macos.roc
+          files: ${{ steps.bundle.outputs.tool }}
           composition: sbom/tool.json
           version: ${{ needs.validate.outputs.version }}
           target: source
@@ -199,13 +208,19 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
+          name: release-fixtures
+          path: build/release-fixtures/roc-native-macos-fixtures-${{ needs.validate.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
           name: release-notes
           path: build/release-notes/release-notes.md
           if-no-files-found: error
           retention-days: 14
 
   # The candidate on an Intel Mac, as an author with one meets it: the
-  # bundle's x64mac host, the stubs' x86_64 slice and macos.roc's universal
+  # bundle's x64mac host, the stubs' x86_64 slice and the installed tool's universal
   # build, natively. Blueprint's environment is Apple silicon only, so the
   # scripts run with roc-stable directly.
   intel:
@@ -220,18 +235,35 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-roc-tooling
-        with:
-          nightly-tag: ${{ needs.validate.outputs.nightly-tag }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: release-candidate
           path: build/release
-      - name: Build every archived example against the served bundle and run its cases, then init, build and test an app with macos.roc
-        run: roc-stable scripts/release.roc -- test build/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-fixtures
+          path: build/release
+      - name: Install the pinned Intel suite runner
+        run: |
+          set -euo pipefail
+          runner="$RUNNER_TEMP/release-package"
+          curl --fail --silent --show-error --location \
+            https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/release-package-x86_64-darwin \
+            --output "$runner"
+          printf '%s  %s\n' 40e6f178bb765510e6e24b0b9c2e9786125bd94f85200ae76b3d2604f141f33b "$runner" | shasum -a 256 -c -
+          chmod +x "$runner"
+      - name: Replay the exact examples archive on Intel
+        env:
+          RP_OUTPUT: build/release
+          RP_COMPILER: roc-stable
+          RP_CASE_TIMEOUT_MS: '300000'
+        run: '"$RUNNER_TEMP/release-package" test-archive'
+      - name: Build and test the archived apps and take an author's first steps with the installed tool
+        run: roc-stable scripts/release.roc -- test build/release --require-fixtures
 
   # An app author on any system: install Roc, name the bundle, build for
   # arm64mac and x64mac. No checkout, no Xcode, no Swift, no Apple SDK: only the release
-  # candidate's files and the compiler. The bundle and the macos.roc tool are
+  # candidate's files and the compiler. The bundle and the tool bundle are
   # served on localhost in place of their release URLs (Roc fetches only
   # https URLs, or http from localhost).
   cross:
@@ -252,9 +284,9 @@ jobs:
           - { runner: ubuntu-24.04-arm, system: aarch64-linux }
           - { runner: windows-2025, system: x86_64-windows }
     steps:
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.validate.outputs.nightly-tag }}
+          nightly-tag: ${{ needs.validate.outputs.compiler }}
           cache: 'false'
       # Everything lives under the runner's temporary directory, whose path
       # Windows programs (roc.exe, python, tar.exe) and Git Bash both read.
@@ -262,9 +294,16 @@ jobs:
         with:
           name: release-candidate
           path: ${{ runner.temp }}/candidate
-      - name: Build every archived example for arm64mac and x64mac against the served bundle, and an app made with macos.roc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-fixtures
+          path: ${{ runner.temp }}/candidate
+      - name: Build every archived app for arm64mac and x64mac against the served bundle, and an app made with the installed tool
         env:
           SYSTEM: ${{ matrix.system }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          BUNDLE: ${{ needs.build.outputs.bundle }}
+          TOOL: ${{ needs.build.outputs.tool }}
         run: |
           set -euo pipefail
           roc version
@@ -272,96 +311,133 @@ jobs:
           tmp="$RUNNER_TEMP"
           if [ "$RUNNER_OS" = Windows ]; then tmp=$(cygpath -m "$RUNNER_TEMP"); fi
           candidate="$tmp/candidate"
-          bundles=()
-          for file in "$candidate"/*.tar.zst; do
-            case "$(basename "$file")" in macos-*|init-macos-*) ;; *) bundles+=("$file") ;; esac
-          done
-          tools=("$candidate"/macos-*.tar.zst)
-          archives=("$candidate"/roc-native-macos-examples-*.zip)
-          test "${#bundles[@]}" -eq 1 && test "${#tools[@]}" -eq 1 && test "${#archives[@]}" -eq 1
-          bundle=$(basename "${bundles[0]}")
-          tool=$(basename "${tools[0]}")
+          bundle="$BUNDLE"
+          tool="$TOOL"
+          test -f "$candidate/$bundle"
+          test -f "$candidate/$tool"
           work="$tmp/cross"
           apps="$tmp/apps"
-          mkdir -p "$work" "$apps/arm64mac" "$apps/x64mac"
+          mkdir -p "$work" "$apps/arm64mac/fixtures" "$apps/x64mac/fixtures" "$apps/fixtures"
           # A thin Mach-O executable's first 8 bytes: magic cf fa ed fe and
           # its CPU type, arm64 0x0100000c or x86_64 0x01000007. A universal
           # one: ca fe ba be and two slices.
           magic() { od -An -tx1 -N8 "$1" | tr -d ' \n'; }
           expected() { case "$1" in arm64mac) echo cffaedfe0c000001 ;; x64mac) echo cffaedfe07000001 ;; esac; }
           universal=cafebabe00000002
+          only_bundle() {
+            shopt -s dotglob
+            local bundles=("$1"/*.app)
+            shopt -u dotglob
+            if [ "${#bundles[@]}" -ne 1 ] || [ ! -d "${bundles[0]}" ]; then
+              echo "::error::roc run macos build must write exactly one bundle in $1" >&2
+              return 1
+            fi
+            echo "${bundles[0]}"
+          }
           if [ "$RUNNER_OS" = Windows ]; then
             # Windows has no unzip; its own tar reads ZIP.
-            "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "${archives[0]}")" -C "$(cygpath -w "$work")"
+            unpack() { "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$work")"; }
             python=python
           else
-            unzip -q "${archives[0]}" -d "$work"
+            unpack() { unzip -q "$1" -d "$work"; }
             python=python3
           fi
-          top=$(echo "$work"/roc-native-macos-examples-*)
+          examples="roc-native-macos-examples-$VERSION"
+          fixtures="roc-native-macos-fixtures-$VERSION"
+          unpack "$candidate/$examples.zip"
+          unpack "$candidate/$fixtures.zip"
+          examples_dir="$work/$examples/examples"
+          fixtures_dir="$work/$fixtures/tests/apps"
           "$python" -u -m http.server 8765 --bind :: --directory "$candidate" > "$tmp/server.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for _ in $(seq 30); do curl -fsI "http://localhost:8765/$bundle" >/dev/null 2>&1 && break; sleep 1; done
           url="http://localhost:8765/$bundle"
-          export XDG_CACHE_HOME="$tmp/roc-cache"
-          for dir in "$top"/examples/*/; do
-            name=$(basename "$dir")
-            entry=src/main.roc
-            sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$dir/$entry"
-            grep -q "platform \"$url\"" "$dir/$entry" || { echo "::error::$name does not name the release URL of $bundle"; exit 1; }
-            for target in arm64mac x64mac; do
-              echo "::group::$name for $target"
-              # TODO(slow-lambda-sets): restore the default --opt=speed (cli/App.roc build_opt).
-              (cd "$dir" && roc build "$entry" --target="$target" --opt=size --output="$apps/$target/$name")
-              echo "::endgroup::"
-              test "$(magic "$apps/$target/$name")" = "$(expected "$target")" \
-                || { echo "::error::$apps/$target/$name is not a $target Mach-O executable"; exit 1; }
-            done
-          done
-          # An author's first steps with the release's macos.roc: init an
-          # app, which is the starter example, then build starter.app.
-          # cross-run runs the starter's cases on it.
+          export ROC_CACHE_DIR="$tmp/roc-cache"
+          export ROC_INSTALL_DIR="$tmp/roc-install"
+          roc install macos "http://localhost:8765/$tool"
+          # Check and package the starter made by init, under the name of the
+          # example it comes from. cross-run runs that example's cases on the universal .app.
           beginner="$tmp/beginner"
           mkdir -p "$beginner"
-          sed "s#macos: \"https://[^\"]*/$tool\"#macos: \"http://localhost:8765/$tool\"#" "$candidate/macos.roc" > "$beginner/macos.roc"
-          grep -q "macos: \"http://localhost:8765/$tool\"" "$beginner/macos.roc" || { echo "::error::macos.roc does not name the release URL of $tool"; exit 1; }
-          (cd "$beginner" && roc macos.roc init starter)
-          sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$beginner/starter/src/main.roc"
-          grep -q "platform \"$url\"" "$beginner/starter/src/main.roc" || { echo "::error::init wrote a src/main.roc that does not name the release URL of $bundle"; exit 1; }
-          (cd "$beginner/starter" && roc macos.roc build)
-          test -f "$beginner/starter/starter.app/Contents/Info.plist"
-          test "$(magic "$beginner/starter/starter.app/Contents/MacOS/starter")" = "$universal" \
-            || { echo "::error::macos.roc build wrote no universal Mach-O executable"; exit 1; }
-          cp -R "$beginner/starter/starter.app" "$apps/starter.app"
-          # Each other archived example with assets/ is built through
-          # macos.roc too, which copies them into <name>.app and makes its
+          (cd "$beginner" && roc run macos init media-player)
+          test ! -e "$beginner/media-player/macos.roc"
+          sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$beginner/media-player/src/main.roc"
+          grep -q "platform \"$url\"" "$beginner/media-player/src/main.roc" || { echo "::error::init wrote a src/main.roc that does not name the release URL of $bundle"; exit 1; }
+          (
+            cd "$beginner/media-player"
+            roc run macos test --check
+            cp macos.json "$tmp/media-player-macos.json"
+            printf '%s\n' '{"id":"invalid"}' > macos.json
+            status=0
+            roc run macos test --check > "$tmp/check.log" 2>&1 || status=$?
+            cat "$tmp/check.log"
+            test "$status" -eq 1
+            grep -Fq 'macos.json'"'"'s id, "invalid", is not a bundle identifier' "$tmp/check.log"
+
+            # Flag validation precedes reading macos.json, even when the file is unreadable.
+            rm macos.json
+            mkdir macos.json
+            status=0
+            roc run macos build --id invalid > "$tmp/check.log" 2>&1 || status=$?
+            rmdir macos.json
+            mv "$tmp/media-player-macos.json" macos.json
+            cat "$tmp/check.log"
+            test "$status" -eq 2
+            grep -Fq -- '--id, "invalid", is not a bundle identifier' "$tmp/check.log"
+            test ! -e .macos
+          )
+          (cd "$beginner/media-player" && roc run macos build)
+          (cd "$beginner/media-player" && roc run macos ci package --version 1.0.0)
+          test -f "$beginner/media-player/dist/media-player-1.0.0.zip"
+          test -f "$beginner/media-player/media-player.app/Contents/Info.plist"
+          test "$(magic "$beginner/media-player/media-player.app/Contents/MacOS/media-player")" = "$universal" \
+            || { echo "::error::roc run macos build wrote no universal Mach-O executable"; exit 1; }
+          cp -R "$beginner/media-player/media-player.app" "$apps/media-player.app"
+          # Build each archived app with assets/ through the installed tool.
+          # It copies the assets into <name>.app and makes its
           # icon from assets/icon.png with no Apple tool. cross-run runs its
           # cases on the program inside the bundle, which finds its images
           # there.
-          for dir in "$top"/examples/*/; do
+          for dir in "$examples_dir"/*/ "$fixtures_dir"/*/; do
             name=$(basename "$dir")
+            output="$name"
+            if [[ "$dir" == "$fixtures_dir"/* ]]; then output="fixtures/$name"; fi
+            entry=src/main.roc
+            sed -i "s#platform \"https://[^\"]*/$bundle\"#platform \"$url\"#" "$dir/$entry"
+            grep -q "platform \"$url\"" "$dir/$entry" || { echo "::error::$output does not name the release URL of $bundle"; exit 1; }
+            for target in arm64mac x64mac; do
+              echo "::group::$output for $target"
+              exe="$apps/$target/$output"
+              (cd "$dir" && roc run macos build --target "$target")
+              built=$(only_bundle "$dir")
+              mv "$built/Contents/MacOS/$name" "$exe"
+              rm -rf "$built"
+              echo "::endgroup::"
+              test "$(magic "$exe")" = "$(expected "$target")" \
+                || { echo "::error::$exe is not a $target Mach-O executable"; exit 1; }
+            done
             [ -d "$dir/assets" ] || continue
-            if [ -e "$apps/$name.app" ]; then continue; fi
-            cp "$beginner/macos.roc" "$dir/macos.roc"
-            (cd "$dir" && roc macos.roc build)
-            test -d "$dir/$name.app/Contents/Resources/assets" \
-              || { echo "::error::macos.roc build put no assets in $name.app"; exit 1; }
-            test "$(magic "$dir/$name.app/Contents/MacOS/$name")" = "$universal" \
-              || { echo "::error::macos.roc build wrote no universal Mach-O executable for $name.app"; exit 1; }
+            if [ -e "$apps/$output.app" ]; then continue; fi
+            (cd "$dir" && roc run macos build)
+            built=$(only_bundle "$dir")
+            test -d "$built/Contents/Resources/assets" \
+              || { echo "::error::roc run macos build put no assets in $built"; exit 1; }
+            test "$(magic "$built/Contents/MacOS/$name")" = "$universal" \
+              || { echo "::error::roc run macos build wrote no universal Mach-O executable for $built"; exit 1; }
             if [ -f "$dir/assets/icon.png" ]; then
-              test "$(od -An -c -N4 "$dir/$name.app/Contents/Resources/AppIcon.icns" | tr -d ' \n')" = icns \
-                || { echo "::error::macos.roc build made no AppIcon.icns for $name.app"; exit 1; }
+              test "$(od -An -c -N4 "$built/Contents/Resources/AppIcon.icns" | tr -d ' \n')" = icns \
+                || { echo "::error::roc run macos build made no AppIcon.icns for $built"; exit 1; }
             fi
-            cp -R "$dir/$name.app" "$apps/$name.app"
+            cp -R "$built" "$apps/$output.app"
           done
           ls -l "$apps"
-          # Record what a plain `roc build` does here. macos.roc always names
+          # Record what a plain `roc build` does here. The installed tool always names
           # its targets (--target=arm64mac, --target=x64mac) because the
           # compiler defaults to the machine's own target, which the platform
           # does not declare. This step
           # reports, and never fails on, that behaviour.
-          counter="$top/examples/counter"
+          counter="$examples_dir/counter"
           if (cd "$counter" && roc build src/main.roc --output="$tmp/probe") > "$tmp/probe.log" 2>&1; then
             echo "::warning::roc build without --target succeeded on $SYSTEM"
           else
@@ -376,7 +452,7 @@ jobs:
           retention-days: 14
 
   # The cross-compiled apps on the Macs they are for: every spec of
-  # every example, against the binaries built elsewhere, each Mac running its
+  # every archived app, against the binaries built elsewhere, each Mac running its
   # own programs and its half of the universal .apps. Both run the scripts
   # with roc-stable directly, since Blueprint's environment is Apple silicon
   # only.
@@ -398,11 +474,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-roc-tooling
-        with:
-          nightly-tag: ${{ needs.validate.outputs.nightly-tag }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: release-candidate
+          path: build/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-fixtures
           path: build/release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -443,29 +521,22 @@ jobs:
         with:
           subject-path: candidate/roc-native-macos-examples-${{ needs.validate.outputs.version }}.zip
           sbom-path: candidate/roc-native-macos-examples-${{ needs.validate.outputs.version }}.zip.cdx.json
-      - name: Attest the tool package's SBOM
+      - name: Attest the tool bundle's SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: candidate/${{ needs.build.outputs.tool }}
           sbom-path: candidate/${{ needs.build.outputs.tool }}.cdx.json
-      - name: Attest the runnable installer archive's SBOM
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
-        with:
-          subject-path: candidate/${{ needs.build.outputs.bootstrap }}
-          sbom-path: candidate/${{ needs.build.outputs.bootstrap }}.cdx.json
-      - name: Attest macos.roc's SBOM
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
-        with:
-          subject-path: candidate/macos.roc
-          sbom-path: candidate/macos.roc.cdx.json
       # Exported beside the files, so provenance can be checked offline.
       - name: Export the attestations
         env:
           GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ needs.build.outputs.bundle }}
+          TOOL: ${{ needs.build.outputs.tool }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p supply-chain
-          for asset in candidate/*.tar.zst candidate/*.zip candidate/macos.roc; do
+          for asset in "candidate/$BUNDLE" "candidate/$TOOL" "candidate/roc-native-macos-examples-$VERSION.zip"; do
             work="$RUNNER_TEMP/attestations-$(basename "$asset")"
             mkdir -p "$work"
             (cd "$work" && gh attestation download "$GITHUB_WORKSPACE/$asset" --repo "$GITHUB_REPOSITORY")
@@ -507,7 +578,7 @@ jobs:
           name: release-notes
           path: notes
       - id: publish
-        uses: lukewilliamboswell/roc-automation/actions/publish-release@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+        uses: lukewilliamboswell/roc-automation/actions/publish-release@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           version: ${{ needs.validate.outputs.version }}
           prerelease: ${{ needs.validate.outputs.prerelease }}

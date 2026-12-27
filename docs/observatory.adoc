@@ -1,0 +1,530 @@
+= Record and read performance
+:form: how-to
+:audience: author
+
+A capture is a SQLite file that connects an operation in a running app
+to the Roc handlers it ran and the time the host spent on their commands.
+The recorder stores event sizes and handler numbers. It leaves out event
+payloads, typed text, file names, URLs and request bodies. An app can
+still put private information in a diagnostic. Review its `dbg` messages,
+failures and the executable and capture paths before sharing the file.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#record-a-session]
+== Record a session
+
+Use the Contacts example to find out how much work a keystroke does
+over a large address book. With the tool installed and the
+xref:contributing.adoc#build-the-platform[platform built for this checkout],
+enter the example from the repository root and start a recorded development
+session.
+
+[source,shell]
+----
+cd examples/contacts
+roc run macos dev --observe
+----
+
+On first launch Contacts has 200 sample cards. Drag
+`tests/fixtures/directory.vcf` onto the list to add 10,000.
+Wait for the import to finish, then type `Directory Contact 10000` in
+the search field, select that person and quit with Command-Q. The book
+persists between runs, so import the fixture only once. The
+recorder prints the capture path at startup and again after a clean
+shutdown. Use that path in the commands below.
+
+To pick the output name in advance, start with a fresh path in an existing
+directory. The xref:tool.adoc#recording-options[recording settings] apply
+to `--observe`, to `--host-observe` on the app's own command line and to
+`ROC_HOST_OBSERVE` when starting a built program by hand. Run the next
+example from the repository root after building Contacts with
+`blueprint run build -- contacts`.
+
+[source,shell]
+----
+ROC_HOST_OBSERVE=lossless,to=build/contacts.db examples/contacts/contacts
+----
+
+[stage=examples]
+[#read-the-summary]
+== Read the summary
+
+After you quit Contacts, read `status` first. A complete session with no
+lost rows gives you the whole run. If the status lists losses, check the
+families below. `summary lost` means the tick or turn counts may be low.
+Record again with `--observe=lossless` to make producers wait for room.
+
+The `pressure` line appears when producers had to wait for the writer.
+Those waits contribute to the recorded times. To compare two versions of
+Contacts, use the same pressure setting for both runs.
+
+The `memory` line reports the highest sampled resident size and physical
+footprint, and the peak observed Roc heap across the page and worker arenas.
+Run `roc run macos observe CAPTURE resources` to follow those values and
+the number of outstanding requests over time. Use `roc run macos observe
+CAPTURE workers` for CPU time by thread and the longest jobs. Substitute the path on the
+`file` line for `CAPTURE`.
+
+Read `p50` for the typical duration and `p95` for the duration that covers
+95% of the recorded operations. A high `max` might come from launching the
+app, filtering the directory or opening a contact. Look at `slowest turn`.
+For an `event`, use its node and handler to find the matching rows in
+xref:observatory.adoc#find-the-slowest-handler[Find the slowest handler].
+A `mount` measures startup. If the slowest turn spent little time in Roc,
+compare `slowest sync` with it. Run `roc run macos observe CAPTURE syncs`
+to see how many views changed and whether the window needed layout.
+Use `roc run macos observe CAPTURE effects` to see whether the delay
+fell before dispatch, during the job or before its answer turn. The
+xref:captures.adoc#exit-summary[exit summary reference] gives the source
+of each number.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#see-native-work]
+== See what the host did for a change
+
+Start a new Contacts capture as in
+xref:observatory.adoc#record-a-session[Record a session]. Type `Lisbon` in
+the search field, then quit to keep the search easy to find.
+Read the native counters using the reported capture path.
+
+[source,shell]
+----
+roc run macos observe CAPTURE syncs
+----
+
+In the slowest syncs, find the last pass that is not a mount and has a changed
+path ending in `ui-list-question`. It drew the rows that answer the search. The
+counter report shows
+how many `view-create` operations ran in the session, how many passes
+made views, and the largest such count in a pass. Substitute an id from
+the slowest syncs for `SEARCH_SYNC` to read the work in that pass.
+
+[source,shell]
+----
+sqlite3 -readonly -header -column CAPTURE \
+  "SELECT op, count FROM sync_work WHERE sync_id = SEARCH_SYNC ORDER BY op"
+----
+
+To see layout work that no update caused, run
+`roc run macos observe CAPTURE idle_work`. A large count in a window that
+nobody was resizing shows a control that never settles.
+
+The driven `search-select` spec uses the 200 sample cards and fills the
+field with `Lisbon` in one step. It shows 12 matches. In one recording,
+`view-create` counted 37 views in the pass that drew them. Compare that with your
+recording after importing the large directory: the page holds only the rows near
+those in sight, so the count depends on the matches in sight and not on the book. The
+xref:captures.adoc#capture-sync-work[native work reference] describes each
+counter.
+
+[specs="tests/apps/files/tests/specs/inspect.scm"]
+[#find-a-request-that-does-too-much]
+== Find a request that does too much
+
+A request can be quick on your Mac and still do more than its answer needs,
+such as read a whole file to show its first line. Record the action and read
+the last table of the `effects` report.
+
+[source,shell]
+----
+roc run macos observe CAPTURE effects
+----
+
+Each row is one kind of request and one kind of work, with the median and
+the largest count of a single request. Compare the count with what the app
+showed: `file-read-bytes` with the bytes it used, and `main-wake` with the
+one that a file request needs. A row whose `part` is `after-end` is work for
+a request that nobody waited for any more. A `max` far above `p50` is one request that
+did more than the others. Substitute its `most_in_request` for `REQUEST` to
+see when it ran and how it ended.
+
+[source,shell]
+----
+sqlite3 -readonly -header -column CAPTURE \
+  "SELECT event, ts_ns, outcome, turn_id FROM effects WHERE request = REQUEST ORDER BY id"
+----
+
+Then hold the count in a spec with
+xref:specs.adoc#request-work[`expect-work`], so that it cannot grow again.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#find-what-was-slow]
+== Find what was slow
+
+Record a session, repeat the action that felt slow and quit the app. Then
+ask for the findings, with the path the exit summary printed.
+
+[source,shell]
+----
+roc run macos observe CAPTURE findings
+----
+
+Start with a `freeze` row, where the app looked stuck, then read the
+largest `times_target`. `place` says which turn it was, such as the third
+event, and `mostly` says where its time went:
+
+* `engine and Roc` is your handler and the view it recomputes. Move slow
+  work to xref:services.adoc[a worker], and check `detail` for a high
+  allocation count.
+* `applying commands`, `layout` and `arranging views` are the window's
+  update. `detail` counts the nodes that changed. Change fewer of them, or
+  show a long list with a windowed one.
+* `AppKit and system` is time between the app's own work.
+* `waiting` is time in which the main thread stood still, such as for a lock or
+  a file. `detail` says in which part of the work.
+* `the app's own threads` had the processors while the main thread was ready.
+  `workers` lists the jobs with their processor time in `cpu_ms`. Ask for fewer
+  at once.
+
+An empty report is a good result. What other programs took from the processor
+is not counted, so you can record while the Mac is busy. The
+xref:captures.adoc#time-targets[time targets] explain each limit.
+
+To check that a change helped, or that it did not make something else
+worse, xref:observatory.adoc#compare-two-captures[compare the two captures].
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#read-budget-findings]
+== Read the sentry's findings
+
+Run `roc run macos dev` from `examples/contacts` and type `Lisbon` in
+the search field. The xref:lists.adoc#filter-a-list[search-field walkthrough]
+shows how Contacts sends what you type to the job that has the rows.
+
+A healthy update stays quiet. If one change costs too much, the sentry
+names the pass, the number of nodes written, the most excessive counter
+and the time taken. It lists the affected element paths when available.
+For example, the deliberately wasteful Rows benchmark produces a line
+containing `changed 16 nodes, attr-apply 320 (allowed 256)`. Its sixteen
+labels each get twenty writes of the same colour. A single binding per
+label would do the job.
+
+To keep every finding, restart with `roc run macos dev --observe=sentry`
+and repeat the action. Quit the app and run
+`roc run macos observe CAPTURE syncs` with the printed path in place
+of `CAPTURE`. The final table lists each finding with its value,
+allowance and affected paths. Match the sync number from a `budget:`
+line to `sync_id` in that run.
+The exit summary names the pass with the largest ratio to its limit.
+The terminal prints at most one warning per second. A later warning
+counts the findings held back since the previous line. Check
+xref:observatory.adoc#check-a-capture[capture completeness] before
+concluding that no pass exceeded its budget.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#read-the-work-report]
+== Read the work report
+
+From `examples/contacts`, record `search-select` and read its measured
+steps.
+
+[source,shell]
+----
+roc run macos test --observe search-select
+roc run macos observe .macos/specs/search-select/observatory.db spec_steps
+----
+
+Find the selection by its source text or line number. Read `work` for
+the native counters that moved, then compare `engine_ns, apply_ns` and
+`layout_ns` to see which phase took the most time. `elapsed_ns` also
+includes time spent waiting for work. `peak_rss_bytes` is the process's
+peak resident memory as of that measurement. The spec result printed by
+`test` gives the verdict. See the
+xref:captures.adoc#capture-spec-work[spec step tables] for the data
+behind the report.
+
+[stage=examples]
+[#check-a-capture]
+== Check that a capture is complete
+
+First read how recording ended, which families were measured and where
+records were lost.
+
+[source,shell]
+----
+roc run macos observe build/contacts.db
+----
+
+The first report shows the session outcome and losses. Check for
+`complete` in the family rows your query uses. A partial result can
+still explain one slow operation. `not known` means the corresponding
+measurements are missing or unavailable. The summary that follows
+shows timing percentiles for the work the recorder saw.
+
+When `pressure` is `wait`, time spent waiting for the writer counts
+toward the timings. Keep captures from the same pressure mode together.
+See xref:captures.adoc#capture-metadata[the capture reference] for the
+other endings and the units used by each table.
+
+[stage=examples]
+[#find-the-slowest-handler]
+== Find the slowest handler
+
+Read the Contacts capture from xref:observatory.adoc#record-a-session[Record a session]
+with the `turns` query. Use the printed path if the recorder chose the name.
+
+[source,shell]
+----
+roc run macos observe build/contacts.db turns
+----
+
+The first table groups turns by `kind`, `node` and `handler`, ordered by
+`total_ms`. Look at the leading `event` rows for the search and selection
+handlers. To isolate the search, record another run that stops after
+typing `Lisbon`. Read `turns` to see how often that handler ran, its share
+of total turn time in `pct_of_turn_time`, and how many `command_bytes`
+it produced. Run `slow_ticks` to include window work that can be shared
+by several turns.
+
+[stage=examples]
+[#measure-how-long-a-keystroke-takes]
+== Measure how long a keystroke takes
+
+Open Contacts from the checkout with the directory you imported in
+xref:observatory.adoc#record-a-session[Record a session]. Type in the window for this check. A driven spec does not supply
+the AppKit events the report needs.
+
+[source,shell]
+----
+cd examples/contacts
+roc run macos dev --observe=standard,to=contacts-input.db
+----
+
+Type `Lisbon` in the search field, select *Alma Ruiz*, then
+quit with Command-Q. Use a fresh capture name for another run.
+
+[source,shell]
+----
+roc run macos observe contacts-input.db input_latency
+----
+
+Look at the `keyDown` rows. `queue_ms` gives the time AppKit held the
+event before Roc delivery began. Compare `turn_ms, sync_ms` and
+`painted_ms` to see where time passed after receipt. A blank cell means
+the capture lacks that milestone. The exit summary's input percentiles
+measure receipt to the run loop's pre-sleep boundary. The window server
+determines when the result reaches the screen.
+
+If the run loop took longer than the turns explain, use `slow_ticks`
+on the same capture. In `poll` rows, `appkit_system_ms` gives the
+remainder after subtracting the time covered by host ticks.
+
+[stage=examples]
+[#check-frame-pacing]
+== Check frame pacing
+
+From Music's directory (`examples/media-player` in the checkout), record while
+the visualizer is visible.
+
+[source,shell]
+----
+roc run macos dev --observe=standard,to=music.db
+----
+
+Press *Play*, let the first song run for a few seconds, change the preset,
+then quit with Command-Q. Use a new filename for the next recording.
+
+[source,shell]
+----
+roc run macos observe music.db frames
+----
+
+Start with `evidence_status`. A partial capture can have gaps between
+refreshes. In a complete capture, compare the median (`p50_ms`) and
+`p95_ms` of `interval` to see how regularly the surface drew. At 60 Hz a
+refresh takes about 16.7 ms. A higher `draw` time means the main thread
+spent longer preparing frames. Compare it with `gpu` on Metal, and look
+at `skipped` for frames the renderer could not take.
+
+A positive `offset` means the frame reached the screen after its target.
+The second table lists the 20 most recent presentations with display
+deadlines, newest first. It shows the turn with the longest overlap from refresh to
+presentation, when there was one. Look up its node and handler in `turns`
+before attributing a delay to that turn. Core Graphics has no presentation
+timestamp. Missing Metal callbacks also leave the corresponding measurements
+blank. See xref:captures.adoc#capture-frames[Surface frames and audio clicks]
+for the clock and units.
+
+[specs="examples/media-player/tests/specs/transport.scm"]
+[#profile-with-instruments]
+== Profile with Instruments
+
+A capture can tell you which Roc handler took longest. To see which
+functions ran during that turn or when the GPU was busy, open the same
+run in Instruments. Instruments comes with Xcode. Recording and reading
+the SQLite file requires no Xcode.
+
+. From the Music example, start a development session with both outputs.
++
+[source,shell]
+----
+cd examples/media-player
+roc run macos dev --observe=signposts
+----
++
+Keep the capture path printed at launch.
+. In Instruments, target the running app. Add the os_signpost instrument
+  and Time Profiler to the recording. Start recording and filter the
+  intervals to subsystem `roc-native-macos` and category `observatory`.
+. Press *Play* to start the default song. Seek within it and watch the
+  visualizer. Each `turn` covers one call into Roc. A `sync` covers the
+  subsequent native update. Select a long interval and inspect the
+  samples from the main thread in that time range.
+. Compare the `frame` intervals with GPU activity in a Metal trace.
+  A frame covers the host's work for a refresh. GPU work can continue
+  after the interval ends. To see a `job` on a worker thread, choose
+  *Edit*, press *Export…* and cancel the save panel.
+. Stop recording and quit Music. Substitute the printed path for
+  `CAPTURE` and read the turns with the most engine time.
++
+[source,shell]
+----
+sqlite3 -readonly -header -column CAPTURE \
+  'SELECT id, kind, node, handler, engine_ns FROM turns ORDER BY engine_ns DESC LIMIT 10'
+----
++
+Find the same `id` in a `turn` interval's message. Use a turn that
+occurred while Instruments was recording. The ID belongs to this run.
+
+To collect just the timeline, use `--observe=signposts,to=none`. There
+is then no capture to look up, and the turn ID in the message is zero.
+
+[stage=examples]
+[#compare-two-captures]
+== Compare two captures
+
+Record the same Contacts search and selection in two versions of the
+app. Use the same recording detail and pressure and give each run a
+separate output path, such as `build/contacts-before.db` and
+`build/contacts-after.db`. After both apps quit, run this command.
+
+[source,shell]
+----
+roc run macos observe build/contacts-before.db compare build/contacts-after.db
+----
+
+Use `change` and `change_pct` to see where percentile timings and work
+counts moved. Check `evidence_reason` for the families available on
+each side. The last table groups changes by kind, node and handler.
+Use `turns` on each capture to read the groups separately if a source
+change moved the handler to a different node or handler number.
+
+The report ends with the turns that rose. `more work` is a count, such as
+allocations or views created, that grew by more than a tenth. Counts hardly
+vary between runs, so look for the cause in your change. Allocations depend on
+the build profile, so build both versions with the same one. `new miss` and
+`slower` are times, and `still slow` is a turn that took over twice its target
+before and still does. An answer to an effect is compared with the answer to
+the same request, and `other order` means that answers arrived in another one.
+The jobs of each worker task are compared too, unless another number of them ran.
+`other counters` names each kind of native work that one recording has and the
+other does not, because another version of the platform made it. That work is
+not compared.
+
+A row whose `verdict` is `fails` needs its cause found, unless you meant the
+count to rise. `known` is a turn that was as slow before. `findings` judges a
+freeze, whether it is new or not. If the two sessions did not take the same
+steps, the report says `not comparable` and gives the reason.
+
+You can also record one version of the app twice, with a little data and
+with a lot. Every row then names a turn whose work grows with the data. A
+search that shows ten rows should not be among them.
+
+[specs="examples/media-player/tests/specs/transport.scm"]
+[#find-allocating-handlers]
+== Find which handler allocates
+
+Open Music, the app from `examples/media-player`, with capture enabled.
+Run `roc run macos dev --observe` in its directory, select the *Queue*
+panel, then drop a few audio files onto the window and quit. Read the
+allocation rows in the capture path printed at shutdown.
+
+[source,shell]
+----
+sqlite3 -header -column '/path/to/capture.db' <<'SQL'
+  SELECT t.kind, t.node, t.handler, a.allocs, a.reallocs,
+         a.allocated_bytes, a.released_bytes
+  FROM alloc_totals AS a JOIN turns AS t
+    ON a.thread_id = t.thread_id AND a.turn_id = t.id
+  WHERE t.kind IN ('handles', 'effect-answer')
+  ORDER BY t.start_ns;
+SQL
+----
+
+Find the file delivery turn and compare the allocation counts with Music's
+`queue add` performance workload in `tests/star/perf.roc`. Each case
+adds the indicated number of songs to each of 128 independent empty
+queues. Subtract the allocation for the list of results and divide by
+128 for the cost of one addition. Compare it with a delivery of the
+same number of songs. The delivery includes decoding file
+handles, updating the queue and constructing engine output. To see which
+size of block accounts for a change, inspect the `class_*` columns in
+xref:captures.adoc#capture-allocations[Allocation totals].
+
+[stage=bench]
+[#find-survivors]
+== Find the blocks that survive
+
+Use `full` for a session of a few minutes. In Music's directory
+(`examples/media-player` in the checkout), start a fresh capture.
+
+[source,shell]
+----
+roc run macos dev --observe=full,to=queue.db
+----
+
+Open *Queue*, drop a song onto the picture and check that Music lists it.
+Quit with Command-Q. Look for a `detail lost` line in the exit summary.
+It names the tables with missing rows. A missing free can make a block
+look live. If rows were lost, try a larger buffer or a sparser sample,
+for example `--observe=full,sample=128,buffer=512,to=queue-2.db`.
+
+[source,shell]
+----
+roc run macos observe queue.db allocations
+----
+
+Read the last table. Rows marked `live` group requests that were still
+live just before final teardown by the handler or worker task that made
+them. The host uses that same point for the UI and workers, so cleanup
+during quit cannot change which blocks appear here. `blocks` and `live_mib` estimate
+the count and size using the sample weights. An `orphan` means the same
+address was allocated again without a recorded end. Check `gaps` before
+drawing conclusions.
+
+Compare with another run that clears the queue before quitting. Repeat
+with more songs to see whether the retained bytes grow. A block that
+survives one recording can be intentional, such as a cache. For a short
+exact count, record with `--observe=full,lossless,sample=1` and check
+for gaps. See xref:captures.adoc#sampled-allocations[Sampled allocations]
+for the weights and address history.
+
+[stage=star]
+[#compare-a-turn]
+== Compare a turn with a performance suite
+
+A roc-star `Bench.workload` measures a pure function over inputs of
+increasing size. A turn also includes the engine's graph work, followed
+by command application and any window update. Find the workload for the
+handler's calculation and compare how the times grow when the input grows.
+For example, double the directory size and repeat the same search. If the
+workload stays linear but the turn grows faster, check `engine_ns`,
+`command_bytes` and the tick's `sync_ns` to narrow down the extra work.
+
+The suite's `Star.Stats` records allocator calls for the pure function.
+The turn counts the same calls for the whole turn, including engine work.
+Both `requested_bytes` in the suite and `allocated_bytes` in the capture
+count bytes requested by Roc. The capture's `released_bytes` and live heap
+use usable bytes. When the handler calls one logic function, repeat with
+larger input to see whether the difference in calls stays constant.
+
+When a sidebar or an inspector comes or goes and you don't know why, run
+`roc run macos observe CAPTURE logs`. It has each change with its cause, and what each
+drag of a window's edge asked for and got.
+
+The xref:captures.adoc#capture-transitions[transitions table] records
+instrumented host state machines. Run `roc run macos observe CAPTURE transitions`
+for counts by model instance and action, or `roc run macos observe CAPTURE --seq SEQ`
+to see the ten transitions before a sequence named by the validator.
+Use a lossless capture and xref:checking.adoc#validate-a-model-from-real-runs[validate the model]
+to check the order of actions and resulting state.

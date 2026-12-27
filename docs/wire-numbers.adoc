@@ -1,0 +1,251 @@
+= Wire numbers
+:form: reference
+:audience: contributor
+
+[#allocating-wire-numbers]
+== Allocating an identifier
+
+. Check the relevant table before taking a prefix or number.
+. Record the allocation here in the same pull request that takes it.
+. Keep a retired identifier beside its original meaning and never reassign it.
+
+The tables cover the macOS platform. They follow
+https://github.com/lukewilliamboswell/roc-native-windows/blob/main/docs/allocations.adoc[the Windows registry]
+where the platforms share a wire assignment. Check the payload and its
+meaning when porting a service, since each platform also has its own
+allocations. Review registry changes against both ends of the wire.
+
+[#hosted-function-prefixes]
+== Hosted function prefixes
+
+The engine, grant registration, task, wait and stream prefixes are active. The other
+listed prefixes are reserved. Unlisted prefixes are free.
+
+[cols="2,4",options="header"]
+|===
+| Prefix | Owner or purpose
+| `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
+| `roc_grant_register_*` | Startup registration for `http, workers, audio, sqlite, tcp` and `cmd`.
+| `roc_task_*` | Task file effects `append, append_file, digest, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files. `asset` asks for a file of `assets/`, and `answer_stored` gives it.
+| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`, `stored`, `cmd_output`, `cmd_read`, `cmd_line`, `cmd_write`, `cmd_wait`, `folder_open`, `folder_entries`, `folder_more`, `tcp_connect`, `tcp_read`, `tcp_line` and `tcp_write`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away. For `read`, 1 is an unreadable file. The TCP effects also have those of `roc_tcp_*`, the effects of programs those of `roc_cmd_*`, and the effects of folders those of `roc_folder_*`.
+| `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
+| `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
+| `roc_progress_*` | How far a job has come: `report`. A status byte of 0 is success, 144 a job that is a stream, and 254 `WrongContext`.
+| `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 225 `JournalOutOfReach`, 253 `NotGranted` and 254 `WrongContext`.
+| `roc_tcp_*` | TCP effects `boxed` and `close`. The status bytes of TCP are 0 for a result, 64 `NameNotFound`, 65 `Refused`, 66 `Unreachable`, 67 a connect that `TimedOut`, 68 `TooManyConnections` with its limit, 69 a connect that is `Unavailable`, 70 `InvalidEndpoint`, 71 `LocalNetworkDenied`, 72 `Closed` by the peer, 74 `Reset`, 75 a read or write that `TimedOut`, 76 `TooLarge` with its limit, 77 a read or write that is `Unavailable`, 78 a line that is `Unended` with its bytes, 79 a failure of TLS (1 `UnknownIssuer`, 2 `Expired`, 3 `NameMismatch`, 4 `InvalidRoots`, 5 `HandshakeFailed`) with an `I32`, and 253 `NotGranted`. `Unavailable` has a source, 0 `NoFixture`, 1 `Posix`, 2 `Dns` or 3 `Tls`, and an `I32`.
+| `roc_cmd_*` | Effects on programs: `spawn`, `boxed`, `close_input` and `kill`. The status bytes of programs are 0 for a result, 160 `NotFound`, 161 `NotExecutable`, 162 `InvalidArgument` with its index, 163 `FileArgument` with its index, 164 `InvalidSetting`, 165 `TooManyProcesses` with its limit, 166 `TooLarge` with its limit, 167 `Unavailable` and 253 `NotGranted`. `Unavailable` has a source, 0 `NoFixture` or 1 `Posix`, and an `I32`. How a program ended is a byte, 0 `Exited` or 1 `Signalled`, and its number.
+| `roc_folder_*` | Effects on folders: `boxed`. The status bytes of folders are 0 for a result, 180 `InvalidPath`, 181 `NotFound`, 182 `IsLink`, 183 `NotAFile`, 184 `NotAFolder`, 185 `NotPermitted`, 186 `TooManyHandles`, 187 `Unavailable`, 188 `AlreadyRead`, 189 `NotListable` and 190 the end of a listing.
+| `roc_pty_*` | Interactive consoles.
+| `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
+| `roc_system_*, roc_surface_*` | System services and drawing surfaces.
+|===
+
+The grant table has a separate `U8` feature number space. In
+`host/core/GrantTable.swift` and `platform/GrantHost.roc`, 1 is HTTP, 2 is
+workers, 3 is audio, 4 is SQLite, 5 is TCP, 6 is `Cmd`, 7 is files, 8 is the clipboard, 9 is
+notifications, 10 is `Grants.open_urls`, 11 is `Grants.open_files` and 12 is printing. Other feature numbers are free. The registration
+status byte is 0 for success and 254 for `WrongContext`. That byte uses
+a separate encoding from the service answer tags.
+
+[#service-kinds]
+== Service kinds
+
+Requests (`SERVICE_FX`) and commands (`SERVICE_CMD`) share a `U16` kind
+space. See xref:architecture.adoc#effects-and-threads[Effects and threads]
+for framing and delivery. The table labels active and retired assignments.
+Other listed kinds are reserved, and unlisted kinds are free.
+
+[cols="2,5",options="header"]
+|===
+| Kind | Service
+| 1 | Active request. HTTP. The body is `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32 cache:u8 credentials:u8 max_bytes:u64`.
+| 2, 17 | Active requests. Local and session storage get, respectively.
+| 3, 4 | Active requests. Timer and interval, respectively.
+| 5, 6, 7, 20 | Retired. Browser-only popstate, connectivity, visibility and storage write failures, respectively.
+| 8 | Active request. Worker job.
+| 9, 10 | Retired. Port call and subscription, respectively.
+| 11 | Retired. File read into the page.
+| 13, 14 | Active requests. Digests of a list of files, and URL, respectively.
+| 12 | Active request. HTTP with a file as its body. It has the handle of the file, and the payload is that of 1 with `start:u64 length:u64` in place of `body:str`.
+| 15 | HTTP request with a file body.
+| 16, 22 | Active requests. Media changes and environment snapshots, respectively (`Engine.media_changes, Engine.environment`).
+| 18 | Retired. Local storage changes from another tab. The former macOS host accepted the subscription without emitting updates.
+| 19, 64 | Active requests. Copy text or HTML, and a PNG file, respectively (`Clipboard`). The body of 19 is `text:str`, then 0, or 1 and `html:str`. That of 64 is `1:u8 start:u64 len:u64`.
+| 40, 47 | Folder listings.
+| 45, 46 | Open a subdirectory or file, respectively.
+| 48 | Folder path.
+| 49, 50 | Create or open a folder bookmark, respectively.
+| 53–58 | `create_dir, write_bytes, write_file, copy_file, rename_file, delete_file`, respectively.
+| 59 | Active request. Ask the user for files (`Files.pick_files`).
+| 60 | Active request. Ask the user for a folder (`Files.pick_folder`). It has no body.
+| 61, 62, 63 | Active requests. Store a file, open a stored file and remove one, respectively (`Files`).
+| 65 | Active request. Save a file where the user chooses (`Files.save_file`).
+| 102, 103 | Active commands. Local storage set and remove, respectively.
+| 104, 105 | Active commands. Session storage set and remove, respectively.
+| 106 | Retired. Former `Engine.title` command.
+| 107 | Retired. Former `File.save` command.
+| 184 | Active request. Streaming worker job.
+| 185 | Active request. Keep an input for a preparation.
+| 200, 201 | `trash_file, replace_file`, respectively.
+| 202 | Active request. Give the file for a drag that was dropped (`Files.finish_drop`). Its handles are the place and the file. The body is `1:u8 start:u64 length:u64`, or `0:u8` without a file.
+| 203 | Active request. Show a file in Quick Look until the person closes it (`Files.quick_look`). It has one handle and no body.
+| 204 | Active request. Open a file of `assets/` (`Files.asset`). The body is `name:str`.
+| 205, 206, 207 | Active requests. Remember where a file is, open a remembered file and forget one, respectively (`Files`). Each has the body `key:str`, and 205 has one handle. The answers are those of 61 to 63, and in 13 also 9 for a file that has gone, 10 for one that the person doesn't have, 11 for one that the app may not read, and 12 with `disk:str`.
+| 208–211 | Active requests. What the person decided about notifications, asking them, a change and the list (`Notifications`). Only 210 has a body: the number of changes, and for each `0:u8 tag:str`, or `1:u8 tag:str title:str body:str sound:u8`, 0, or 1 and a moment, and then the number of buttons with `id:str label:str` for each. A moment is `year:i64 month:u8 day:u8 second_of_day:u32`.
+| 216 | Active request. Show the print panel (`Print.show`). The body is `orientation:u8 title:str` and the document, or the document is the whole file of the one handle. It is one block after another: 1 and a heading, 2 and a paragraph, 3 and a table, or 4 for a new page. A table is its number of columns, `share:u32 align:u8 heading:str` for each, where `align` is 0 for the start and 1 for the end, its number of rows, and the cells of each row as `str`. A table whose columns equal those of the table right before it goes on with it.
+| 224 | Active request. `App.events`, a subscription without a grant or handles. An answer begins with 1 for a link, 2 for files, 3 for a click on a notification and 4 for `Reopened`.
+| 228, 229, 230 | Active requests. Open a URL, open a file and show 1 to 256 files in Finder, respectively (`Workspace`). The body of 228 is `url:str`. The others have only handles.
+| 212–223, 225–227, 234–260, 262–299 | Desktop, windows, printing and menus. Includes 234–237 login item, 241 `Canvas.copy_picture` and 262–265 additional clipboard operations.
+| 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.continue_quit`, respectively. They require no grant and carry no handles or body.
+| 261 | Active request. Copy files (`Clipboard.copy_files`). It has no body.
+| 300–302 | Telemetry.
+| 320, 321 | Serial port and HID device watches, respectively.
+| 340 | Active command. Audio playback control.
+| 341–343 | Active requests. Audio events, status and analysis, respectively.
+| 344 | Audio output devices.
+| 350–355 | Page-side `System` services.
+| 356–399 | Remaining worker and network services.
+|===
+
+[#service-answer-tags]
+== Service answer tags
+
+Each service answer carries a `U16` tag. The tag identifies the payload.
+The separate `terminal` byte is 0 for an update and 1 for the last frame.
+The table marks active, allocated, retired and web-only tags. Other
+listed tags are reserved, and unlisted tags are free.
+
+[cols="2,5",options="header"]
+|===
+| Tag | Answer
+| 1 | Retired. HTTP response with a text body.
+| 2 | Active. HTTP failure. The first byte is 1 for an invalid URL, 2 for a refused header, with its `name:str`, 3 for offline, 4 for a name that was not found, 5 for unreachable, 6 for a lost connection, 7 for an unknown issuer, 8 for an expired certificate, 9 for a failed handshake, 10 for too many redirects, 11 for a body that is too large, 12 for a full disk, 13 for too many handles, 14 for another, with `code:i64 domain:str`, and 15 for a file to send that can't be read or has changed.
+| 3, 4 | Active. Storage value found and missing, respectively.
+| 5 | Active. Timer or interval tick.
+| 6 | Web only. Popstate.
+| 7 | Active. HTTP or worker timeout.
+| 8, 9 | Web only. Connectivity and visibility updates, respectively.
+| 10, 11 | Active. Worker answer with handles and worker fault, respectively.
+| 12 | Allocated. Worker refusal. `WorkerRuntime` decodes this tag.
+| 13 | Active. File failure.
+| 14, 15 | Retired. Port answer or message, and port failure, respectively.
+| 16, 17 | Retired. File bytes and text for the page, respectively.
+| 18, 19 | Active. File SHA-256 digests and URL, respectively.
+| 21 | Active. HTTP response, `status:u16 n:u32 (name:str value:str)*`, and the record of its body as for tag 41, with its handle.
+| 22 | Active. Environment media query match.
+| 24 | Trashing files (`trash_file`).
+| 25 | Web only. Storage write failure.
+| 26 | Active. How far a worker task's job, an HTTP request or a print has come.
+| 27–28 | `replace_file`.
+| 29, 30 | Active. A drop has its file or its refusal, and a place that was answered before, respectively.
+| 31 | Active. Environment snapshot.
+| 32, 33 | Active. The Quick Look panel closed, and why it shows no file. The byte is 1 for a file that is gone and 2 when no window can ask.
+| 34–39 | File and folder bookmarks.
+| 40, 41 | Active. A stored file was written or removed, and a stored or saved file or an asset with its handle, respectively.
+| 42 | Active. The user cancelled a save or a pick of files or a folder.
+| 75 | Active. The files the user picked, with their handles. The record is that of a file event.
+| 76 | Active. The folder the user picked, as `name:str`, with its handle.
+| 81–83 | Allocated. Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
+| 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
+| 192 | Active. Updates of a streaming worker job.
+| 193, 194 | Active. An input kept for a preparation, with its handle, and a refusal. Its byte is 0 when the page keeps as many inputs as it may and 1 when its handle table is full.
+| 195 | Active. A worker job that a quit waits for could not be sent. Its byte says why.
+| 240–243 | Active. Notifications. 240 has the decision, 0 when the person was not asked, 1 for allowed and 2 for denied. 241 has the number of tags for which macOS did not do what was asked, and `tag:str why:u8` for each, 1 when its time has passed, 2 with too many, 3 when macOS did not take it, 4 without a tag or title and 5 when macOS did not remove it. 242 has the moment of the list, the number of notifications and `tag:str title:str body:str` for each, with 0 when it is shown or 1 and its moment. 243 is a failure: 1 without a bundle, 2 when the person was not asked and 3 when they said no.
+| 244 | Notifications.
+| 248 | Active. How a person answered the print panel, 1 for printed and 2 for canceled.
+| 249 | Active. Why nothing was printed, 1 without a window and 2 when macOS could not print.
+| 253 | Active. `NotGranted`. It has no body. HTTP, a file save, a pick, a copy, an open and notifications use it. Audio also recognizes it.
+| 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
+| 256 | Active. What macOS asks the app to open. A byte of 1 comes before a link's text, and 2 before the number of files, the number refused and a record for each file, with its handle. After a byte of 3 comes the tag of a notification that the person clicked, and then 0, or 1 and the `id` of the button that they pressed.
+| 265, 266 | Active. A copy is on the clipboard, and it is not. Its byte is 1 when the pasteboard refused it, 2 for a file that is no PNG, 3 for one that can't be read, 4 for one that has gone, 5 for one that the person has not saved and 6 when a later copy came first.
+| 260, 261 | Active. A link or file was given to another app or shown in Finder, and it was not. For kind 230, 260 has a `U16`, how many files are missing. The byte of 261 is 1 for an invalid URL, 2 when macOS did not open it, 3 for a file that is gone and 4 for one that the person has not saved.
+| 257–259, 268–272, 274–276 | Desktop services, including recent documents, clipboard and login items.
+| 341–343 | Active. Audio events, status and analysis, respectively.
+|===
+
+[#wire-handle-kinds]
+== Handle kind numbers
+
+A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
+xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
+for the slot and generation fields. Kind 0 is invalid, and kinds 1, 24, 84 and 87 to
+90 are active. The remaining listed kinds are reserved. Unlisted kinds are free.
+
+[cols="1,4",options="header"]
+|===
+| Kind | Resource
+| 0 | The handle table starts kind allocation at 1.
+| 1 | File or file builder.
+| 24 | TCP connection, which stays in its job. A job can hold 256 and the app 256.
+| 80 | Audio stream.
+| 81 | Audio decoder.
+| 82 | HID device.
+| 83 | Program of `Cmd`, which stays in its job. A job can hold 16 and the app 256. `Pty` gets it too.
+| 84 | SQLite database, which moves. A job can hold 4, the page 16 and the app 16.
+| 87 | The rows of an open SQLite statement, which stay in their job. A job can hold 16 and the app 16.
+| 85 | Serial port.
+| 88 | An encoded input kept for a preparation. Only the page holds one, and up to 256.
+| 89 | Folder. The app has at most 256 folders and listings open.
+| 90 | Listing of a folder, which stays in its job. A job can hold 16.
+| 91 | Where somebody dropped what was dragged out. Only the page holds one, and up to 256.
+|===
+
+[#worker-fault-classes]
+== Worker fault classes
+
+A `WorkLost` answer (tag 11) carries one `U8` fault class. The Swift
+`WorkFault` in `host/workers/WorkFault.swift` and the Roc decoder in
+`platform/WorkerRuntime.roc` share these values.
+
+[cols="1,3",options="header"]
+|===
+| Code | Fault
+| 1 | `Contract`
+| 2 | `ResourceLimit`
+| 3 | `OutOfMemory`
+| 4 | `AppCrash`
+| 5 | `ExpectFailed`
+| 6 | `Unavailable`
+| 7 | `Executor`
+| 8 | `Internal`
+| 24 | `NotSent(HandleUnavailable)`
+| 25 | `NotSent(ExclusiveInPreparation)`
+| 26 | `NotSent(TooManyHandles)`
+| Other values | Free
+|===
+
+[#boot-and-declaration-sections]
+== Boot and declaration sections
+
+`roc_engine_keys` returns declarations. `roc_engine_init` receives boot
+facts. Both use `tag:u8 len:u32 body:len`. Appendix B of
+https://github.com/lukewilliamboswell/roc-signals/blob/0.11.0/design.md[the roc-signals design]
+describes the engine framing. The table gives the macOS assignments.
+An environment snapshot includes the boot facts through session storage
+(section 11). Environment variables and the engine's mount and startup
+sections belong only to the launch sample.
+
+Tags 13 and 14 belong to the engine. The declaration of tag 5 is retired, and tag 16 is
+reserved. The other listed tags belong to the platform. Unlisted tags
+are free on macOS.
+
+[cols="1,3,3",options="header"]
+|===
+| Tag | Declaration | Boot
+| 1 | — | Location
+| 2 | Local storage keys | Local storage pairs
+| 3 | — | Connectivity
+| 4 | — | Visibility
+| 5 | Ports (retired) | How the user's region writes dates, times and numbers
+| 6 | Media queries | Match flag per query
+| 7 | — | Current time
+| 8 | — | Entropy seed
+| 9 | — | Preferred languages
+| 10 | Time-zone span in days | Time-zone bounds and offsets
+| 11 | Session storage keys | Session storage pairs
+| 12 | Environment variable names as `n:u32 (name:str)*` | Environment values as `1:u8 n:u32 (name:str value:str)*`
+| 13 | — | Mount root
+| 14 | Startup profile | Startup profile
+| 15 | Empty section when the app declares worker tasks | —
+| 16 | — | Launch files
+|===

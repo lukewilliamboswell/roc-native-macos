@@ -1,0 +1,13 @@
+.{
+    .name = .zl,
+    .fingerprint = 0xd00daef059e26c21,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .zio = .{
+            .url = "git+https://github.com/lukewilliamboswell/zio#c1c5371a019260a585064ac2c143aaeb080caef4",
+            .hash = "zio-0.20.1-xHbVVKzyNwAYwKBPT4XMTIOWT9if8W3QJQv17EI-Sy50",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "include", "src" },
+}

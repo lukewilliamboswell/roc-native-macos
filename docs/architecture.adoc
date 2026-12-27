@@ -1,718 +1,459 @@
 = Architecture
+:form: explanation
+:audience: contributor
 
 Follow an app's state from Roc through the engine to the Swift host. This
 chapter describes the wire format, effects, threads, ABI and linking. For
 public control props and signatures, see xref:ui.adoc#builders[the Ui reference].
 
+[#how-it-fits-together]
 == How it fits together
 
 [mermaid]
 ....
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
-    Engine -- "command stream (roc-signals wire protocol 23)" --> Host["Swift host: host/Host.swift"]
-    Host --> Views["AppKit views"]
+    Engine -- "command stream (roc-signals wire protocol 28)" --> Host["Swift host: host/app/Host.swift"]
+    Host --> Tree["One node tree and one turn queue"]
+    Tree --> Main["WindowHost for the list"]
+    Tree --> Card["WindowHost for a card"]
+    Main --> Views["List and buttons"]
+    Card --> Editor["Fields and controls"]
+    Card --> Sheet["WindowHost for an attached sheet"]
     Host -- "AppKit events, effect results: one engine turn each" --> Engine
 ....
 
-Engine:: roc-signals 0.8.0-rc2's standalone engine package, which
-`platform/main.roc` names as `engine`. `platform/Engine.roc`, `Layout.roc`,
-`Wire.roc` and `Worker.roc` are generated facades that re-expose the
-package's modules of the same names, since a platform cannot expose a
-package's module itself (xref:contributing.adoc#engine-package[The engine
-package]). The worker layer's platform side, `Files`, `Hosted` and
-`Effects`, is this platform's: it binds the job effects to the
-`roc_task_*` hosted functions.
+Engine:: `platform/main.roc` names the roc-signals 0.11.0 engine package
+as `engine`. It owns signals, turns and the protocol for issuing requests
+and commands. The platform supplies the services and their payloads.
+`Engine.roc` and `Layout.roc` are generated facades. `Wire.roc` and
+`Worker.roc` are maintained in the platform alongside the service modules
+(xref:contributing.adoc#engine-package[Updating the engine package]).
 
-Platform root:: `platform/main.roc` is a trimmed copy of roc-signals' root,
-built on the package's `EngineHost`.
-It provides `roc_engine_keys`, `roc_engine_init`, `roc_engine_event`,
-`roc_engine_files` (a files-kind event, copied as is), `roc_engine_drop` and
-`roc_engine_version` for the page's instance, and `roc_engine_work`,
-`roc_engine_prepare`, `roc_engine_ask` and `roc_engine_forget` for worker
-instances (xref:architecture.adoc#workers[Workers]), with the `roc_task_*`
-hosted functions a job calls. It has no crypto, and its ports are the ones
-`platform/Audio.roc` declares (xref:architecture.adoc#ports[Ports]).
-`roc_engine_keys` returns the engine's declarations without roc-signals'
-section 12 (protocol facts): that CBOR item needs the cbor package and
-`ProtocolFacts`, and this host binds no roles from it.
+Dates:: The platform and the packages fixture both name roc-time 0.6.1
+as `time`. `platform/Ui.roc` imports `time.GregorianDate` and tests it
+with the engine table. A table can carry its `GregorianDate` directly as the query
+and the row value. The test-only `DateProbe` also requires this specific
+type at its boundary, so a different date type cannot pass the check.
+
+Platform root:: `platform/main.roc` binds `ProgramCore.driver` to the page
+entry points `roc_engine_version, roc_engine_keys, roc_engine_init`,
+`roc_engine_event`, `roc_engine_handles`, `roc_engine_collect`,
+`roc_engine_settle` and `roc_engine_drop`. A listener that receives handles
+gives a byte record and an ordered list of boxes to `roc_engine_handles`. A
+service answer gives them to `roc_engine_collect`, and `roc_engine_settle` ends
+the turn that the answers since then share (<<shared-answers>>). `WorkerRuntime` runs tasks through
+`roc_engine_work, roc_engine_prepare, roc_engine_ask` and
+`roc_engine_forget`. Workers call the `roc_task_*` and `roc_wait_*` hosted functions
+(xref:architecture-services.adoc#workers[Workers]).
 
 `Ui.roc`:: The native vocabulary apps use. Each builder is a plain
-`Engine.element` with a native element name (`ui-vstack`, `ui-button`,
-`ui-text-field`, `ui-checkbox`, `ui-slider`, …). A control's state crosses as
-plain attributes (`value`, `checked`, `enabled`), and its look as one
-attribute per prop (xref:architecture.adoc#looks[Looks]); the engine only
+`Engine.element` with a native element name (`ui-vstack, ui-button`,
+`ui-text-field, ui-checkbox, ui-slider`, …). A control's state crosses as
+plain attributes (`value, checked, enabled`), and its look as one
+attribute per prop (xref:architecture-views.adoc#looks[Looks]); the engine only
 allows its `value`/`checked` _props_ on HTML inputs.
 
-Swift host (`host/`):: Decodes the subset of the command stream the
-vocabulary produces:
+Swift host (`host/`):: Creates, moves and removes nodes, applies text and
+attributes, installs listeners and fills row templates. Service handlers
+implement timers, HTTP, local and session storage, files, workers,
+environment snapshots and audio. See
+xref:architecture.adoc#effects-and-threads[Effects and threads] for the
+wire format and cancellation rules.
 +
-* element, text and comment creation; attributes; listeners; text updates;
-* move, remove and clear;
-* row templates (`TEMPLATE`/`INST`) and their holes;
-* `FX` timers and intervals, and `CANCEL`;
-* `FX` HTTP (kind 1) through `URLSession`, with timeouts, cancellation and
-  transfer progress (see xref:architecture.adoc#effects-and-threads[Effects and threads]);
-* local storage, via `UserDefaults`, and session storage, in memory for the
-  life of the process;
-* files: handles, reads (`FX` 11), digests (13), URLs (14) and `SAVE` (see
-  xref:architecture.adoc#files[Files]);
-* ports: `PORT` commands and `FX` subscriptions (kind 10), served by native
-  services (xref:architecture.adoc#ports[Ports]).
-+
-It keeps a node tree mirroring what the engine built and gives each `ui-*`
+One `Host` owns the page engine, node tree, event queue, effects and handle
+table. Each `WindowHost` owns a native window, its attached page and
+document, its layout state, sheets and the pointer's hover chain. A
+`Ui.windows` root can open several documents over that one store. A card
+can update a name in the list in the same turn. `Host` routes nodes and
+layout work by window. Its one key monitor uses the window on the AppKit
+event.
+
+The node tree mirrors what the engine built and gives each `ui-*`
 element one AppKit view (`ui-hover` lends its place to its child's). It routes AppKit actions back as turns: `click`,
-`input`, `change`, `submit`, a list row's `select`, a windowed list's `window` (text `start count`), key events, `hover` (text `enter` or `leave`), and the
+`input, change, submit`, a list row's `select`, a windowed list's `window` (text `start count`), key events, `hover` (text `enter` or `leave`), and the
 files-kind `change` and `drop`. Any other command or effect is a clear fatal
 error, not a silent skip.
 
-== The vocabulary on the wire
+[#host-structure]
+== Host structure
 
-[cols="2,2,3",options="header"]
+[#host-directories]
+=== The directories
+
+[cols="1,3",options="header"]
 |===
-| Builder | Element | AppKit view
-
-| `vstack`, `hstack` (and `_s`) | `ui-vstack`, `ui-hstack` | `NSStackView`
-| `form` | `ui-form` | vertical `NSStackView`; Return submits
-| `box`, `box_s` | `ui-box` | `Surface`: an `NSView` drawing a rounded fill and border around one child
-| `scroll` | `ui-scroll` | `NSScrollView` around a vertical `NSStackView`
-| `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row
-| `text`, `text_s` | `ui-text` | `Label`, an `NSTextField` label
-| `button`, `submit_button` | `ui-button` | `NSButton`
-| `text_field`, `text_area` | `ui-text-field`, `ui-text-area` | `NSTextField`; `NSTextView` in an `NSScrollView`
-| `checkbox`, `slider` | `ui-checkbox`, `ui-slider` | `NSButton` (checkbox), `NSSlider`
-| `dropdown` | `ui-dropdown` | `NSPopUpButton`
-| `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl`; `tabs` adds an `Engine.switch` of pages
-| `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol
-| `asset_image`, `asset_image_s` | `ui-asset-image` | `Picture` (`host/Assets.swift`): an `NSView` drawing an `NSImage` read from the app's assets
-| `progress`, `busy` | `ui-progress` | `NSProgressIndicator` bar, determinate or indeterminate
-| `shortcut` | `ui-shortcut` | hidden; an `Engine.on_document_key` handler
-| `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel`
-| `drop_zone` | `ui-drop-zone` | a `Surface` with a dashed outline, registered for dragged file URLs
-| `hover` | `ui-hover` | none: its child's view stands in its place; one window-level `NSTrackingArea` (Hover.swift)
-| `surface` | `ui-surface` | `DrawingSurface` (`host/Drawing.swift`): one `NSView` drawing a scene with Core Graphics; see xref:architecture.adoc#drawing-surfaces[Drawing surfaces]
-| `overlay` | `ui-overlay` | `Overlay` (`host/Drawing.swift`): an `NSView` holding a background pinned to its edges and a foreground over it
-| `divider`, `spacer` | `ui-divider`, `ui-spacer` | `NSBox` separator, flexible `NSView`
+| Directory | Responsibility
+| `host/` | Generated Swift and C glue, the linker catalog and its provenance. `bridging.h` includes the Roc ABI and Zig C interface and wraps the fixed arguments for exclusive `openat` capture creation. `module.modulemap` gives it to Swift as the module `RocABI`.
+| `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
+| `host/app/` | App startup, the page engine and its command stream, nodes and templates.
+| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes, the count of removed nodes that are still in memory, and native counters in `Work.swift`.
+| `host/window/` | `WindowHost`, shared look parsers in `Look.swift`, layout and arrangement in `Layout.swift`, frames, hover and key handling.
+| `host/elements/` | `ElementRegistry.swift`, one `*Kind.swift` per native element kind, shared control helpers in `ControlLook.swift` and the specialised views and models they use.
+| `host/effects/` | Dispatch and the HTTP, timer, storage, file, worker and window handlers.
+| `host/workers/` | Worker instances in `WorkerThread.swift` and `WorkerContext.swift`, their pool in `WorkPool.swift`, and one `Hosted*.swift` per family of hosted effects.
+| `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface. The report of a signal (`crash.h`) and the functions that wait, as Roc names them (`waits.h`), are objects of their own.
+| `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
+| `host/audio/` | Audio output, analysis, surface sources and audio/video timing.
+| `host/driver/` | Spec step dispatch and delivery of simulated replies, scripts, dumps and bench instrumentation.
+| `host/observe/` | The recorder, its double buffer, writer thread, schema and SQLite connection.
 |===
 
-A control's state crosses as attributes (`value`, `checked`, `title`,
-`enabled`), because the engine only allows its `value`/`checked` _props_ on
-HTML inputs. A `dropdown`'s `choices` cross as one attribute, joined by
-newlines.
-
-[#looks]
-=== Looks
-
-Every prop is one attribute, and `Ui.roc` sends every one, defaults
-included, so a default lives only in Roc. A static props record goes through
-`Engine.const`, and the engine sends a constant signal as a plain static
-attribute; an `_s` builder's attributes follow its props signal, and the
-engine writes one only when its text changes. The words come from one pure
-function per type in `Ui.roc`, each with `expect`s. The host parses each
-value into its AppKit setting; a word outside the grammar is a fatal error.
-
-`width`, `height` (every element)::
-`auto`, `fill`, `fill-at-least:N`, `fixed:N`, `at-least:N`, `at-most:N`, `between:MIN:MAX`. AppKit: host-owned constraints (`==`, `>=`, `<=`, required); `fill` sets content hugging to 1 on that side, and across a stack pins the side to the stack's, inside its padding.
-
-`squeeze` (every element)::
-`standard`, `yield`, `resist`. AppKit: horizontal compression resistance: the view's own, 250 or 999.
-
-`spacing`::
-`N`. AppKit: `NSStackView.spacing`.
-
-`padding`::
-`TOP LEADING BOTTOM TRAILING`. AppKit: `NSStackView.edgeInsets`; a surface's child insets.
-
-`align` (vertical stack, form)::
-`leading`, `center`, `trailing`, `fill`. AppKit: `NSStackView.alignment` `.leading`, `.centerX`, `.trailing`; `fill` pins every child's width.
-
-`align` (horizontal stack, row)::
-`top`, `center`, `bottom`, `first-baseline`, `fill`. AppKit: `.top`, `.centerY`, `.bottom`, `.firstBaseline`; `fill` pins every child's height.
-
-`distribution`::
-`gravity`, `fill`, `fill-equally`, `fill-proportionally`, `equal-spacing`, `equal-centering`. AppKit: `NSStackView.distribution`; `gravity` is `.gravityAreas` unless the stack must fill (below).
-
-`text-style`::
-`large-title`, `title1` … `title3`, `headline`, `subheadline`, `body`, `callout`, `footnote`, `caption1`, `caption2`. AppKit: `NSFont.preferredFont(forTextStyle:)`; on a symbol, `NSImage.SymbolConfiguration(textStyle:scale:)`.
-
-`font-size`::
-`standard`, `N`. AppKit: the style's point size, or `N`.
-
-`weight`::
-`standard`, `light`, `regular`, `medium`, `semibold`, `bold`, `heavy`. AppKit: `standard` keeps the style's font; otherwise `NSFont.systemFont(ofSize:weight:)`.
-
-`design`::
-`proportional`, `monospaced-digits`, `monospaced`. AppKit: `monospacedDigitSystemFont(ofSize:weight:)`, `monospacedSystemFont(ofSize:weight:)`.
-
-`overflow`::
-`clip`, `truncate-head`, `truncate-middle`, `truncate-tail`, `wrap`, `wrap:N`. AppKit: `lineBreakMode` and `maximumNumberOfLines`; a wrapping `Label` has no intrinsic width and sets `preferredMaxLayoutWidth` to the width it is given.
-
-`text-align`::
-`natural`, `leading`, `center`, `trailing`, `justified`. AppKit: `NSTextField.alignment`.
-
-`color`, `fill`::
-`label`, `secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor`, `.secondaryLabelColor`, `.controlAccentColor`, `.systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
-
-`border`::
-`none`, `line:W:COLOUR`, `dashed:W:COLOUR`. AppKit: stroked by the surface.
-
-`radius`::
-`N`. AppKit: the surface's corner radius.
-
-`bezel` (button)::
-`push`, `flexible-push`, `toolbar`, `accessory-bar`, `badge`, `circular`, `small-square`, `borderless`. AppKit: `NSButton.bezelStyle`; `borderless` is `isBordered = false`.
-
-`bezel` (text field)::
-`square`, `rounded`. AppKit: `NSTextField.bezelStyle`.
-
-`role`::
-`normal`, `default`, `cancel`, `destructive`. AppKit: `keyEquivalent` Return or Escape; `hasDestructiveAction`.
-
-`icon`::
-`none`, `symbol:NAME`. AppKit: `NSButton.image`, an SF Symbol.
-
-`title-display`::
-`visible`, `hidden`. AppKit: `imagePosition` (`.imageOnly` hides the title, which still names the control to VoiceOver); reapplied after a title, bezel or size change, since attributes arrive in any order.
-
-`size`::
-`mini`, `small`, `regular`, `large`. AppKit: `NSControl.controlSize`, with the font `NSFont.systemFontSize(for:)`.
-
-`enabled`::
-`true`, `false`. AppKit: `NSControl.isEnabled`.
-
-`scale` (symbol)::
-`small`, `medium`, `large`. AppKit: `NSImage.SymbolScale`.
-
-`asset` (asset image)::
-a path inside `assets/`. AppKit: `NSImage(contentsOfFile:)` of the file `Assets.path` resolves, cached by name; see xref:architecture.adoc#assets[Assets].
-
-`scaling` (asset image)::
-`fit`, `fill`, `stretch`, `original`. AppKit: the rectangle `Picture.draw(_:)` draws the image in, clipped to its bounds.
-
-`label` (asset image)::
-text. AppKit: `setAccessibilityLabel`; empty leaves the view out of the accessibility tree (`setAccessibilityElement(false)`).
-
-`opening-height` (scroll, list)::
-`N`. AppKit: a height preference (priority 300) until the window has been sized for it, then 49.
-
-`window-start` (list)::
-`N`, set by `Ui.table_list` from its window: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture.adoc#lists[Lists].
-
-`view-rows` (list)::
-`N`, set by the engine's `table_view_counted` (patch 0006) on its parent: how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
-
-A surface (`Surface`, for `ui-box` and `ui-drop-zone`) draws its fill and
-border in `draw(_:)` with `NSColor`s, where AppKit has set the view's
-appearance, so a semantic or adaptive colour follows light and dark mode
-without the host doing anything. A layer's `CGColor` would not.
-
-Stack distribution:: A stack whose `distribution` is `gravity` uses `.fill`
-when it has a child that fills along it (a spacer, or a `fill` width in a
-horizontal stack and height in a vertical one), or, if vertical, holds a
-scroll area or list; otherwise `.gravityAreas`. The child that fills hugs
-least, so it takes the slack. Spacers in one stack are constrained equal, so
-two of them centre what lies between.
-
-Window sizing:: The window fits its content, measured after two layout
-passes (the first gives wrapping labels their widths). Once it holds a scroll
-area or list it grows only when its content needs more room. It never grows
-past the room its screen has (`Host.windowRoom`: the screen's visible frame
-less the title bar), and fits again when it changes screen or the screens
-change. The root stack sits in a document view inside the window's page, an
-`NSScrollView` whose document fills it at a priority (749) below a view's
-resistance to compression: what cannot shrink makes the document taller
-than the window, and the page scrolls it. The window's minimum is its
-content's, within that room. A spec's window is on a virtual screen
-(`SpecScreen`, 1440 × 840 points of content unless `(screen-size W H)` says
-otherwise), and `HostWindow` keeps AppKit from constraining it to the run's
-real display, so its size is the same on every Mac.
-
-`ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance whatever
-the system's, to check both looks.
-
-[#assets]
-== Assets
-
-An app's assets are the files of `assets/` beside its `src/`
-(xref:apps.adoc#assets[Assets and the icon]). They are delivered as files,
-not compiled into the program: `macos.roc build` copies the directory into
-`<name>.app/Contents/Resources/assets/` and to `.macos/assets/` beside the
-program `test` runs, and `scripts/build.roc` copies a repository example's
-into its `.app` (the bare `examples/<name>/<name>` finds `assets/` beside
-it). Copying files works from any system, keeps images out of the binary and
-out of the engine's attribute strings, and is how AppKit loads images anyway.
-Data an app reads as values is better compiled in with Roc's
-`import "file" as x : Str`, which needs no host support.
-
-Lookup (`Assets`, `host/Assets.swift`):: The directory is decided once:
-`ROC_ASSETS` if set (the release tests run bare programs away from their
-examples), else `Contents/Resources/assets` when the program (`Bundle.main.executablePath`,
-resolved with `realpath`) is in `<x>.app/Contents/MacOS`, else `assets/`
-beside the program. A name with an empty, `.` or `..` component, a missing
-directory or file, and a file `NSImage` cannot read are each a fatal error
-naming the asset and where the host looked. Images are read synchronously on
-the main thread when first shown and kept by name for the process's life.
-`Picture`:: Its intrinsic size is the image's size in points, hugged and
-resisted at 750; a width-to-height constraint at the image's ratio, priority
-760, makes a frame bound on one side follow the aspect ratio. It draws in
-`draw(_:)`, so `fill` can crop, which `NSImageView`'s scalings cannot. A
-dump prints the name, the first representation's pixel size (a PDF's is its
-size in points) and the frame.
-The icon:: `CFBundleIconFile` names `Contents/Resources/AppIcon.icns`.
-`cli/Icon.roc` makes it from a square PNG with no Apple tool: an `.icns` is
-`icns`, a big-endian length, then entries of an OSType, a length and data,
-and since macOS 10.7 an entry (`ic10` for 1024 pixels, `ic09` 512, …,
-`icp4` 16) may hold a PNG as it is. One entry is enough: macOS scales it,
-and `iconutil` writes the same layout for a one-image set. `scripts/build.roc`
-only copies an `assets/icon.icns`.
-Signing:: Roc's linker signs the program ad hoc; nothing seals the bundle's
-resources (`_CodeSignature/CodeResources`), as before. Gatekeeper's
-quarantine applies to a downloaded `.app` whatever it holds.
-
-[#layout]
-== Layout
-
-Stacks are `NSStackView`s and Auto Layout sizes the window, with one
-exception: a stack whose children all have a size known without solving
-anything places them by frame (`host/Frames.swift`). A stack is framed
-when its `distribution` is `gravity`, its `align` is not `fill` (nor
-`first-baseline`), its own `width`, `height` and `squeeze` are the usual
-ones, the window lays out left to right, and every child (at least one) is
-an element, visible, not a scroll area, list or spacer, with a `fixed`
-width and height or itself a framed stack. It places them where
-NSStackView would (spacing and padding along the stack; across it a
-leading or top alignment keeps that edge's padding, a centred or trailing
-one keeps none; slack after the last child) and reports the total as its
-content size, with NSStackView's own hugging. A child with nothing to
-solve (an empty box, an inner framed stack) leaves Auto Layout entirely,
-since AppKit gives every view that translates its autoresizing mask four
-constraints; any other keeps its frame through those. Only the outermost
-framed stack takes part in Auto Layout. `sync` arranges the deepest stacks
-first and again until none changes, so a stack sees its children's sizes.
-A grid of 10,000 fixed-size boxes lays out in 0.09 s instead of 3.2 s
-(`bench/grid`). A box draws its fill and solid border as its layer's
-properties (`updateLayer`), so it has no backing store.
-
-A batch that only repaints (`fill`, `border`, `radius`, `color`, a
-surface's `scene`, `space`, `background`, `pacing`, `trail`, `reset` and
-`label`, and no structure or text) skips layout and is only drawn. Hit testing a framed
-stack searches its children by position.
-
-[#drawing-surfaces]
-== Drawing surfaces
-
-A `ui-surface` is one `DrawingSurface` (`host/Drawing.swift`): a flipped,
-layer-backed `NSView` that clips to its bounds and is one accessibility
-element (an image, named by `label`). Its scene is one attribute, so a
-change to it is one `ATTR` command, a paint-only change. The view is marked
-for display, and the window is not laid out again. No shape has a view of
-its own.
-
-=== The scene on the wire
-
-`scene` holds one mark per line, in words separated by single spaces. A
-colour is a xref:architecture.adoc#looks[Looks] colour word. A number `N` is
-a decimal as Roc's `F64.to_str` writes it. A bound number is
-`@SOURCE:SCALE:OFFSET`, or `@SOURCE[INDEX]:SCALE:OFFSET` for one value of a
-series, `INDEX` from 0 below 4,096; past the series' end it reads 0.
-
-----
-fill COLOUR SHAPE
-stroke COLOUR N SHAPE
-save | restore
-translate N N | rotate N | scale N N | matrix A B C D TX TY | opacity N
-
-SHAPE: rect X Y W H | oval X Y W H
-     | line COUNT (X Y)* | polygon COUNT (X Y)*
-     | path COUNT (M X Y | L X Y | Q CX CY X Y | C AX AY BX BY X Y | Z)*
-     | wave SOURCE X Y W H LOW HIGH
-     | ring SOURCE X Y RADIUS DEPTH LOW HIGH
-     | bars SOURCE X Y W H LOW HIGH GAP
-     | lissajous SOURCE SOURCE X Y W H LOW HIGH
-----
-
-The other attributes:
-
-* `space` is `points` or `fit W H`.
-* `pacing` is `on-demand` or `display`.
-* `trail` is `none` or `trail HALF-LIFE-MS ZOOM TURN SHIFT-X SHIFT-Y`, with a
-  positive half-life and zoom.
-* `reset` is any word; a new one clears the trail.
-* `background` is a colour.
-* `shader-warp` and `shader-composite` are a stage's Metal source, or empty
-  for none; `shader-params` is one `NAME N` a line, `N` a number as a
-  scene's (xref:architecture.adoc#surface-shaders[Surface shaders]).
-
-A surface that listens for `shader` (`on_shader`) hears its shaders' status
-as a text payload: `none`, `running`, `fallback`, or `failed` and then one
-`STAGE LINE COLUMN MESSAGE` a line, `STAGE` `warp` or `composite`.
-
-The host parses a scene once, when it arrives. A word outside the grammar,
-a number that is not finite or is beyond ±1,000,000, a count above the
-point bound, or a `restore` without a `save` is a fatal error naming the
-line. A frame may draw at most 65,536 points, sources' series included, and
-a series may hold at most 4,096 values.
-
-=== Frames
-
-A frame is logical. Drawing one resolves the parsed scene: it reads each
-bound number and each source's series once, at the frame's time, and keeps
-the result. With Core Graphics (xref:architecture.adoc#drawing-surfaces[Renderers]), `draw(_:)` draws the kept frame in the view's
-own context, at the backing scale, so an AppKit repaint (an expose, a resize
-redraw, a change of key window) draws the same frame again. A new frame is
-due when the scene or a look attribute changes, the size, backing scale or
-appearance changes, or an on-demand surface's source reports a change. On an
-on-demand surface it is drawn at the next repaint. A display-paced surface
-draws frames only at its ticks.
-
-The frame clock (`FrameClock`) ticks a display-paced surface while it is in
-a window and neither it nor an ancestor is hidden. `viewDidMoveToWindow`,
-`viewDidHide` and `viewDidUnhide` start and stop it. Each surface on the
-clock has its own `NSView.displayLink(target:selector:)` (macOS 14), added to
-the main run loop in its common modes. It follows the screen the view is on
-and calls on the main thread, between engine turns. A tick draws one frame
-for the time it will be seen, on `ProcessInfo.systemUptime`'s monotonic
-clock (which the display link's and Core Audio's host times share): its
-`targetTimestamp`, plus, with Metal, how late after their targets its
-last frames were presented (xref:architecture.adoc#audio[Audio,
-timing]), and marks the view for display. The run loop delivers only the latest refresh, so a busy main
-thread skips frames rather than queueing them. The next frame's time covers
-the gap, and since a trail's fade and motion are rates, the picture keeps
-time. Nothing here calls the engine: a tick reads native sources, never Roc.
-Under `ROC_SPEC` the clock is controlled instead. It starts at 0, a spec's
-`(frame)` step moves it and ticks every surface on it, and no display link
-runs, so a spec draws the same frames everywhere.
-
-=== Renderers
-
-A surface draws with one of two renderers, and both draw the same frame in
-the same order.
-
-* **Metal** (`host/SurfaceMetal.swift`) draws a display-paced surface while
-  it is on the frame clock, when the Mac has a Metal device
-  (`MTLCreateSystemDefaultDevice`).
-* **Core Graphics** draws everything else: an on-demand surface, any surface
-  on a Mac or virtual machine without a device, and every surface of a
-  spec unless the spec asks for Metal. It is the reference renderer.
-
-`ROC_SURFACE_RENDERER` (`auto`, `metal` or `cg`) or a spec's
-`(renderer …)` step chooses the renderer. `auto`, the default outside a
-spec, is Metal where there is a device; `metal` falls back to Core
-Graphics without one.
-
-A Metal surface adds one `CAMetalLayer` over its view's layer. It is a
-plain layer rather than an `MTKView`, because the frame clock already paces
-it, and so it costs one QuartzCore class in the linker catalog. Its textures
-and the layer are released when the surface stops ticking: when it is
-removed or hidden, or when its pacing becomes `OnDemand`. The device, queue
-and pipeline states are shared while any surface renders with Metal, and
-released with the last one. The shaders are Metal source in that file,
-compiled when the first surface needs them (`makeLibrary(source:options:)`),
-so the host build has no Metal step.
-
-=== Trails and their storage
-
-Each frame of a surface with a trail is drawn into whichever of its two
-images the latest frame is not in:
-
-. Clear it to the background.
-. If there is a previous frame, draw it source-over (premultiplied) at
-  `0.5^(dt / half-life)` of its opacity, through a transform. The transform
-  is a translation by `shift * dt`, then a rotation by `turn * dt` and a
-  scale by `zoom^dt` about the surface's centre, where `dt` is the time since
-  that frame. Points the moved image does not cover keep the background, and
-  nothing outside the image is sampled.
-. Draw the scene.
-
-That image is shown, and it is the next frame's source. A repaint shows it
-again without fading it. History therefore costs two images however many
-frames it spans. It is emptied when the surface first appears, when its size
-or backing scale changes, when `trail` turns on or off, when `reset`
-changes, and when the surface changes renderer. Both images are released
-when the surface leaves its window (or, with Metal, stops ticking).
-
-*With Core Graphics* the images are bitmaps (`CGBitmapContext`, 8-bit sRGB,
-premultiplied), shown as the layer's `contents` in `updateLayer`. Each holds
-at most 500,000 pixels, so a larger surface keeps its trail below its
-backing scale and its picture is a little softer. A surface without a trail
-has no bitmaps; `draw(_:)` draws its frame at the backing scale.
-
-*With Metal* the images are two `bgra8Unorm` textures at the full backing
-resolution, with no pixel cap. A trail-less surface uses them too. Each
-frame renders 4x multisampled, with a stencil, and resolves into the
-texture; the texture is then copied into the layer's drawable (sRGB colour
-space) and presented. The previous frame is a textured quad whose corners
-go through the trail's transform; its sampler clamps to transparent. The
-scene is drawn on the GPU by stencil, then cover:
-
-* A fill's path is flattened on the CPU (curves to segments within a
-  quarter pixel) and fanned into triangles, which add their winding to the
-  stencil: front faces increment and back faces decrement.
-* A stroke becomes a quad per segment and a disk per point (the round joins
-  and caps), which set the stencil.
-* One quad over the figure's bounds then paints its colour where the
-  stencil is not zero, and clears the stencil for the next figure.
-
-This gives the nonzero rule for any path, and a stroke whose pieces overlap
-is painted once, so its opacity is right. Transforms and opacity are
-applied on the CPU as the vertices are made. Sources are still read once per
-frame, on the main thread, and a frame never calls the engine.
-
-A spec's `expect-probe` reads the Metal texture back at the backing scale
-(`pixel`), and Core Graphics draws at 2 pixels a point. Away from the edges
-of shapes the two agree: `echo-metal`, the visualizer's Metal spec, expects
-the same pixels as `echo`, its Core Graphics spec, so on a Mac without a
-device it falls back and still passes.
-
-A spec's `(bench-surfaces N)` step draws N trail frames offscreen. Each frame
-composites the previous one faded, zoomed and turned, then draws a
-512-point stroke and 24 bars. Measured on an Apple M2, in milliseconds a
-frame, with Core Graphics at full size (no pixel cap) and Metal (CPU
-tessellation, encoding and the GPU, waited for):
-
-[cols="1,1,1",options="header"]
+[#host-modules]
+=== The modules
+
+The host is several Swift modules in one package. `HostModules.host` in
+`scripts/src/HostModules.roc` lists their sources. A module mostly holds
+whole directories and names the few files it takes from another. Its `sees`
+list names the modules that it can import. Each module's interface has a
+directory of its own, and the compiler searches only the directories of the
+modules in that list. An import that the list does not allow fails in an
+incremental build, where every interface is on disk, as it does in a clean one.
+`RocABI` and `EngineStub`, the C declarations of the tests' stub engine, are in
+these lists too. The module map of `EngineStub` is in `host/tests/stub/`, because
+Clang also searches one directory below each search path, and the modules of the
+app search `host/`.
+
+[cols="1,3,2",options="header"]
 |===
-| Pixels | Core Graphics | Metal
-
-| 800 × 500 | 8.1 | 0.2
-| 1600 × 1000 | 32.0 | 0.3
-| 2880 × 1800 | 98 | 0.9
+| Module | Holds | Imports
+| `RocABI` | The C declarations in `bridging.h` | none
+| `HostCore` | The generated glue, `core/`, allocation totals and ordered callbacks. It runs without AppKit. | `RocABI`
+| `HostObserve` | The observatory in `observe/` | `HostCore`
+| `HostDrawing` | Drawing surfaces, Metal rendering and audio/video timing | the modules above
+| `RocHost` | The app: the page engine, nodes, windows, elements, the services every app has and the spec driver | the modules above
+| `HostHttp` | The HTTP service | `RocHost` and the modules below it
+| `HostWorkers` | The worker service, its pool and hosted effects | `RocHost` and the modules below it
+| `HostAudio` | The audio service and its spec steps | `RocHost` and the modules below it
 |===
 
-Core Graphics spends most of its frame compositing the previous image,
-about 14 ms a megapixel on the CPU, which is why it caps its bitmaps.
+`HostHttp`, `HostWorkers` and `HostAudio` are the services an app asks for
+with a grant. They register themselves with `Grants`, and nothing beneath
+them refers to them, so the compiler keeps an ungranted service out of
+the rest of the host.
 
-Deferred:
+`RocHost` stays whole. The page, its nodes, windows and element kinds call
+each other in every turn, and the spec driver reads the state of each
+control it dumps. Splitting them would open most of their declarations
+without making a boundary.
 
-* Metal for on-demand surfaces.
-* A Metal path for a scene of many separate figures, which now costs two
-  draws each.
-* Dashes and line-join choices.
-* GPU-side transforms of a series that changes every frame.
-* Suspending on window occlusion; a surface suspends only when it is
-  hidden or removed.
+Each lower module reaches up through one narrow point:
 
-[#surface-shaders]
-=== Surface shaders
+* `fatal` in `HostCore` calls the handler `Runtime.swift` installs, which
+  stops the page and the recording before the app exits.
+* A drawing surface knows its page as a `SurfacePage`.
+* `Observe.drainAudioClicks` lets a closing capture ask the timing harness
+  for the clicks it still holds.
 
-`host/SurfaceShaders.swift` runs an app's own stages
-(xref:ui.adoc#shaders[Shaders]) in a Metal surface's frame:
+Give a declaration that another module uses `package` access. Leave the
+rest internal or private. Only the C entry points are `public`. A type's
+implicit memberwise initializer belongs to its own module, so write one
+out when another module constructs the type. Import each module a file
+names.
 
-. With a warp, its program draws a full-surface quad first in the frame's
-  multisampled pass, reading the previous frame's texture, in place of the
-  trail's quad; before the first frame that texture is cleared to the
-  background. Without one, the background and trail are drawn as before.
-. The scene's figures are drawn over it, and the pass resolves into the
-  frame's texture, which is the next frame's history.
-. With a composite, a second pass draws its program over a third texture
-  (`screen`, made the first time) at one sample a pixel, reading the
-  frame's texture. The drawable, a probe and a snapshot then read `screen`;
-  the history never does.
+[#host-probes]
+=== Observing the host
 
-*Programs.* A stage's program is the header (`ShaderSource.header`: the
-`Frame` struct, the samplers and the helpers), a `Params` struct with one
-`float` a param in the app's order, `#line 1 "warp"` (or `"composite"`),
-the app's text, `#line 1 "roc-entry"`, and `roc_stage`, a fragment function
-that fills a `Frame`, calls the app's function and holds its result to a
-premultiplied colour. It is compiled with
-`makeLibrary(source:options:completionHandler:)`, so off the main thread,
-and linked into a pipeline with the renderer's `roc_full_vertex` (a
-four-vertex strip, compiled with the other shaders) on Metal's queue; the
-outcome is handed to the main thread. A spec compiles at once, on the main
-thread, so its frames do not depend on timing. Programs are cached in the
-renderer by stage, params and source while it lives, failures included. A
-compile error's `FILE:LINE:COL: error: MESSAGE` lines name the app's line
-when `FILE` is the stage and its line is within the app's text; anything
-else is line 0. A stage that fails keeps its last good program; a param
-problem (more than 16, a bad or repeated name) and a source over 64 KiB
-fail the stage without compiling.
+The process installs its observers before the first page mounts. A reload
+attaches the new page to the same observers, so a capture and the benchmark's
+samples span both mounts. The host reports when a turn starts, returns from
+Roc, finishes applying commands, lays out a window and ends. The reports
+also cover accepted service requests and answers, pointer moves and the
+first display of the window.
 
-*Inputs.* Each frame binds, to the fragment stage:
+The probe runs synchronously on the main actor at the point it reports.
+An observer receives timestamps and counts and leaves command dispatch and
+turn ordering to the host. The clock measures uptime in nanoseconds.
+A recorder can copy values to its writer thread. The worker runtime records
+its own job execution and modelled transitions stay at their source.
 
-* buffer 0, `RocUniforms`: the size in pixels, a pixel in uv units, the
-  aspect, the time since the shaders started (the frame clock's, so a
-  spec's is exact), the time since the last frame, the frame number, and
-  `audio.bass`, `audio.mids`, `audio.treble` and `audio.level`;
-* buffer 1, the params' values, each read like a scene number;
-* buffer 2, the audio block: `audio.waveform`, `audio.left` and
-  `audio.right` at 256 points each (the mean of each run of values), then
-  the 24 values of `audio.bands`, 800 floats in all, 3,200 bytes;
-* texture 0, the image.
+[#host-standing-rules]
+=== Standing rules
 
-All are `setFragmentBytes` (Metal copies them into the command buffer), so
-there is no buffer to share between frames in flight. Every source is read
-on the main thread, at the frame's time, as a scene's are, and no frame
-calls the engine.
+An "Applies from" note names the change that establishes a rule and is
+removed when that change lands.
 
-*Status.* After the attributes change (once per turn, or at the next frame)
-and whenever the renderer changes, the surface works out its status:
-`fallback` without Metal, `running` when every stage asked for has a
-program, `failed` with the errors otherwise, and nothing new while a
-compile is pending or a display-paced surface is off the clock. A change is
-sent as the `shader` event on the next pass of the main run loop
-(`DispatchQueue.main.async`), never from inside a turn or a frame.
+. Keep each source move in its own commit. Change only the paths. Keep
+  basenames, file contents, file boundaries and specs intact. Compare
+  SHA-256 hashes for every object under `build/host-<target>` to check that
+  the move preserved the compiled code. A file passing a closure to an
+  Objective-C method that takes a non-escaping block can carry its source
+  path length in the object. Today only `Drawing.o` has that exception.
+. Preserve specs and dumps in a refactor so reviewers can check that
+  behaviour stayed the same. Resolve any newly audited symbol in the
+  pull request that first needs it. If the construct is clearest and the
+  symbol has admissible evidence, add the symbol and evidence to
+  `host/interfaces.json` in a reviewed edit. If evidence is missing,
+  choose another construct and name the symbol and the missing evidence
+  in a comment. Catalog size alone does not determine the construct.
+. Give every host source a distinct basename across directories.
+  `swiftc` uses the file's name for its object and private declarations.
+. Keep `RocGlueCore.swift, RocGlueWorkers.swift, RocGlueHosted.swift`
+  and `roc_swift_abi.h`
+  at `host/`, where the glue generator writes them. `bridging.h`
+  includes the Roc ABI, and the `zl.h`, `waits.h` and `crash.h` of `host/zig/`. Keep
+  `interfaces.json` and `PROVENANCE.md` there too, since the linker-input
+  fingerprint names them by path.
+. Limit `HostCore` to Foundation, Synchronization and generated glue.
+  Pass time, environment and screen information as values so the core
+  can compile and run without AppKit. The build checks these imports. The
+  compiler checks every other boundary, because a module sees only what
+  it imports.
+. Place every symbol Roc calls and every host export to Roc in
+  `host/abi/` or the generated glue, except the registration callbacks
+  owned by the optional services. Keep their C declarations in the
+  generated header so the whole ABI can be reviewed in one place.
+. Read `ROC_*` variables only in `Settings` and do it once before AppKit
+  or worker startup. Use its named properties for the defaults of a
+  `--spec` run. `TemporaryPath` reads the system's `TMPDIR` when
+  a run that keeps nothing needs a place.
+. Give each element kind one file in `host/elements/`. Keep its wire
+  names, native view construction, attributes, refresh, cleanup and
+  control events together. Register the kind in `ElementRegistry.swift`.
+. Give each service one handler. Register its request kinds with
+  `ServiceRegistry`, state each authority in `ServicePolicy` and send
+  answers through the supplied callback. Keep service state with the handler
+  and put each asynchronous Swift request under a task in `Requests`.
+. Put state machines whose transitions can interleave in a type that a
+  test can construct without a window or engine. Use a `host/core/` type
+  that decides without starting work, or inject transport, clock and
+  `answer` into a service. Give the type one Quint model with actions
+  named for its transitions, and one test under `host/tests/` that drives
+  the type through those names and asserts the model's invariants. This
+  makes the interleavings repeatable. Replay every model. Also validate
+  it from captures when a participant runs off the main thread.
+  Applies from "Validate logs of real host runs against the Quint models".
+. Use Swift concurrency in Swift 6 language mode for the page side.
+  Worker instances stay outside the page's actor under rule 13.
+.. Isolate the page engine, views and services to `@MainActor` so their
+   mutable state has a single owner.
+.. Keep the path from `Host.send` through `apply` to `answer` synchronous
+   so a turn cannot suspend. Queue events that arrive while a batch is
+   applied. AppKit can call back synchronously, and menus and modal
+   dialogs can run the run loop during a turn.
+.. Keep waits outside turns. When a task is used, call synchronous
+   entry points from it, keep engine state out of the task across an
+   `await`, and check cancellation before answering.
+.. Send only `Sendable` values across threads. Keep `RocList` and Roc
+   boxes with their own instance. Document the lock or single owning
+   thread at every `@unchecked Sendable` and `nonisolated(unsafe)`.
+.. Use `Synchronization.Mutex` or `Atomic` for shared synchronous state
+   outside real-time and signal callbacks. Release any lock before entering
+   Roc on a worker.
+.. Tear down actor-owned resources explicitly on the main actor before
+   dropping the last reference.
+.. Do not use Swift concurrency for worker jobs, guarded calls or
+   anything Roc calls inside them, the audio render callback, the frame
+   callback, or AppKit calls that need an immediate answer. See
+   <<host-synchronous-callbacks,Where Swift concurrency is not used>>.
+. Never check in shipping code whether a spec is driving it or whether
+  it is being measured. Read named settings and attach bench timing, traces
+  and the observatory through the probe. Specs and measurement can then
+  drive or observe the same code path as an app.
+. Treat a worker instance as able to leave its current thread whenever
+  it enters Roc. The runtime parks it in a waiting hosted call, and it can
+  wake on another thread. See
+  xref:architecture-services.adoc#worker-waits[Jobs that wait].
+.. Write hosted functions that wait in Zig under `host/zig/`. Keep all
+   calls to runtime functions that park out of Swift so parking never
+   suspends a Swift frame above Roc.
+.. Ask the runtime for the current instance with `zl_current()` on
+   each lookup. Store the answer nowhere. Thread keys, thread dictionaries
+   and cached `Thread.current` or `pthread_self` identify a thread that
+   can change on resume.
+.. Keep the Swift below Roc in the instance loop and its guarded call,
+   in files of their own. Before entering Roc, exit every autorelease
+   pool, release every lock, close all exclusive access and discard
+   addresses of C thread-local values such as `errno`. An `inout`
+   argument or a mutating call on a stored property of a class or global
+   can hold exclusive access when its body enters Roc. Thread-local
+   storage that was current at entry can belong to the previous thread
+   after a resume, and releasing a thread-owned lock or ending Swift
+   exclusive access on another thread can abort.
 
-*Limits.* `MetalSurface` counts frames committed and not yet completed;
-with two in flight a frame is skipped (outside a spec), so a slow stage
-never blocks the main thread in `nextDrawable`. A command buffer that ends
-in error while a stage ran (macOS's GPU watchdog stops one that runs for
-seconds) drops both programs, clears the history and reports `failed` at
-line 0 with the GPU's message, until the app sends new sources.
+Stage B of the roadmap's `spike-report.md` exercised failures for each
+part of rule 13. Some were silent and others appeared only after a
+resume on a different thread. The build checks and tests below cover
+specific paths, and review covers what they cannot observe.
 
-*Measuring.* `ROC_SURFACE_TIMING=1` prints, every two seconds, each Metal
-surface's GPU time a frame (`gpuEndTime - gpuStartTime`, mean and most);
-`ROC_SURFACE_SHOTS=DIR` writes its shown frame as `DIR/LABEL-N.png` every two
-seconds of frame time. A spec's `(bench-surfaces N)` also draws each surface
-running shaders `N` times offscreen at three sizes, each frame waited for,
-and prints its GPU time. The twelve presets of `examples/visualizer`
-(`src/Presets.roc`), playing music, on an Apple M2 (both stages, the scene
-and the resolve; mean GPU milliseconds a frame):
-
-[cols="2,1,1,1",options="header"]
+[cols="2,3,3,3",options="header"]
 |===
-| Preset | 1600 × 1000 | 2560 × 1664 | 2880 × 1800
-
-| Liquid Drift | 1.23 | 3.31 | 4.03
-| Blur Corridor | 0.74 | 2.01 | 2.43
-| Superscope Bloom | 0.98 | 2.58 | 3.08
-| Flux Streaks | 1.08 | 3.16 | 3.83
-| Phase Scope | 1.10 | 3.17 | 3.64
-| Peak Meter | 0.69 | 2.01 | 2.48
-| Plasma Weave | 0.84 | 2.36 | 2.87
-| Hyperspace | 0.66 | 1.85 | 2.31
-| Mirror Shard | 1.08 | 3.24 | 3.97
-| Spectrum Fire | 0.59 | 1.89 | 1.89
-| Ripple Pool | 1.06 | 2.91 | 3.73
-| Orb Garden | 1.65 | 4.45 | 5.56
+| Risk | Build check | Test | Review
+| Swift calls a parking function
+| Run `nm -u` on every Swift object and reject imports of the runtime's parking functions.
+| |
+| Swift discovers an instance through the thread
+| Instance objects must not import `_pthread_getspecific, _pthread_self` or `_OBJC_CLASS_$_NSThread`.
+| Have 2,000 coroutines yield and compare `zl_current()` with their own context after each resume.
+| Look for a value read from the thread in another file and passed in.
+| An autorelease pool stays open across Roc
+| Instance objects must not import `__objc_autoreleasePoolPush`.
+|
+| Look for a pool opened by a caller before entering the instance files.
+| A lock stays held across Roc
+| Instance objects must not import `_os_unfair_lock_lock`, which `Mutex` also uses.
+| Resume pool jobs on other threads. Unlocking an unfair lock on a different thread terminates the process.
+| Look for `NSLock, NSCondition` and `@synchronized`, whose Objective-C dispatch leaves no matching lock import.
+| Exclusive access stays open across Roc
+| `swift_beginAccess` appears in correct code too.
+| Resume pool jobs on other threads. Ending access on a different thread aborts.
+| Follow paths the tests do not reach.
+| A C thread-local address survives the call into Roc
+| |
+| Follow every path into Roc for retained addresses.
 |===
 
-Drawn live at the display's pace at 2038 × 1000 pixels, each took 1.1 to
-2.5 ms a frame (`ROC_SURFACE_TIMING`), and none above 4 ms.
+The import checks come from measurements with the host flags and pinned
+Xcode 26.3. A class property mutation around a call imports
+`swift_beginAccess` and none of the other listed symbols. Object inspection
+sees constructs inlined from another file and misses a construct inside a
+function that the instance files only call. `Build.beneath_roc` names the
+instance files.
 
-Deferred:
+[#host-pictures]
+=== Pictures of assets and files
 
-* Shaders with Core Graphics: an on-demand surface draws its marks and trail.
-* Stages beyond two, textures of the app's own, and a history in more
-  than 8 bits a channel.
+A view needs the size of its picture for its first layout. So `Pictures`
+finds the file of an asset and reads its size from the header on the main thread, once for
+each file. It asks ImageIO, because AppKit reads the whole file for the same
+answer. The resolution in a file counts only if it gives sides of 1/16 to 8,192 points. Otherwise each pixel is a point. A missing file, or one that is no image, ends the app there.
 
-[#surface-sources]
-=== Surface sources
+The pixels come from a serial queue, which reads the file and decodes it at
+once, and keeps none of its bytes. A view asks for them when it draws, because
+its size on the screen is known then. The queue draws the file into a bitmap
+with half the sides of the original, a quarter and so on, the smallest that
+still covers the view. The bitmap has 8 bits a channel, in the file's own colour
+space where macOS can draw into it, and otherwise in sRGB. Until it is there, the
+view keeps its place, which has its final size, and draws nothing, or the
+picture that it drew before. The main thread never waits. A
+picture that is there already is drawn at once. A larger one is drawn until the
+right one is there, so a small view doesn't go on scaling a large picture. A
+vector file has no pixels, so the main thread reads and draws it.
 
-A scene names native data by a string. `host/SurfaceSource.swift`, which
-stands alone (it needs only Foundation and the host's `fatal`), is the
-whole contract:
+When a decode ends, only the views that still wait for it take the picture. So a
+late one can't replace a newer one. A decode that no view waits for any more is
+given up. A file that can't be decoded is a value in
+`PictureDecoder`, and `Pictures` makes it the end of the app, because the
+app ships the file. But a file that a picture was made of before never ends it:
+the view keeps the picture that it has of that asset, and standard error names
+the file. The place fills once any view gets a picture of the asset. The
+same holds for a file that has gone, as when the app is moved while it runs, and
+for one that has another size than the page was laid out for. Another picture of the
+same size in pixels is not noticed, and a view shows it once it asks for a new
+size. A PNG or JPEG file that is cut off or damaged among its pixels is drawn as
+far as it can be read, because the system doesn't report it.
 
-[source,swift]
-----
-enum SurfaceSample {
-    case series([Float])   // at most SurfaceSample.maxSeries (4096) values, oldest first
-    case scalar(Float)
-}
+A view keeps the picture that it shows. `Pictures` keeps up to 64 MiB of the
+last used as well, because one that fills a 5K display takes 59 MB. Over that,
+it lets go of those that were not used for longest, and never of the one used
+last.
 
-protocol SurfaceSource: AnyObject {
-    var name: String { get }                          // e.g. "audio.waveform"
-    func latest(at frameTime: Double) -> SurfaceSample?
-}
+The picture of a `ui-file-image` comes from a file that a person gave, so nothing about it is trusted, and
+its volume can stand still. The same `Pictures` has it, with the same keys, cache and waiting views, and these differences:
 
-SurfaceSources.shared.register(source)              // replaces one of that name
-SurfaceSources.shared.unregister("audio.waveform")
-SurfaceSources.shared.changed("audio.waveform")     // redraw on-demand surfaces that read it
-----
+The key:: is the version of the open file and the range in it, and not a name. Two handles of one file share a picture, and a
+file that was changed has another key.
 
-The registry, and every call of `latest(at:)`, is on the main thread only.
-A surface calls `latest` once for each mark that reads the source in each
-frame, so it must return at once. A producer on another thread (an audio
-tap's analysis worker, say) publishes into storage that `latest` reads
-under a short lock of its own, and never calls the registry or a view from
-its thread. `frameTime` is the time the frame will be seen:
-`ProcessInfo.systemUptime` seconds, which follow `mach_absolute_time`. Under a spec it is the
-controlled clock's seconds. A producer that keeps timestamped snapshots
-returns the one for that time. Returning nil draws nothing for the mark,
-and a number reads as its offset. A series where a number belongs, the
-reverse, or a series longer than 4,096 values is a fatal error naming the
-source.
+The header:: is read on the queue too, so the view has no size until then. If a side of it is `Auto` the page is laid out again.
 
-`SyntheticSource` registers `synthetic.wave` and `synthetic.level` in every
-app. With the display clock they move with time; under a spec they
-move only on `(step-source …)`.
+The queue:: is a `FileJobs` with one place. A job reads the file into memory in pieces through the descriptor of the `File`, compares
+its version before and after, and then decodes. ImageIO needs all of a file, also for its size alone, so no more than 256 MiB are read, and
+of a file that is no picture only the first 4 KiB. A read that stands still gives its place up and holds up
+only its own picture. When it returns it reads no further and takes its turn again, so only one file is read whole or decoded at any time. A long decode keeps its place.
 
-=== Overlays
+The decoder:: is ImageIO's thumbnail of the wanted size, which turns the photo upright. It takes the bytes from memory, which
+go right after.
 
-A `ui-overlay` is an `Overlay`, an `NSView` holding its first element
-child's view (the background), pinned to all four edges, and its second's
-(the foreground) above it. The foreground stays inside `padding`, and is
-pinned or centred by `horizontal` and `vertical`. Its views are AppKit's
-own: text wraps to the width it is given, scroll views scroll, and both
-children are in the accessibility tree. The foreground is composited by
-Core Animation above the background's layer and never drawn into a
-surface's bitmaps.
+A failure:: goes to the app as `picture-failed`, and the view draws a symbol. It never ends the app. No message and no capture has the
+name of the file.
 
-[#lists]
-== Lists
+Another file:: takes the picture of the one before out of the view at once. So a view of a list that gets another row never shows
+the picture of the row before.
 
-The table's row model follows the node tree: each engine insert, remove or
-move of a row is one `insertRows`, `removeRows` or `moveRow`, inside one
-`beginUpdates` per batch. A batch of more than 64 row changes (a mount, a new
-query, a `CLEAR`) reloads once instead. A row's own view is its cell view
-(row heights by Auto Layout, `usesAutomaticRowHeights`). A template row
-inside a list is only its hole values until the table first asks for it
-(`Host.materialize`): `TEXT`, `HATTR` and `HPROP` update the values, and
-the row's nodes and views are made when it is first shown. A node's
-children take inserts and removals in one pass when next read, so a
-filter that lets a million rows back in is linear.
+No picture is made with more than 8,192 pixels on a side. The view draws it larger if it has to. So a photo of 200 megapixels
+never takes the memory of its full size.
 
-A windowed list (`Ui.table_list`) holds only the engine's window. The
-list's own `Engine.state` holds the window, which it gives the
-`table_view` and sends the host as `window-start`; the engine tells the
-host how many rows the view keeps as `view-rows` on the list
-(`table_view_counted`, engine patch 0006). The table has that many rows:
-table row `i` is the window's row `i - start`, and a row outside the window
-is a placeholder cell as high as the first row drawn (which also sets the
-table's `rowHeight`, its estimate for rows not yet measured). Each row
-change of the batch only marks the list; at the end of the batch it takes
-its rows from the node tree, reloads the table if the row count changed,
-and otherwise reloads only the rows the table holds views for whose row is
-no longer the one shown (`enumerateAvailableRowViews`). When the visible
-rows come within half the overscan of the window's edge (the overscan is
-the visible rows, at least 20, beyond them on each side), the list sends
-a `window` event, `start count`, asking for the visible rows with the
-overscan around them: at most one per pass of the run loop, after a scroll
-(`reflectScrolledClipView`) or a batch, and never the same window twice in
-a row. A selection made on a placeholder row (arrow keys past the window)
-is sent as the row's `select` once the window holds it. The first window,
-100 rows from the top, covers a list opening at any height, so a list
-that is not scrolled never asks.
+A spec's next step waits until no picture is decoded, as it does for shaders.
 
-`bench/rows` measures a list of 10,000 to 1,000,000 rows, windowed and not:
-selecting, scrolling and repainting a written row cost the same at every
-size. Windowed, mounting the list and clearing a filter cost the window in
-the host and the engine's build of the view (the query over the table),
-not a node per row; see `bench/rows/README.adoc`.
+[#host-synchronous-callbacks]
+=== Where Swift concurrency is not used
 
-[#keys]
-== Keys
-
-The host decodes the keymaps the engine renders (property rows 4 and 5) and
-matches an AppKit key event as roc-signals' design.md specifies: entries
-restricted to outside text entry, exact matches in order, then physical-key
-fallbacks (`KeyK`), then `every`. Ctrl, Alt and Meta match exactly; Shift
-exactly except for a punctuation or symbol chord; one ASCII letter without
-case. The nearest element at or above the focused view whose keymap hears
-the key gets a kind-4 payload. Failing that, the most recently mounted
-document handler (`Engine.on_document_key`, `Ui.shortcut`) that hears it
-does. A heard `prevent` entry swallows the event, so AppKit never sees it.
-Key names follow the DOM (`Enter`, `Escape`, `ArrowUp`, …) and codes the ANSI
-layout.
-
-Not done: the `stop` policy has no AppKit meaning here (one handler hears
-each key), menus and their key equivalents, and `keyup` for keys AppKit
-consumes itself.
+* Worker jobs enter compiled Roc synchronously. See
+  xref:architecture-services.adoc#worker-stack[Why a job is a coroutine].
+* Guarded calls restore the machine stack with `longjmp` on a Roc crash.
+  The jump unwinds machine frames, so the hosted functions along this path
+  stay synchronous. Runtime symbols such as `roc_alloc` and `roc_dealloc`
+  are nonisolated C entry points called on the thread running Roc.
+* The audio render callback and analysis tap avoid allocation, ARC,
+  spinning and waiting. Creating a task allocates, and an `AsyncStream`
+  yield can lock and allocate.
+* The display-link callback draws its frame in one synchronous main-actor
+  call. A suspension would permit a turn between the frame's start and draw.
+* AppKit needs immediate answers from callbacks such as `viewFor:row:`,
+  the key monitor and `windowShouldClose`.
+* A fatal error sets the halt flag before displaying the alert on the main
+  actor. The alert runs a modal loop, and the process exits afterwards.
 
 == Boot and lifecycle
 
-Before mount the host reads the program's declarations (`roc_engine_keys`:
-storage keys, media queries, zone span, startup profile) and sends real boot
-facts (`host/Boot.swift`, design.md Appendix B "Boot"):
+A launched app can have 256 files open at once. The host first raises that to
+the most that macOS accepts, 10,240, so that jobs can hold many connections.
+A program that the app starts inherits the limit.
+
+`Menus.buildStandardBar` builds `NSApp.mainMenu` on `@MainActor` before
+`app.run()`. The builder runs for both `.regular` and `.accessory` apps so
+AppKit can route Edit shortcuts in menu-bar windows and popovers. `Grants.activationPolicy`
+chooses between the two from `LSUIElement`, which `Main` reads in the bundle's `Info.plist` or in
+`ROC_INFO_PLIST`. macOS starts such a bundle without a Dock icon, and the host never changes that later. The
+standard menus dispatch through AppKit's responder chain. Reload targets
+the app delegate directly.
+
+Mount chooses the window mode for the lifetime of the page. The host
+waits for the root before it creates a window. A bare root and a lone
+`ui-window` each get a single window. A `ui-windows` group must open at
+least one document initially and each declaration needs a close handler.
+The group can also hold the app's menu bar, Dock tile and status items.
+
+Each new document gets a monotonically increasing window ID and a
+generation. The delegate queues activation and close callbacks
+with the originating identity. At delivery the host checks that identity,
+the declaration and the listener. Reusing a node ID cannot redirect a
+queued callback to a new document.
+
+Each `WindowHost` sets `isRestorable = false`. The app owns which
+windows are open. A mounted `ui-window` can claim a `frame-name` to
+persist its geometry. The host checks the name against all active
+claims on the main thread. On unmount or reload it releases the claim
+and clears any AppKit autosave name before attaching a replacement.
+
+With standard storage, `setFrameUsingName` runs before
+`setFrameAutosaveName`. Its result sets `restoredFromSavedFrame`.
+AppKit saves later moves and resizes in `UserDefaults.standard`, in
+the bundle identifier's domain for an app bundle or the process name's
+domain for a bare binary.
+
+A driven run or a run with `ROC_STORAGE_SUITE` keeps the
+`frameDescriptor` in its ephemeral or suite `LocalStorage` under
+`__roc_window_frame__:` followed by the name. `setFrame(from:)`
+restores the descriptor. This path leaves AppKit's autosave table and
+the app's standard defaults alone.
+
+Both paths skip initial placement and content fitting on a successful
+restore. The host clamps the saved frame to the size limits and the
+nearest display's visible frame before applying an opening zoom or
+full-screen state. A driven run uses the virtual display. A live run
+uses the attached displays even with a named storage suite.
+
+Before mount, `roc_engine_keys` returns the declarations for the program.
+`ProgramCore` attaches sections 2 (local keys), 6 (media queries),
+10 (zone span), 11 (session keys) and 12 (environment variable names) with
+`EngineHost.with_declaration`.
+The engine supplies startup section 14. `host/core/Declarations.swift`
+decodes those sections once and checks their order. A declaration says
+what to collect. The corresponding boot facts come from `host/app/Boot.swift`.
+The engine reserves boot sections 13 and 14 for mounting and startup.
+`Engine.environment({})` samples the other facts again without remounting
+and ends at section 11. Section 12 is read only at mount.
 
 [cols="1,3",options="header"]
 |===
@@ -721,681 +462,777 @@ facts (`host/Boot.swift`, design.md Appendix B "Boot"):
 | 1 location | `/`
 | 2 local storage | the declared keys that exist in `UserDefaults`
 | 3, 4 online, visible | true
-| 6 media | `(prefers-color-scheme: dark)` / `light` from the system setting; any other query false
+| 5 region | how the user's region writes dates, times and numbers (in a spec that of `(initial-region …)`, or `en-US`), by `DateFormatter` and `NumberFormatter`: ten digits, the decimal, grouping and minus signs, three group sizes, the date and time patterns, twelve months, AM and PM. `Format.region` reads the patterns, and one that it can't read becomes that of ISO 8601
+| 6 media | One flag per declared xref:services.adoc#system-media[appearance or accessibility query], in declaration order
 | 7 time | now, in ms
 | 8 seed | 16 bytes from `arc4random_buf`
 | 9 languages | `Locale.preferredLanguages` (1–16, each ≤ 64 bytes; `en-US` if none)
-| 10 time zone | `TimeZone.current` over the declared days each side of now, with its transitions
+| 10 time zone | the system zone (in a spec that of `(initial-time-zone …)`, or UTC) over the declared days each side of now, with its transitions
 | 11 session storage | the declared keys this process has stored
+| 12 environment | the declared names with valid process values at mount, or values from spec setup
 | 13 mount root | an HTML `div`, or a profile-1 program's declared root
 | 14 startup | profile 0, or profile 1 fresh with no entry
 |===
 
-So `todos` saves its table under the local key `todos` and reads it back at
-the next launch (`Engine.boot_storage`, `Engine.watch_changes`).
+`MediaQueries` records each query's boot match and latest value. A
+kind 16 subscription starts at the boot value, so a change before
+subscription still reaches the page. Multiple settings changes can share
+one delivery. A kind 22 request returns a fresh sample with tag 31 even
+if the queued subscription answers have yet to run. Both operations are
+available without a grant.
 
-Quitting, or closing the window, cancels every effect in flight and calls
-`roc_engine_drop` once; no turn runs after it. A Roc crash or a host fatal
-error prints the message, shows it in an alert, then exits with status 1.
-Under `ROC_SPEC` it never shows the alert. The modal loop runs no turns, so
-a timer cannot re-enter Roc after a crash. `dbg` still prints to stderr.
+[mermaid]
+....
+sequenceDiagram
+    participant System as System Settings
+    participant Main as AppKit main thread
+    participant Media as MediaQueries
+    participant Page as Roc page
+    System->>Main: Display options or effective appearance changed
+    Main->>Media: Update the declared matches
+    Media->>Main: Post once if delivery is pending
+    Main->>Media: Collect changes for live subscriptions
+    Main->>Page: Answer Engine.media_changes with tag 22
+....
+
+The host captures the matching requests before entering Roc. It checks
+each request again before answering because an earlier answer can remove
+the view that owned a later one. Driven runs take the same path from spec
+input and install no settings observer.
+
+Every programmatic `HostWindow` sets `isReleasedWhenClosed = false`
+so ARC owns its lifetime. In `windowShouldClose` the host checks the
+owner's sheets and finds the declared window's `close-request` listener.
+A handler keeps the window open and runs through the normal turn queue.
+Removing a document retires its presentations, clears hover and frame
+claims, detaches the delegate and closes the window. A token field may
+keep its native editor until the callback returns. The host checks for
+the last window only once the turn settles, so a replacement opened
+in the same turn keeps the app running. A hidden window keeps it running too. A window with the default close commits when AppKit closes it.
+
+The engine's `GUARD` opcode records the app's leave guard. A declared
+window's `edited` attribute supplies its native document-edited state.
+Either of them holds Quit. `applicationShouldTerminate` prefers the key or main
+document when it is edited, then the first edited document with a
+close listener that has no answer yet. With the guard alone it asks one window. A sheet on a different document does not hold this
+request open, unless the person changed something in it. AppKit does not ask the
+delegate at all while a sheet has `preventsApplicationTerminationWhenModal`, so the host
+clears that for its own sheets and `WindowLifecycle.quit` decides. File
+panels and most alerts keep it. The delegate returns
+`.terminateLater` before posting the close request. While AppKit runs
+its modal-panel run loop, the host continues to deliver main-actor
+callbacks for close, sheet and file operations. A save that the page waits
+for keeps the request open, from its panel to its answer. The host replies once to
+the held quit, after the sheet answer and its resulting batch have run.
+
+[mermaid]
+....
+flowchart TD
+    Quit[Quit requested] --> Typed{Something entered in a sheet?}
+    Typed -->|Yes| Decline
+    Typed -->|No| Guard{Edited window without an answer, or the guard, and a close handler?}
+    Guard -->|No| Exit[Terminate]
+    Guard -->|Yes| Sheet{Already held or target has a sheet?}
+    Sheet -->|Yes| Decline[Decline this request and show the window]
+    Sheet -->|No| Await[Return terminateLater and post the close request]
+    Await --> Decide{Close handler or later turn}
+    Decide -->|Last window unmounts| Allow[Reply true]
+    Decide -->|Continue quit, or asked window closes and others are open| Typed
+    Decide -->|Cancel quit or sheets and saves settle| Cancel[Reply false]
+    Decide -->|Sheet or save active| Decide
+    Allow --> Exit
+....
+
+App commands complete after the engine batch has applied its other
+effects, including storage writes. Text that is still being edited and input
+that waits have their turns before a quit or a close is decided and before the
+app exits. An accepted quit stops new turns
+immediately and lets the current input finish recording before it closes
+the window or replies to AppKit. Teardown cancels every effect in flight
+and calls `roc_engine_drop` once. Reload resets the guard and replies false to a held quit before
+retiring the old page.
+
+A Roc crash or a host fatal error prints the message and exits with
+status 1. Interactive runs also show an alert. Its modal loop runs no
+turns, so a timer cannot re-enter Roc after a crash. Fatal termination
+releases any held native quit. `dbg` prints to stderr.
+
+A bare development reload retires the old host and discards its handle resources.
+A single window can keep its native frame across reload. For a group
+the old host ends its sheets and alerts and closes every document. The
+new engine mounts a fresh page with an empty handle table. Its store
+determines which windows reopen, each with a fresh ID. The old host also calls
+`roc_engine_drop` once, and its engine never runs again. Roc doesn't load code that
+lays out the store differently, so the new code can release the old state.
+A spec's `(reload)` step also remounts in the running process.
+
+The *Rebuild and Reload* menu item in a development bundle waits for the
+current main-actor turn to finish, flushes `UserDefaults.standard`, and
+stops the host, including `roc_engine_drop`. It closes any observatory
+recording and exits with status `82`. The `dev --bundle` tool handles
+that status by staging a complete bundle under a new generation directory.
+A single rename switches the public symbolic link to the new generation,
+and the old generation remains available through the swap. A failed
+compilation leaves the link pointing at the previous successful build
+for the relaunch. The new process starts with fresh session storage.
+
+At launch, `Main` filters the process environment and arguments for
+`Settings` on the main thread. The host identifies app bundles by an
+`.app` suffix regardless of case or by `CFBundlePackageType` of `APPL`
+in `Info.plist`. In these bundles, host development options require
+`RocDevelopmentVariables` to be a boolean true. The tool includes this
+key in development builds and ad hoc packages and omits it before
+signing for distribution. `roc run macos dev` sets `ROC_DEV=1`. Only then
+does a bare executable offer *Reload*, and a bundle *Rebuild and Reload*, so
+a spec and every other run have the menus of the shipped app. The app's own
+Command-R comes before either command. macOS grants a signed app access based on
+its identity. The lock prevents a launcher from using the host's spec
+driver or development overrides with that access. Only `Settings` reads
+host development variables. This filtering leaves the process's
+environment intact.
+
+A development executable launched with `--spec DIR` enters that directory
+before mounting the page and reads its lowered steps from standard input.
+On the main thread, the driver applies the steps to the AppKit controls
+and emits tagged observations with the app path written as `<app>`. It flushes
+standard output at the end and returns a status for completion or a failed
+step. The tool judges the observations against the spec.
+
+Accessibility steps read the window's AppKit hierarchy on the main actor
+between turns. An outside accessibility client would use `AXUIElement` and
+need the user's permission in Privacy & Security. The probe uses AppKit's
+in-process accessibility protocol, so the gate can run without granting an
+app that permission.
+
+[#signals]
+=== When a signal ends the app
+
+A bad memory access, a Swift trap or an abort ends the process at once, and
+its recording lacks the last moments. `host/zig/src/crash.zig` therefore writes a
+report to standard error first. It names the signal, the address, the thread, how
+much of the end the recording lacks and up to 32 functions, the innermost first. This is the start of
+the report of an idle app that was sent the signal:
+
+----
+roc-native-macos: the app stopped on signal 11 at the address 0x0 on the main thread
+  the recording ends 140 ms before this
+  0 libsystem_kernel.dylib _mach_msg2_trap + 8
+  1 libsystem_kernel.dylib _mach_msg2_internal + 76
+  2 libsystem_kernel.dylib _mach_msg_overwrite + 484
+  3 libsystem_kernel.dylib _mach_msg + 24
+----
+
+`app` is the program itself. `xcrun swift-demangle` reads the Swift names. The process
+then ends by the same signal, so macOS still writes its own report where that is
+turned on. A failed spec shows the whole report.
+
+The handler can interrupt an allocation or the dynamic linker. It takes no lock and
+allocates nothing. It finds names in the symbol tables of the images that were
+loaded at launch, so a function of a library loaded later is only an address.
+A function without a symbol gets the nearest name before it, with a large
+offset. The worker runtime's own handler for its stacks comes first and passes on
+every signal that isn't about them.
+
+An app without workers has this report too, so `crash.zig` is an object of its own
+and needs nothing of the worker runtime.
 
 [#effects-and-threads]
 == Effects and threads
 
-The page's Roc instance runs on the main thread only. An effect that blocks
-or waits (HTTP and files) follows the rules below: the work leaves the
-thread, Roc does not. The one other place Roc runs is a worker instance, on
-its own worker thread, which follows the same rules from the other side
-(xref:architecture.adoc#workers[Workers]).
+A capture installs a main-thread Core Foundation run loop observer in
+the common modes. The lowest-priority before-waiting callback closes
+the pass after the other callbacks for that activity. Entry into a
+nested run loop and its exit split the outer pass so time spent waiting
+in a panel or menu does not look like a slow turn. The same main actor
+joins an AppKit input from its active event dispatch to its first Roc
+call, window sync and pre-sleep boundary. A callback queued behind an
+active turn carries its event ID until delivery. See xref:captures.adoc#capture-input[Input latency] for the
+clock and milestones.
 
-. *Nothing Roc owns crosses a thread.* The `FX` operands are decoded on the
-  main thread into a plain Swift value (`HttpRequest`). The engine state, the
-  command and work lists and every Roc allocation stay on the main thread.
-. *Work runs on the effect's own queue.* `URLSession` performs HTTP with its
-  delegate on a private serial `OperationQueue`. State that queue owns (each
-  transfer's buffer and redirect count) is touched only there; state the
-  main thread owns (`Host.flights`: the task, its timers) only there. They
-  meet in two places: the main thread hands a task over with
-  `queue.addOperation`, which also resumes it, so no callback precedes the
-  hand-over; the queue hands back a finished, already encoded result payload
-  (`[UInt8]`: status, headers, body) with `DispatchQueue.main.async`.
-. *The main thread decides whether a result exists.* A payload enters Roc
-  only if its id is still tracked, by the same task. `CANCEL`, a timeout and
-  teardown untrack the id _first_, then cancel the task, so a completion that
-  races them is dropped on the main thread and never reaches the engine
-  (which would also drop it, as stale). Even a request refused before it
-  starts (a bad URL) answers one task later through the same check, so a
-  `CANCEL` later in the same batch still wins.
-. *One result, one turn, through the UI's queue.* Results enter through
-  `Host.send`, as AppKit events do, which queues while a batch is being
-  applied: a completion never re-enters Roc mid-batch.
-. *Frames never enter Roc.* A drawing surface's display link calls on the
-  main thread, between turns, and reads native sources, not the engine
-  (xref:architecture.adoc#drawing-surfaces[Drawing surfaces]). A native
-  producer feeding a surface publishes from its own thread into storage
-  that its `SurfaceSource` reads on the main thread.
-. *Teardown cancels everything in flight* (`teardownEffects`, from
-  `Host.stop` on `applicationWillTerminate`, which the end of a spec also
-  reaches), and invalidates the session.
+An alert sheet leaves the main actor free to process effects. Its
+AppKit completion checks that the presentation is still current and gives the
+answer its place in `TurnQueue`. The host finds the button, sends its `click`
+and closes the presentation in that place.
+Unmounting the alert or retiring the host invalidates the presentation
+before ending the sheet.
+An open sheet follows the page's message and detail. When a title, a role or the
+number of buttons changes, the sheet ends and opens again. A click is judged in
+its turn, against what the sheet showed when it was made. If the message, a
+title or a role is another by then, it counts as `input-ignored` and the alert
+asks again. If the app only replaced a button's element, the answer goes to the
+new one.
 
-[#http]
-=== HTTP
+The Dock tile applies attributes on `@MainActor`. A live mounted tile
+with indeterminate progress requests a native redraw 10 times per second.
+The host invalidates the redraw timer when progress changes to idle or a
+known fraction, or when the tile unmounts or the host retires. Specs track
+only the decoded tile state and leave the real Dock alone.
 
-Timeout:: `timeout_ms` (0 = none, capped at 600 s by the engine and again by
-the host) is a main-thread `Timer`. On expiry the id is untracked, the task
-cancelled and `Timeout` (tag 7) delivered. URLSession's own idle timeout is
-set to the same 600 s cap and, if it fires, is a `Network` error.
-Body size:: The host reads at most 16 MiB (`maxHttpBodyBytes`) of a response
-body, checked against `Content-Length` and as bytes arrive. Past it the
-transfer is stopped and answered `Network("response body is larger than the
-host's … limit")`. The protocol sets no limit for a text body.
-Text:: The body crosses as tag 1's `body:rest`, which the engine requires to
-be UTF-8. As Fetch's `text()` does, the host decodes it as UTF-8 with
-replacement (U+FFFD) and drops a leading BOM, whatever the `charset`. Header
-names are lowercased and sorted, as Fetch's `Headers` iterates them.
-URLs and redirects:: Only absolute `http(s)` URLs are fetched (there is no
-page to resolve a relative one against); anything else is `Network`.
-Redirects are followed to `http(s)` only, at most 20 times (URLSession stops
-a loop sooner, at 16); otherwise `Network`.
-Request body:: Sent only for a method other than `GET`/`HEAD` and a
-non-empty body, as roc-signals' runtime does.
-Cache:: `Default` → `useProtocolCachePolicy`; `NoStore` →
-`reloadIgnoringLocalCacheData`, and the response is not stored
-(`willCacheResponse` answers nil); `Reload` → `reloadIgnoringLocalCacheData`;
-`NoCache` → `reloadIgnoringLocalCacheData` too (URLSession has no
-conditional-revalidation policy, so this is stricter than Fetch's);
-`ForceCache` → `returnCacheDataElseLoad`.
-Credentials:: A native app has no page origin, so every request is
-cross-origin: `SameOrigin` sends and stores no cookies
-(`httpShouldHandleCookies = false`), `Include` uses the shared cookie store.
-Authentication challenges get URLSession's default handling.
-Progress:: Progress (tag 26) is reported only when the engine asked for it
-(`progress_ms > 0`, which it sets only for a site with a progress handler).
-The queue posts each count to the main thread; there one waiting report per
-request is replaced in place and delivered by one sampling timer every
-`progress_ms`. Completion, cancellation and timeout discard a waiting
-report, so none follows the final result. `Receiving` counts decoded bytes;
-its total is `Known` only for a `Content-Length` without a
-`Content-Encoding`. `Sending` reports a request body.
-Not yet:: Kind 15 (a response body as a file) and kind 12 (a file as the
-body) need the file heap; they remain a clear fatal error.
+A captured transition belongs where it takes effect. The thread that
+owns the state records it before publishing the effect. If a lock
+guards the state, record while holding it. Crossing a thread boundary
+has a posted action on the sender and a delivered action on the receiver,
+with any intervening actions ordered by the capture sequence.
+The allocator retires handle slots in a preallocated queue. The instance
+records those retirements in queue order before its next traced handle
+operation and before the turn or job ends.
 
-=== File jobs
+[mermaid]
+....
+sequenceDiagram
+    participant Roc as Page
+    participant Host as Main actor
+    participant Worker as Worker
+    Roc->>Host: Request a worker job
+    Host->>Host: Record effect and startWork
+    Host->>Host: Record post when a slot is free
+    Host->>Worker: Dispatch the job
+    Worker->>Worker: Time the guarded calls
+    Worker->>Worker: Record resultPosted
+    Worker-->>Host: Post the reply
+    alt Request still live
+        Host->>Host: Record resultDelivered and workerReplied
+        Host->>Roc: Record send on the answer turn
+    else Cancelled or retired
+        Host->>Host: Drop the late reply
+    end
+....
 
-Reads (`FX` 11), digests (13) and saves follow the same rules on a
-concurrent `DispatchQueue` (`host/Files.swift`); `Host.files.jobs` plays the
-part of `Host.flights`. A job checks its cancellation flag (an
-`os_unfair_lock`ed `Bool`, the only state shared with the main thread)
-between 1 MiB chunks, so `CANCEL` (an inspected file superseded, or its site
-disposed) stops a long digest at the next chunk, and its completion is
-dropped. The handle table is touched only on the main thread; `roc_dealloc`
-reaching it from another thread is a fatal error.
+The page's `ServiceTable` dispatches each kind to its main-actor handler.
+`TimerService, HttpService, StorageService, FileService`,
+`WorkService`, `AudioService` and `WindowService` own their native state.
+The environment handler reads the page's boot declarations through a
+callback. Handlers receive an answer function, the page's handle table and
+a request starter. The services that show sheets or change the title use
+a weak window lookup.
 
-[#files]
-== Files
+`Requests` records the start of each request and holds its task and
+pending-work claim where applicable. A callback carries the request, which is
+its id. Only the main actor can accept an answer and record `resultDelivered`.
 
-A file the user gives the app reaches Roc as a handle, never as bytes, as in
-roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
-`NSOpenPanel` (several files may be chosen) and delivers a files-kind
-`change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
-dragged file URLs and delivers `drop`. Both take an `Engine.FilesHandler`,
-whose payload is `Received` (`{ files : List(File), refused : U64 }`).
-Folders and unreadable paths are left out; no files means no event.
+A recording and a spec count the work of each request. The counts are atomic
+integers that belong to the request, because its work can be on another
+thread when the main thread ends it. They know their recorder from the start. The end takes what is counted so far and
+waits for nobody. Whatever works for the request holds its `RequestWork`, and
+the last to let go records what was counted since. The same call adds to one
+total for the whole spec, across reloads, from which a step reads its share.
+A file's descriptor is opened when the
+person chooses the file, before any request exists, so that open is counted
+between updates and not in a request. File work records its own `post`,
+because at most four files are read at once and only the work knows when it
+has its place. An `EffectObservation` therefore holds its state in a mutex.
+Workers record `post` on the main actor, which gives them their slot. A
+file's `resultDelivered` carries the time its work ended, and the terminal
+row takes that time, so that a busy main thread does not look like a slow
+disk.
 
-Handles:: The host keeps each file as a `FileEntry` (absolute path, size,
-name and a media type from a short extension table, `""` when unknown) under
-a token, and mints a `Box(U64)` holding the token in a fixed table of 64
-slots laid out as the glue reports `Box(U64)`. The event carries the file
-record `minted:u32 refused:u32 (size:u64 name:str type:str)*` and a
-`List(Box(U64))` of the handles into `roc_engine_files`. Tokens encode
-generation, kind and slot as `resources.zig` does, so a stale token never
-resolves. A non-sandboxed app needs no security-scoped bookmark.
-Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
-frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
-to the table first (one range check), as host.zig's `blobs.route` does, and
-the table retires the slot instead of freeing it. After the batch has been
-applied (its `FX` and `SAVE` commands, which may name a handle Roc dropped in
-the same turn, have resolved their entries), the host drains the retired
-slots and drops their entries. A request keeps its own copy of the entry
-until it is answered.
-Bound:: 64 live handles, as in the browser host. An event with more files
-than free slots delivers the ones that fit and counts the rest in `refused`.
-Retired slots count until they are drained.
-Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
-`max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
-`ROC_MAX_FILE_BYTES` lowers it) is `FileFailed(TooLarge)`, unread. Text is
-sent as tag 17 and the engine checks its UTF-8. A file that went away or
-shrank is `Unreadable`.
-Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
-`_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
-range is never held whole. CommonCrypto rather than CryptoKit: three C
-symbols in a library already linked, against a new Swift framework.
-URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
-load directly. A range other than the whole file has no URL of its own
-natively and answers `FileFailed(Unavailable)`; the browser's limit of 16
-ranges per handle does not apply.
-Saves:: For `File.save` (`SAVE`), the handle is resolved while the batch is
-applied, then after it an `NSSavePanel` sheet opens with the suggested name
-(one at a time), and the range is copied off the main thread. As in the
-browser, Roc learns nothing of the outcome; it is reported on stderr.
+The `delivered` event waits until
+the commands of the answer's turn have run, because an answer before it in the
+same turn can still cancel it.
 
-Not built: uploads (`FX` 12), fetched files (`FX` 15) and pasted files.
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> InFlight: Start and register
+    InFlight --> InFlight: Deliver an update
+    InFlight --> Finished: Deliver the last answer
+    InFlight --> Cancelled: CANCEL
+    InFlight --> TornDown: Retire or stop the page
+    Finished --> [*]
+    Cancelled --> [*]
+    TornDown --> [*]
+....
 
-[#ports]
-== Ports
+A shared probe reports the service kind, terminal outcome and elapsed time
+from the flight's original start. The `service_requests` capture keeps the
+request id through each delivered frame, cancellation and
+teardown. Producer rows carry that same id from the delegate, file
+queue or worker thread. This trace checks whether the frame could reach
+Roc. The `effect_records` trace checks which author-facing rows it produces.
 
-A typed port (roc-signals' `Port`) is the engine's supported bridge for a
-service the platform does not model itself: in a browser the page's
-JavaScript supplies it, here a native service in the host. The engine does
-the typing: a port's values cross as JSON in roc-signals' `PortJson` format,
-derived from the app's types, with an `Engine.File` as a marker
-(`{"$file":N}`) that names a file token carried beside the text. Nothing in
-the engine is changed for it.
+All participants use the same monotonic clock. `HostClock.now()` reads
+uptime in nanoseconds. Each turn reports its start, engine return, batch
+application and end to the active probes. Nested turns keep their own
+timestamps. The bench panel and recorder share the time spent updating
+windows and the duration of any forced display, including the first
+display after opening a window and the display after a spec scroll.
+The frame recorder and audio timing ring share a display-link sample.
+For Metal, they use the same presentation callback and share the GPU
+duration with the live GPU report.
 
-Declarations:: `Program.with_ports` puts the ports in declaration section 5
-(`n:u32 (name:str kind:u8 delivery:u8 bound:u32)*`). At mount, before the
-mount batch is applied, the host checks every declared port against the
-services it has (`PortHost.declare`, `host/Ports.swift`): a port it does not
-serve, or serves in another shape, is a fatal error, as the browser runtime
-refuses to mount a page whose handlers do not match.
-Commands:: `PORT` (opcode 19, `port:str message`) reaches the service while
-the batch is applied, on the main thread, in stream order with the batch's
-other commands. A message is `json:str nblobs:u32 (len:u32 bytes)* nfiles:u32
-(token:u64 start:u64 len:u64)*`; the service resolves a file token through
-the handle table then and there and keeps its own copy of the `FileEntry`.
-`UNSENT` (27), a command nested past the format's bound, is reported on
-stderr, as the browser reports it to the console.
-Subscriptions:: `FX` kind 10 (`port:str message`) opens one under the
-effect's id, and `CANCEL` (the site disposed, or a `watch_latest` moving on)
-ends it: the service is told, and nothing more is delivered to it. A service
-emits a message as JSON (`PortHost.emit`); it waits in the host by the
-port's declared delivery, `Latest` keeping only the newest, `Every(n)` up to
-`n` and refusing more, and each is delivered as result tag 14 (`json:str
-nblobs:u32 nfiles:u32`, no files), one turn each, from the main queue: never
-inside a batch, and never to a subscription that ended while it waited.
-`PortFailed(Closed)` (tag 15, class 3) ends one from the host's side.
-Calls:: `FX` kind 9 is a fatal error: no service is a call.
-Teardown:: quit and reload call every service's `teardown`, after the open
-subscriptions are forgotten.
+File operations and HTTP
+transfers carry their start and end times back with the result. Workers
+publish their guarded call times outside the Roc frames. The main actor
+can close a cancelled job using those times without waiting for its worker.
+The independent `effect_records` trace includes crossings and dropped
+replies that would add no row to the author's effect history. See
+xref:checking.adoc#validate-a-model-from-real-runs[Validate a model from real runs].
 
-[#audio]
-== Audio
+Protocol 28 uses six service opcodes. Integers are little-endian. An
+envelope consists of a `u32` handle count, that many `u64` tokens, a
+`u32` byte count and exactly that many payload bytes.
 
-The playback session (`host/Audio.swift`) serves `platform/Audio.roc`'s four
-ports: `roc-native-macos/audio/command` (a command), `…/events` (a
-subscription, `Every(64)`), `…/status` and `…/analysis` (subscriptions,
-`Latest`). The API is in xref:ui.adoc#audio[the Ui reference].
+* `SERVICE_FX` (32) carries a `u64` request id, a `u16` service kind, a
+  `u32` progress period in milliseconds and the envelope.
+* `SERVICE_CMD` (33) carries a `u16` kind and the envelope. It runs while
+  applying the batch and has no answer.
+* `SERVICE_WAIT` (34) carries a `u64` ticket and then all that `SERVICE_FX` has
+  after its id. A post found every slot taken. `WaitingRequests` keeps the
+  request, so its bytes are encoded once.
+* `SERVICE_SEND` (35) carries that `u64` ticket and the `u64` request id. The
+  request starts as if `SERVICE_FX` had come now.
+* `SERVICE_DROP` (36) carries the `u64` ticket of a request that is never sent,
+  because its part of the page went away.
+* `NOTICE` (37) carries a sentence for the log as a string.
+* `CANCEL` (14) closes the request with the given `u64` id.
+  The host rejects obsolete opcodes 13, 15, 16, 17, 19, 20 and 27.
+
+Tickets rise in the order of the posts. The engine decides which one is sent, so
+the host needs no order of its own. A waiting request that saves is an item of
+`InFlight` from the turn of its post, and keeps its number when it is sent. A
+quit therefore never sees a moment without it. When one has waited for ten seconds,
+the log names it and what is in flight.
+
+The host checks each kind against
+xref:architecture-services.adoc#grant-sealing[the sealed grants].
+See xref:wire-numbers.adoc#service-kinds[Service kinds] and
+xref:wire-numbers.adoc#service-answer-tags[Service answer tags] for the
+platform allocations.
+
+[cols="3,2",options="header"]
+|===
+| Service | Authority
+
+| HTTP | `Grants.http` and the requested origin
+| Worker job | `Grants.workers`
+| Audio command and subscriptions | `Grants.audio`
+| SQLite, inside a job | `Grants.sqlite` and `Grants.workers`
+| TCP connection, inside a job | `Grants.tcp`, the endpoint and `Grants.workers`
+| Program, inside a job | `Grants.cmd`, its path and `Grants.workers`
+| File read, digest and URL | Free with a held file
+| File button, drop zone and save | `Grants.files`
+| Copy to the clipboard | `Grants.clipboard`
+| Notifications | `Grants.notifications`, and the person's permission
+| Open a URL in another app | `Grants.open_urls` and the URL's scheme
+| Open a file in another app | `Grants.open_files`
+| Show files in Finder or in Quick Look | `Grants.files`
+| Print | `Grants.print`, and the person's answer in the print panel
+| Local and session storage, timers, media changes, environment snapshot,
+window title, stored files and assets | Free
+|===
+
+An answer goes to the engine with the 64-bit id of its request, through an entry of
+its own and not as an event of a node. Its
+12-byte header is `32:u8 terminal:u8 tag:u16 nhandles:u32 length:u32`.
+The body follows the header. Handles travel separately, in the order the
+decoder consumes them. `terminal` is 0 for an update and 1 for the last
+frame. Only subscriptions and requests with progress enabled can send
+updates. A terminal frame closes the request.
+
+The engine counts the requests of a page from 1 and never gives an id twice, so
+an id names one request and a delayed answer cannot reach another. `Requests`
+stops the app when an id is not larger than the last. An answer's
+request must still be open when the answer reaches the main actor,
+when its turn begins, and when that turn ends. Cancellation and teardown remove queued
+answers and release any handles Roc has yet to receive. The same check
+applies to storage reads posted for the next main-actor task.
+
+[mermaid]
+....
+sequenceDiagram
+    participant Page as Page engine
+    participant Host as Host on the main actor
+    participant HTTP as URLSession delegate queue
+    Page->>Host: SERVICE_FX id 7
+    Host->>HTTP: Start transfer A
+    HTTP-->>Host: Progress for A
+    Host->>Page: Update, terminal 0
+    HTTP-->>HTTP: Post completion for A
+    Page->>Host: CANCEL 7
+    Page->>Host: SERVICE_FX id 7
+    Host->>HTTP: Start transfer B
+    HTTP-->>Host: Deliver queued completion for A
+    Host->>Host: Discard A, id 7 now belongs to B
+    HTTP-->>Host: Completion for B
+    Host->>Page: Answer, terminal 1
+....
+
+Swift 6 checks the page's threading model at compile time. Its runtime also
+checks entry from Objective-C, where a selector or delegate callback can reach
+Swift without going through the Swift compiler.
 
 [mermaid]
 ....
 flowchart LR
-    F["AVAudioFile"] --> P["AVAudioPlayerNode"] --> E["AVAudioUnitEQ (10 bands)"] --> M["main mixer: volume"] --> O["output"]
-    E -- "render notification, after the EQ, before the volume" --> T["preallocated buffer ring"] --> W["analysis worker: vDSP FFT"] --> H["snapshot history"]
-    H --> R["Audio.analysis (Latest)"]
-    H --> S["SurfaceSource: audio.*"]
+    AppKit["AppKit events, display link, main run-loop timers"] --> Page["Main actor: Host, WindowHost, TurnQueue, engine, services and spec driver"]
+    Page -->|"Request and task identity"| HTTP["URLSession delegate queue"]
+    HTTP -->|"Task identity and encoded bytes"| Page
+    Page -->|"FileEntry and job parameters"| Files["File job queue"]
+    Files -->|"Job identity and byte outcome"| Page
+    Page -->|"JobOrder: bytes and SentHandles"| Worker["Worker coroutine: Roc instance and handle table"]
+    Worker -->|"WorkerReply: status, bytes and SentHandles"| Page
+    Metal["Metal callbacks"] -->|"Sendable result or frame timing"| Page
+    Audio["Audio render callback"] -->|"Sample buffers read by the analysis worker"| Analysis["Audio analysis"]
+    Analysis -->|"Snapshots read on the main actor"| Page
 ....
 
-Graph:: One `AVAudioEngine` with an `AVAudioPlayerNode`, an `AVAudioUnitEQ`
-and the main mixer, connected at the source's own format, so the EQ and the
-measurements run at the source's rate and the mixer converts to the
-output's. A source of another format gets a fresh engine, player and EQ
-(with the same settings), so node times start at zero again and nothing the
-old graph scheduled can reach the new one.
-Loading:: `Load` copies the file's entry, and `LoadAsset` resolves its path
-with the asset lookup (`Assets.lookup`, the one `Ui.asset_image` uses, here
-reporting rather than stopping on a name outside `assets/` or a missing
-file); either opens the file as an `AVAudioFile` on the file jobs' queue, off the main thread; the result hops back with
-`DispatchQueue.main.async` and is kept only if no later command superseded
-it. Core Audio's status codes name the error (`typ?` and `fmt?` are
-`Unsupported`, anything else `Corrupt`).
-Generations:: Every load, seek, stop and restart is a new generation. Each
-scheduled segment's `.dataPlayedBack` completion captures its generation and
-hops to the main thread, where it ends the source only if that generation is
-still current and has not ended: an old completion, such as the one
-`AVAudioPlayerNode.stop` fires for the segment a seek replaces, is dropped,
-and `Ended` is sent once.
-The timeline:: The position is the player's own timeline (`playerTime(forNodeTime:
-lastRenderTime)`, which a pause holds) after the segment's start frame; while
-paused or stopped it is the cursor the host keeps. A seek stops the player,
-schedules the segment from the target frame, and starts it again only if it
-was playing. The player always starts at an explicit node time (the last
-render time plus 2048 frames under a real output, about 46 ms at 44.1 kHz),
-so the tap knows where every rendered frame sits on the source timeline
-without asking the player.
-Analysis:: An opt-in tap on the EQ's output while a consumer holds it: an
-`Audio.analysis` subscription, or a native source sampled within the last
-second. The tap is a render notification on the EQ's audio unit
-(`AudioUnitAddRenderNotify` on `AVAudioUnitEQ.audioUnit`, AudioToolbox), so
-each render cycle's buffer, 512 frames on most outputs, arrives on the audio
-render thread as soon as it is rendered, after the EQ and before the main
-mixer's volume. AVAudioEngine's `installTap` was the first tap: it delivers
-100 ms chunks whatever buffer size is asked for, so its newest data was up
-to a chunk old and a 5 ms click often never reached a measurement at all
-(see Timing). An `AVAudioSinkNode` would need a branch of the graph of its
-own and serves only an engine rendering to a device, not the manual clock.
-The notification, called before and after each render, takes only the
-post-render call of bus 0 with a valid sample time, and copies the buffer
-list's channels (read directly, not through the CoreAudio overlay's
-wrapper) into a ring of 32 preallocated slots of up to 8192 frames and 2
-channels, then returns: it tries the ring's `os_unfair_lock` a bounded
-number of times and never blocks (a buffer that finds it held is dropped),
-allocates nothing, calls nothing of AVFAudio's (asking the player from the
-render thread deadlocks against `AVAudioPlayerNode.stop` on the main
-thread), and overwrites the oldest slot when the worker is behind. It also
-keeps each buffer's render stamp (its node sample time and host time) in a
-preallocated ring of 2048. A worker `Thread`, looking every millisecond,
-takes slots, keeps a rolling 2048-sample window, and every 512 samples
-measures it with Accelerate (`vDSP_measqv`, `vDSP_maxmgv`,
-`vDSP_hann_window`, `vDSP_ctoz`, `vDSP_fft_zrip`, `vDSP_zvmags`): levels,
-24 band energies (each band takes the share of every FFT bin its range
-overlaps, so the bands narrower than a bin below about 160 Hz still read
-the energy there) and the waveform. A snapshot (generation, window-centre
-frame, levels, bands, a 32-point envelope and a 1024-point waveform, mixed
-and of each of the first two channels) goes into a history of 128 (about
-1.4 s at 48 kHz) under its own lock, which readers copy. A new generation
-clears the ring and the history. The last consumer's going removes the
-notification and stops the worker.
-Publication:: The status and the snapshot for now are emitted on timers at
-the smallest interval their subscribers asked for, only while playing, and
-on every transport change. A native consumer samples the history directly
-(`AudioSurfaceSources`): `latest(at:)` takes the snapshot for the frame's
-time (see Timing), and every transport change calls
-`SurfaceSources.changed` for the `audio.*` names. None of this runs Roc off
-the main thread or waits on a consumer.
-Timing:: A frame shows the sound heard when it reaches the screen.
+. *The main actor owns the page.* `Host`, `EngineInstance`, nodes, views,
+  service handlers and the spec driver use `@MainActor`. At startup
+  `ServiceRegistry` assigns one handler to each request kind. Unknown or
+  duplicate kinds are fatal errors.
+. *A turn is synchronous.* Engine entry points, `Host.send`, `apply`,
+  `sync` and service entry points have no suspension points.
+  Layout runs after command application and can synchronously dispatch an
+  event.
+. *Events run in the order in which they are sent.* `Host.send` finds an event's
+  engine node, handler and payload, and gives it its
+  place in `TurnQueue` at once. It runs immediately only when no turn is
+  running and no older event waits. A callback that AppKit has to leave
+  first uses `EventOrder.nextTurn`, which delays the turn and keeps the
+  place. A grid's click or key is complete only when AppKit returns from it, and
+  the grid then sends it at once. `Host.post` is not for input, because later
+  input could overtake it there. Only dropped files use it, on
+  purpose. What must follow some input, but is no turn, goes into the same
+  queue as a step with `Host.afterInput`. What a step sends runs at once, in the
+  step's place. While AppKit has yet to return from the callback that queued a
+  step or a `nextTurn` event, further input only joins the queue. The host
+  drains the queue after every turn, before posted work and
+  before it handles the next key or mouse press. A press runs only input that
+  waits. The answer of a service stays behind it, because it could move what
+  the person has just aimed at. Nothing runs inside a turn,
+  even from the run loop of a menu, a drag or a panel. The app exits only
+  when nothing in the queue can run. Once it is about to exit, those last turns open no
+  alert, sheet or popover, because nobody could answer it.
+. *Answers that follow one another share a turn.* See <<shared-answers>>.
+. *A gesture can wait for a row or a decision, and holds its window.* A `table_list` sends the
+  row's position at once, loaded or not, and has the answer in the same turn. A `paged_list` sends it at once
+  too, but its app can need a job to decide it. In a tile grid only
+  the row can say what a click or an arrow key means. When the row has not
+  loaded or the app has not decided, the gesture keeps its place in `TurnQueue`, as a step that waits
+  (`host/app/WaitingGestures.swift`). What else the person does in that window stays
+  behind it, because it can depend on what the gesture selects. The answers of
+  services, the list's request for rows, and the input of other windows pass.
+  They can open and end a shared turn, and the gesture keeps its place.
 +
---
-* *When the frame is seen.* A display-paced surface's frame is drawn for
-  its display link's `targetTimestamp` plus the median, over its last 31
-  frames, of how far after their target Metal presented them
-  (`CAMetalDrawable.addPresentedHandler`'s `presentedTime`), within 0 to
-  100 ms; Core Graphics, which has no presented time, adds nothing. The
-  shaders' `time` and `dt` count in the same times, so the picture's motion
-  keeps the same timebase. A frame due while one presented frame has not yet
-  reached the glass is skipped, so the layer never queues a second frame:
-  queued, every later frame appeared a refresh or two after its target
-  (33 to 67 ms in the first measurements), and the picture lagged by as much.
-* *What is heard then.* The newest render stamp says that the EQ node's
-  frame `n` leaves the output at its host time plus the output latency, so
-  the frame heard at time `t` is `n + (t - latency - visual offset - host
-  time) * rate`, placed on the source timeline by the player's known start.
-  The output latency is the larger of AVAudioEngine's
-  `outputNode.presentationLatency` and Core Audio's device latency plus its
-  first output stream's latency (`kAudioDevicePropertyLatency` and
-  `kAudioStreamPropertyLatency`, read with `AudioObjectGetPropertyData`):
-  on an M2 MacBook Air's speakers the first is 1.5 ms and the second
-  21.2 ms (a 1.5 ms device latency and a 19.7 ms stream latency), so
-  `presentationLatency` alone would show the picture 20 ms early. The
-  safety offset and the IO buffer come before the time stamp, so neither
-  is added. Under the manual clock, with no host times, it is the frame
-  rendered to.
-* *Which measurement.* The snapshot whose window *ends* at the frame heard
-  (its centre half a window, 1024 frames, earlier), the nearest of the
-  history. A meter shows what has been heard; a window centred on the
-  playhead holds the next 21 ms too, and a click would flash before it
-  sounds, which viewers tolerate less than a picture that trails.
---
+A click, a drop or a command of the app keeps the target that it had, and counts as
+  `input-ignored` when that has gone. A key waits as it is, and has no target
+  yet. When its turn comes, the host gives it to the window as if the
+  person pressed it then, and sets aside what is behind it until all that
+  the key started has run. So Tab moves the focus before the next letter
+  goes to a field, and the text shows only then. When the person clicked
+  elsewhere after the key, the key still goes where the focus was before.
+  What comes after the click goes where the person clicked, even when the key
+  has moved the focus since. A key also goes to a sheet, an alert or a window that the
+  input just before it brought to the front, or to the window below one that has closed,
+  even when nothing had to wait. A key that is older than the moment in which the focus moved, because
+  its control had gone, is not for the control that has the focus now, unless a click, a Tab or a `Focus` command chose that one.
+  `KeyFocus` compares the time of the event with that moment, so the rule holds also for a key that came during a long turn, and
+  an event without a time counts as new. `MissedKeys` applies such a key to a copy of the text that has gone, and a
+  sheet shows the copy if it has changed, once the keys that wait have had their turn. Dictated text that waits for a field that
+  has gone comes in the same sheet. Once the person works in another window, a key that they
+  pressed before that belongs to the window that they saw. It acts there, also behind
+  a sheet, and never on what the person has clicked or is typing since. A command key finds
+  its menu item's target there too. When that window has closed, the key counts as
+  `input-ignored`. An open label keeps its edit while an older key of its window runs, so the
+  app hears the text once, when the person ends the edit. A menu command whose window has closed counts as
+  `input-ignored`, because the person chose it for what that window showed. The rule for all of these is that the app hears
+  what it would hear if every row had been loaded.
+  A menu command that acts on the focus or on what is selected, such as *Paste*, *Undo* or a service,
+  waits as a key does, and one for the app or the window runs at once.
+  *Paste* reads the clipboard in its turn, so it pastes what a *Copy* that waits before it copied.
+  Text that no key types, such as dictation, shows at once.
 +
-The harness (`host/AVTiming.swift`, xref:apps.adoc#av-sync[Measure
-audio/visual sync]) measures the result end to end on the real clock. On an
-M2 MacBook Air (60 Hz) with its speakers, playing a click every 500 ms
-through the visualizer's Sync Test:
-+
-[cols="2,1,1,1,1",options="header"]
-|===
-| Pipeline | Clicks flashed | Mean | 95th percentile | Window lag
-| `installTap`, nearest window centre to the render position | 0–1 of 13 | +86 to +131 ms (when one flashed) | – | 66–91 ms
-| render notification, same choice | 13 of 13 | +1 to +30 ms | 10 to 46 ms | 14–43 ms
-| render notification, the frame drawn for when it is seen, the window ending at the sound heard then, one frame queued at most | 90 of 91 (7 runs; the one missed as the screen locked) | +7.9 ms (runs +6.8 to +10.4) | 10.4 ms (largest 21.2, earliest +4.3: none led) | 21–22 ms
-|===
-+
-The window lag is how long after its window's centre was heard each frame
-was seen: half a window, 21 ms, is the least the window-end choice allows.
-Frame pacing holds with the shaded presets too: the visualizer's
-`tests/specs/av-pacing.scm` plays the starter's song through each of the twelve
-for three seconds in a 1400 × 860-point window at the display's backing
-scale (2), and on that Mac every one drew 191–195 frames with no refresh
-missed and none skipped, frame time 16.7 ms at the 50th and 99th
-percentiles, and a GPU time a frame of 1.4–3.2 ms (50th percentile) and
-2.0–3.5 ms (99th).
-The offsets fall a refresh apart (16.7 ms), since a run's clicks keep one
-phase against the display. A measurement trusts the system's times; what a
-camera sees is checked by hand before a release
-(xref:contributing.adoc#av-sync-by-hand[Audio/visual sync by hand]).
-The manual clock:: A spec's `(audio-clock manual)` enables
-`enableManualRenderingMode(.offline)` at 48 kHz stereo: nothing plays to a
-device, and only a `(render MS)` step advances the clock, in 1024-frame
-renders. The render notification runs within each render, so after each
-one the host waits while the ring is all but full, unless a spec stalled
-the worker, and at the end until the worker has measured everything. The
-waits have no deadline, and offline the tap takes the ring's lock rather
-than only trying it, so every buffer rendered is measured however slow the
-machine, then the host publishes. A worker that takes no chunk for 60 s
-has stopped, which is fatal.
-`.dataPlayedBack` completions do not fire in this mode, so a render that
-reaches the end ends the source itself, through the same generation check.
-The node times follow from the frames rendered, so every spec
-reports the same on every run.
-Teardown:: quit and reload stop the player, remove the tap, stop the worker
-and the engine, and forget the file.
+The wait lasts as long as a request that loads the row is open: one
+  that began in the turn where the list asked, or in a turn in which such a
+  request was answered or cancelled. No other request or timer holds the
+  gesture. A timer that only starts itself again doesn't count, and neither do subscriptions,
+  such as a clock. An answer that loads rows shares its turn only with others that do, so what
+  another answer begins isn't taken for a load. When none is open any more, the gesture runs with its row, or
+  counts as `input-ignored` without it. When the list leaves, it
+  counts too. When the order, the total or the question changes, a click
+  counts, and an arrow key goes on from the selected row. There is no time limit in the host for a row. An app that wants one
+  sets the timeout of its job. The wait for a decision ends in the same way, with two differences. An app can do one
+  job at a time, and ask for the gesture only once an older job has ended. So when the gesture's turn began no
+  request, it waits for every open request that ends by itself, and for what those lead to. A stream, a subscription,
+  a timer, and a request that waits for the person, such as a file panel or the permission dialog, don't count.
+  A handler declares each of its kinds as `byItself` or `byPerson`, so none is forgotten. And after five seconds the input goes on in any case, because a job that never
+  ends must not leave the window deaf. That limit is for the window: the list doesn't wait again until an
+  answer has come. `gesture-overdue` counts it. A command then finds that the selection still waits.
+  Closing the window and quitting end the wait first,
+  and deliver what stands behind it. So do the keys for both. The
+  keys that hide the app or minimize the window work at once too, and leave the rest waiting.
+. *A removed node has no input.* The engine reuses node ids. When a batch
+  removes a node, the host takes the events for it out of the queue, so they
+  cannot reach the node that gets its id. `Host.ignore` records each one as
+  xref:captures.adoc#capture-sync-work[`input-ignored`] and in the log.
+. *Waiting happens at the edges.* URLSession delegates run on a private
+  serial queue and use `MainActorFIFO` to deliver progress and results
+  in order. Worker replies use the same queue. File reads post
+  their result there from their own queue, which wakes the main thread once. So
+  do the digests of a request that are ready together.
+  A timer sleeps off the main thread and does the same.
+  A main-loop callback uses `MainActor.assumeIsolated` when its declaration
+  requires `@Sendable`. A delegate delivered on a background XPC queue
+  belongs on a nonisolated helper.
+. *The page counts deferred work.* Each `Host` owns a `Pending` on the
+  main actor. `Host.post` counts a callback until its body returns or the
+  page drops it. This includes callbacks posted by another callback.
+  `Requests` counts each worker job, file read and digest until delivery or
+  cancellation. Writes of stored and saved files, audio loads and workers finishing after
+  cancellation hold separate pending claims. Timers and subscriptions have
+  no pending-work claim.
+  A held effect needs a spec step to answer it and has no claim.
+  `host/core/HeldEffects.swift` owns each request's state and its staged
+  reply. The registered service decodes the request and checks grants
+  before handing it to `HeldEffects`. An advance takes a snapshot of
+  due effects, then delivers one framed reply at a time. Each delivery
+  can cancel a later effect. New timers wait for the next advance.
+. *The spec driver waits between turns.* Before a step it waits for posted
+  work, forces layout and checks again in case layout posted more work or
+  a reload replaced the page. `(await-work)` also waits for requests, for
+  handles that close and until `MainActorFIFO` is empty, so for a worker's
+  message that is on its way too. It has a 30-second deadline on
+  `ContinuousClock`. `Pending.isSettled` alone decides whether anything is
+  left. Each suspended waiter has a unique id. Completion, cancellation and
+  retirement remove the waiter before resuming it, so only one can win. On
+  waking, the task asks again. This also covers work posted after that removal.
+. *A nested loop runs what was posted before it.* The run loop takes all its
+  blocks before it runs the first. An alert that opens in one of them would hold
+  back the others until it closes. So `MainActorHop` keeps the callbacks in a queue
+  of its own, and each block runs the first that waits. A callback can therefore
+  begin before the one ahead of it has returned, if that one runs a loop.
+. *Ordered callbacks share a queue.* Separate tasks can inherit different
+  priorities. Their creation order does not guarantee delivery order.
+  `MainActorFIFO` appends startup opportunities, service answers, timers that are due,
+  opened audio files, the end of playback,
+  list and shader events and Metal timing callbacks under a mutex. One scheduled task takes the
+  pending batch and releases the mutex before invoking any callback. Jobs
+  posted during delivery wait for a later batch, even if a callback runs
+  a nested event loop. A task runs at least one job and starts no other after
+  8 ms, half a frame, which includes the turns and layout of its jobs. Every task
+  begins with a message of its own on the main run loop. A block would not do,
+  because the loop can run several blocks between two messages. The loop serves one message
+  in each turn and serves its ports in turn, so input that is in that loop's queue waits for the task that is
+  running and at most one more: 16 ms and the last job of each of the two. The
+  count starts when the input reaches the loop. AppKit can also draw between two
+  tasks, and drawing isn't part of the 16 ms. Apple
+  doesn't promise that a port set serves its ports in turn. The host test
+  `MainActorOrderTests.inputWaitsForTwoPassesAtMost` fails if it stops doing so,
+  and `steadyAnswersLeaveInputItsTurn` does the same while a worker keeps
+  answering. Input that waits for an AppKit callback to return runs at the end of
+  the next task at the latest, whatever the jobs of that task do.
+  The number of answers doesn't change the wait. The 8 ms also cover the end of
+  the turn that the answers share: the task stops earlier by what the last such
+  end took, but by no more than 4 ms. So a first large group can go over the 8 ms
+  by its own update and layout, and the next one is smaller. One long job does delay input,
+  and a run lists its turn as over its time target. Steady input never keeps the
+  answers waiting. A delivered event still enters `TurnQueue` through
+  `Host.send`.
+. *Only Sendable data crosses queues.* That includes bytes, `FileEntry`,
+  job orders and outcomes. `RocList` and `RocBox` stay with their instance.
+  Each instance has its own handle table. The
+  xref:conventions.adoc#the-models[handle table model] checks the lifetime
+  of a slot across release and the end of the turn.
+. *Synchronous callers share protected state.* The temporary-file registry
+  uses `Synchronization.Mutex`. The registry of page handle addresses is
+  a chain of reusable slots with atomic links and addresses. A slot stays
+  registered for the lifetime of the page's handle storage, so a worker
+  can reject a page address during `roc_dealloc` using atomic reads.
+  The halt and cancellation flags also use `Synchronization.Atomic`.
+  Workers release locks before entering Roc.
+  The real-time render callback must never spin or wait.
+. *Main-actor cleanup is explicit.* On the macOS 15.0 floor, `deinit` is
+  nonisolated. Quit, reload and view removal call synchronous teardown
+  methods to cancel work, invalidate timers and detach from AppKit before
+  releasing the owner.
+. *A running turn tracks its own requests.* HTTP flights, the worker pool
+  and a spec's held effects live on the main actor. `CANCEL` changes
+  their bookkeeping before the next command in the batch. Completions
+  check they still belong to the tracked request before calling
+  `Host.answer`.
+. *Workers stay synchronous and nonisolated.* Each worker runs Roc and its
+  hosted calls on its own stack, and returns bytes and file entries to the
+  page. See xref:architecture-services.adoc#workers[Workers] for the
+  instance lifecycle.
 
-[#workers]
-== Workers
+`Host.send` enters a turn through the queue and drains after it, in arrival
+order. Startup acknowledgment goes at the front of the queue after
+layout finishes. Mount and files-kind turns use `sendDirect`. A files-kind turn that arrives
+while another turn runs posts itself for later. Direct turns leave
+queued events for the next ordinary send. Retiring the queue discards
+all pending events and drops future sends.
 
-A task's job (`FX` 8, roc-signals design.md "Workers" and "Prepared
-state") runs in a _worker instance_: the app's own compiled module, entered
-through `roc_engine_work`, `roc_engine_prepare`, `roc_engine_ask` and
-`roc_engine_forget` on a worker thread (`host/Workers.swift`). The page's
-instance never runs a job, and a worker instance never mounts.
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Applying : send / beginApply
+    Idle --> Applying : sendDirect / beginApply
+    Applying --> Applying : send queues an event
+    Applying --> Applying : sendDirect defers
+    Applying --> Draining : endApply after send
+    Applying --> Idle : endApply after sendDirect
+    Draining --> Draining : acknowledge queues first
+    Idle --> Idle : acknowledge after a direct turn
+    Draining --> Applying : drain an event / beginApply
+    Draining --> Idle : drain finds the queue empty
+    Idle --> Retired : retire
+    Applying --> Retired : retire
+    Draining --> Retired : retire
+    Retired --> Retired : drop further sends
+....
+
+[#shared-answers]
+=== Answers that follow one another share a turn
+
+The host gives each answer of
+a service to the engine with `collect`, in the order of the queue. Its handler
+runs, and nothing is drawn. `settle` ends the turn: the engine updates once
+what all of them wrote, and the window has one layout pass. A task of
+`MainActorFIFO` settles after its last answer. Anything else that needs a turn
+settles first and then has its own, so a click keeps its place among the
+answers. When an answer cancels the request of a later one in the same turn,
+the engine drops that one and the host records it as cancelled. In a spec each
+answer has a turn of its own, because which answers are ready together depends
+on the Mac. Only the last report of a request shares the turn of its answer. A service posts an answer with `context.postAnswer`, which leaves the
+turn open. One answer ends it first: that of `Engine.environment`, because it
+reads the app's storage, and what earlier answers wrote there has to be applied.
+A group also ends early when the page has no room for the handles of its next
+answer. The handles that its handlers let go are free after that, so no answer is
+lost because others came with it. An answer that comes while an AppKit callback has left something in
+the queue only takes its place, and runs when the callback has returned.
+The answers that `(hold-answers)` held share turns, and so
+do the intervals of one `(tick-interval MS)`.
+
+A person notices at most this. A click or key waits for the task that is running
+and one more, however many answers wait: 16 ms, the last job of each and what the end
+of a first large group takes over its 4 ms. An answer waits for the answers before
+it and for the end of its own group, which is one task. Input comes between the tasks, one message
+at a time, so it can't hold the answers up.
+
+[#the-recorder]
+== The recorder
+
+The main thread reads the recording option after applying the bundle's
+development policy and before launching the spec driver. With `signposts`
+it installs one `OSSignposter` before starting any worker. The trace
+shares the recorder's turn, layout, worker job and surface frame
+boundaries. Scoped intervals end on the thread that opened them. Worker
+intervals surround the guarded call so a jump to its C guard still
+returns through the interval's Swift `defer`. The metadata contains
+only numeric IDs, counts and a turn kind (1 mount, 2 event, 3 handles,
+4 effect answer, 5 opportunity, 6 private). A paired capture supplies
+the turn ID and the worker job key. With `signposts,to=none` the host
+skips the recorder, its buffers and its thread.
+
+For a SQLite capture the host reserves a new private file and starts
+`roc-observe`. That thread opens the file,
+checks SQLite threading and WAL support, creates the schema and answers
+the launcher. The main thread publishes a session once, before any
+worker starts. When recording is off, a record point checks a nil
+reference. Reload keeps the session and adds a notice. A reused single window
+keeps its ID. Reopened document windows receive new IDs.
 
 [mermaid]
 ....
 flowchart LR
-    Page["page instance (main thread)"] -- "FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
-    Pool -- "JobOrder: bytes + FileEntry" --> W1["worker thread 1: instance, heap, handle table"]
-    Pool -- "JobOrder" --> W2["worker thread 2 …"]
-    W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
-    Pool -- "result tag 10 / 11 / 7 through Host.send" --> Page
+    UI["Main thread"] --> Active["Active 8 MiB buffer"]
+    Workers["Worker threads"] --> Active
+    Active -- "swap under one mutex" --> Draining["Draining 8 MiB buffer"]
+    Draining --> Writer["roc-observe"]
+    UI -- "full" --> Pool["64 KiB detail chunks"]
+    Workers -- "full" --> Pool
+    Pool -- "up to 4 MiB per batch" --> Writer
+    Writer --> DB["SQLite and WAL"]
+    Audio["Audio callback"] -. "when instrumented" .-> Ring["4,096-slot SPSC ring"]
+    Ring -. "drain off the render thread" .-> UI
 ....
 
-=== Instances, heaps and threads
+A tick brackets mount or delivery and the turns it drains. A turn
+brackets the engine call and its batch, including handle-bearing calls.
+The tick totals window updates separately from command application.
+A synchronous callback during layout can open a nested tick. The host
+restores the enclosing tick and turn on return. The writer inserts a
+provisional parent when a batch ends before a turn's tick closes. The
+closing record fills in its totals, even across transactions.
 
-Each worker thread holds one instance at a time, and an instance is three
-things only that thread touches:
+The summary lane uses a little-endian frame, up to 64 KiB with its
+header. It assigns the sequence and appends under one `pthread_mutex_t`.
+A writer swaps the buffers under that mutex, broadcasts on the shared
+`pthread_cond_t` and releases the lock before doing any I/O. It writes
+one transaction per batch through prepared statements. The connection
+uses WAL with `synchronous=NORMAL`, a 250 ms busy timeout and
+`checkpoint_fullfsync=OFF`. A reader can inspect committed batches
+during the run. A sudden loss of power can cost recent commits. The last
+commit is followed by a change to `journal_mode=DELETE`, because a file in WAL
+mode cannot be opened to read without its log.
 
-Its heap:: Every allocation Roc makes on that thread. `roc_alloc`,
-`roc_dealloc` and `roc_realloc` are process-wide symbols; each looks up the
-calling thread's `WorkerContext` (`pthread_getspecific`, set only by worker
-threads; nil on the main thread, which keeps the plain allocator). A worker
-allocation carries a 32-byte link before what Roc sees (previous, next,
-size, header size), so the instance's live allocations form one list that
-can be freed at once.
-Its handle table:: A `HandleTable` of 64 `Box(U64)` slots, like the page's.
-`roc_dealloc` on a worker thread offers an address to that thread's table
-only, and a page handle reaching a worker is a fatal error.
-Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
-thread passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
+When the active buffer fills, the default policy counts a drop and its
+sequence range. With `lossless` a producer signals the writer and waits
+in a loop. The condition wait releases the mutex atomically, so a swap
+cannot go unnoticed between the check and the wait. The writer takes
+no host lock, calls no AppKit and needs no main-thread hop. Even if a
+producer holds a host lock, the writer can always swap. The writer
+runs at `.utility` by default and `.userInitiated` under `lossless`
+to reduce priority inversion. Waiting can delay a frame or worker
+reply. An AppKit frame delivery on the main thread waits like any
+other turn.
 
-Roc's reference counts are not atomic, and never need to be: no Roc value
-is reachable from two threads. A job crosses to the worker as a `JobOrder`
-(the payload bytes `name:str input:rest`, and the job's files as
-`FileEntry` values: a path and a size); the worker builds the Roc lists and
-mints its own handles for those files on its thread. The answer,
-`n:u32 (token:u64)*n output:rest`, is copied out, the instance's tokens
-resolved to `FileEntry` values, and the Roc list released, all on the
-worker thread; the main thread gets bytes and `FileEntry` values and mints
-the page's handles when it delivers result tag 10 through
-`roc_engine_files` on the effect node (with no files, through
-`roc_engine_event`). When the page has no free slots for an answer's files
-the job is `WorkLost(ResourceLimit)` and nothing is minted.
+At `full` detail, commands and sampled Roc allocations use a second
+lane. The main thread and each worker append to their own 64 KiB chunk
+without a lock. Exchanging chunks takes the pool lock. The pool grows
+on demand and reuses chunks after commit. A tick or a worker job can
+end with a partial chunk. Flushing it makes those records visible even
+if the worker then sits idle. In `lossless` mode the last chunk in a pool
+of otherwise producer-owned chunks goes straight to the queue after its
+first record. This leaves the writer something to drain even when more
+threads than chunks need space. A waiting producer owns no chunk and
+releases the pool lock while it waits.
 
-Each worker thread has a 64 MiB stack (reserved, not committed): a job
-recurses through the payload codec, up to 128 levels of the app's data, and
-a secondary thread's default stack is 512 KiB.
+The writer takes the summary buffer first, then up to 64 queued chunks.
+It counts each chunk's 64 KiB of storage, including unused space. More
+than 4 MiB queued raises the writer to `.userInitiated` until it catches
+up. With the default drop policy, exhausting this pool costs detail rows
+and leaves the 8 MiB summary buffer available. The writer builds
+`allocations_by_address` at a clean finish so inserts during the run
+need no address index updates. A crash can leave it pending.
 
-=== The pool
+A deterministic sample pairs a block's start and end without a live
+address table. For requests below 64 KiB, shift the address right four
+bits and multiply by `0x9e3779b97f4a7c15` with 64-bit wraparound. Keep it if the
+high 32 bits are below `floor(4294967296 / rate)`. Larger requests always qualify. The page stores the requested
+size before the payload, as a worker already does. Reallocation weighs
+the new and prior block separately so a move or size change can enter
+or leave the sample.
 
-`WorkPool` (main thread only) holds the worker slots, the jobs waiting for
-one, and every job in flight by id, as `Host.flights` does for HTTP.
+Signal handlers never record. The writer and any sampler must use
+the nonwaiting path. The audio render callback never calls the
+recorder. For a model that needs audio events, the handoff is a
+preallocated 4,096-slot single-producer, single-consumer ring with
+acquire/release indices. The render side only posts. A full ring
+increments an atomic drop count even in waiting mode. The consumer
+must report that gap and mark the family partial, ordering events at
+drain time. The current capture families require no render events.
 
-Size:: One worker per core but one, from 1 to 8:
-`max(1, min(8, activeProcessorCount - 1))`. The main thread keeps a core for
-AppKit and the page's turns, so a full pool never starves the UI; 8 is
-roc-signals' default `maxWorkers`; the engine's in-flight bound (32 by
-default) bounds the queue. Workers start when a job needs one. `ROC_WORKERS=N`
-sets the size, as does a spec's `(worker-pool N)` setup.
-Placement:: As roc-signals' pool: a job of a preparation's task runs on an
-idle worker that holds its state (`ask`), or waits for a busy one that does;
-any other job takes an idle worker holding nothing, a new worker while the
-pool has room, or the least recently used idle holder, whose state it
-replaces (`prepare`). A state is keyed by the preparation's name, its input
-bytes and the page tokens and ranges of its files; when the page releases
-one of those files every state keyed on it is let go (`forget`).
-Stale answers:: The main thread decides whether an answer exists. A reply
-counts only from a worker still in the pool, for the job it was given, and
-enters Roc only while the job's id is still tracked by that job; `CANCEL`, a
-timeout and teardown untrack the id first.
-Cancellation:: `CANCEL` of a waiting job drops it. A running job with
-`on_cancel: Stop` has its worker stopped: the slot leaves the pool at once
-(a new worker takes its place when a job needs one), the thread's stop flag
-is set, and the job unwinds at its next allocation or hosted call. With
-`on_cancel: Finish` the job runs on and its answer is dropped, so the worker
-and its prepared state are kept, until its timeout or ten minutes after it
-was performed, when its worker is stopped. `on_dispose` is the engine's and
-does not reach the host.
-Timeouts:: A main-thread `Timer` per job (`timeout_ms`, capped at 600 s):
-the id is untracked, the job dropped or its worker stopped, a finishing one
-included, and `Timeout` (tag 7) delivered.
-Teardown:: `Host.stop` stops every worker and drops every job; nothing is
-delivered after it, and the temporary files builders wrote are removed.
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> Off
+    Off --> Recording : file and writer ready
+    Recording --> Stopping : quit, fatal error, limit or failure
+    Stopping --> Final : final transaction or writer failure
+    Final --> [*]
+....
 
-=== Containment
-
-Every call into a worker instance goes through a guarded call that
-glue/SwiftGlue.roc generates (`Roc.workForHostGuarded` and so on): a C
-function, `roc_guarded_<symbol>`, that takes a jump point with `_setjmp` and
-calls the Roc symbol directly. Anything that must end the call
-`roc_guard_unwind`s (`_longjmp`) back to it from the runtime symbol or
-hosted function that met it:
-
-* `roc_crashed`: the class from the message (`contract:`, `resource_limit:`,
-  otherwise `app_crash`), and up to 512 bytes of it;
-* `roc_expect_failed` (`expect_failed`), and an allocation that fails
-  (`out_of_memory`);
-* a job holding more than 64 handles (`resource_limit`), or a builder whose
-  temporary file cannot be written (`executor`);
-* a stop request (no class: the job's answer was already dropped).
-
-The thread then frees the instance's whole heap, drops its prepared state
-and replaces its handle table, so the next job runs in a fresh instance on
-the same thread (a stopped thread ends instead). The job is answered
-`WorkLost(class)` (tag 11), and `roc worker fault [class] in task "…": …` is
-printed. The page's instance and every other worker are untouched.
-
-Why unwinding is safe::
-+
-. *Only the abandoned call's own state is skipped.* The frames between the
-  jump point and the unwind are Roc's and the one runtime symbol or hosted
-  function that unwinds. Roc frames own no resources but heap allocations,
-  which are all in the instance's list and are all freed; Roc code takes no
-  locks and touches no shared mutable memory (its constants are static data,
-  never written). The host frames that unwind hold no lock and no Swift
-  access in progress; at worst a Swift temporary's release is skipped, a
-  leak, never corruption. The jump point's frame is C, never inlined into
-  Swift.
-. *Nothing outside the instance can refer to what is freed.* No Roc value
-  crosses threads, and the handle table, the only host structure Roc
-  pointers reach, is replaced with the heap. Files the instance's handles
-  named are `FileEntry` values; a builder's temporary file is removed when
-  the last entry naming it goes.
-. *An unwind happens only inside a guarded call on its own thread.* Each
-  path checks the context's `inCall` flag; outside a call (a host bug) it
-  stops the app instead. The page's instance has no context, so a crash
-  there still stops the app, as before.
-. *A stop never interrupts the host.* The stop flag is read only where the
-  host already is (an allocation or hosted call), before it does anything,
-  so a stop never lands inside `malloc` or a file write. The cost: a job
-  that computes without allocating or calling an effect runs on until it
-  next does or ends; its worker has already left the pool, so it holds no
-  slot and its answer is dropped.
-
-=== Hosted effects
-
-The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
-`Files.roc`) run synchronously on the worker thread, inside the job's call:
-`read` reads a range of a file the job holds into a fresh list (empty when
-the file can no longer be read), `size` gives a file's size, `mint` a fresh
-handle, and a builder (`open`, `append`, `append_file`, `finish`) writes a
-temporary file in `TMPDIR`. `append` counts against the job's output bound
-(256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
-`append_file` and `start_from` copy the file's range and do not count.
-`finish` makes the builder a file the answer may hold. Every builder a call
-opened is closed when it returns (status 3 afterwards). Called outside a job
-(on the page's instance) any of them is a contract error that stops the app.
-
-== Glue
-
-`glue/SwiftGlue.roc` writes everything the host needs to cross the ABI:
-
-* `roc_swift_abi.h`, the Swift bridging header. Swift can call C functions
-  only through a header clang imports; `@_silgen_name` uses Swift's calling
-  convention, not the C ABI. The header declares `RocList` and `RocBox`, each
-  record a provided procedure returns, the runtime symbols and the provided
-  symbols. Record fields, padding and `_Static_assert`s of size, alignment
-  and every offset come from the compiler's committed layout facts.
-* `RocGlue.swift`:
-** `RocList.ownedBytes` / `.bytes` / `.empty`, which encode a Roc list exactly
-   as Roc does;
-** for `List(Box(U64))` (the handles of a files-kind event): `RocBoxU64`, the
-   box's layout (refcount word just before the payload, and the address and
-   alignment Roc frees it with), and `RocList.ownedBoxesU64`, which builds the
-   list. A list whose elements are refcounted carries one more header word,
-   the element count, before its refcount (`allocateWithRefcount` in the
-   compiler's `src/builtins/utils.zig`), so its header is 16 bytes, not 8.
-   Every number comes from the compiler's layout facts (`is_refcounted`, the
-   element's and payload's size and alignment). The header exposes them as
-   `ROC_BOX_U64_*` constants, which the Swift helpers read, and checks them
-   against the C types with `_Static_assert`s;
-** one typed Swift function per provided procedure (`Roc.eventForHost(...)`),
-   with its ownership contract, and its guarded twin
-   (`Roc.workForHostGuarded(jump, ...)`), over the header's
-   `roc_guarded_<symbol>` C trampoline and `roc_guard_unwind`
-   (xref:architecture.adoc#workers[Containment]);
-** `RocList.releaseBytes()`, which releases a `List(U8)` the host owns (a
-   hosted function's argument, a returned answer) exactly as Roc decrements
-   one;
-** for the hosted functions: the C declaration of each `roc_task_*` symbol
-   in the header, the `RocHostedFunctions` protocol (one typed static
-   requirement each, `hostedRead(_:_:_:)` for `Hosted.read!`), and a
-   `@_cdecl` export per symbol forwarding to the host's `RocHosted`, which
-   must conform. The host never spells a hosted C signature.
-
-It covers only the shapes this platform uses (byte lists, opaque boxes,
-lists of boxes of an integer, integers, records of those, unit; a hosted
-function takes integers and byte lists and returns one of those or a box of
-an integer) and 64-bit hosts. It fails generation, naming the entry point or
-hosted function, on anything else. The list helpers were the point: the stock C glue
-leaves list construction to the host, and a hand-written list encoding is
-easy to get wrong (see xref:contributing.adoc#findings[Constraints to build with]).
-
-The glue serves both of the platform's architectures unchanged. Apple
-silicon and Intel Macs are both 64-bit and little-endian, with the same C
-layout of every shape above, and the Intel `roc` generates byte-for-byte the
-glue the Apple silicon `roc` does; the Intel CI job's `glue` stage checks
-that on every pull request.
-
-[#targets]
-== Targets
-
-The platform declares three Roc targets, each with its own `libhost.a`
-under `platform/targets/<target>/`, as Roc's target model expects: one
-host library per target, which `roc build --target=…` links with the app's
-object. They are `arm64mac` (Apple silicon), `x64mac` (Intel, x86-64-v3,
-which every Intel Mac that runs macOS 15 has) and `x64v1mac` (Roc's
-baseline Intel target, which `roc` picks on a machine whose CPU does not
-report v3, such as Rosetta or some virtual machines). The Swift host is
-compiled for each architecture with an explicit `-target`
-(`arm64-apple-macos15.0`, `x86_64-apple-macos15.0`), so either Mac builds
-both and the bytes do not depend on the machine; it uses no v3 instruction,
-so `x64v1mac` links a copy of the `x64mac` host. All three link against the
-one `targets/macos-sysroot`, whose stubs list both TAPI targets
-(xref:architecture.adoc#linker-inputs[Linker inputs]).
-
-The deployment target, macOS 15, is the oldest macOS an app runs on, and so
-its `LSMinimumSystemVersion`. Roc's linker writes `minos` 11.0 into every
-program, but Swift 6.2 compiling for macOS 15 references Swift runtime
-symbols, such as `_swiftImmortalRefCount` and
-`swift_getTypeByMangledNameInContext2`, that older macOS releases do not
-export, so an earlier macOS could not load the program.
-
-An app is universal by default. `macos.roc build` builds the app for `arm64mac` and for
-`x64mac` and joins the two programs into one fat Mach-O file (`cli/Universal.roc`),
-written byte for byte as `lipo -create` writes it, so that it needs no Apple
-tool and works on Linux and Windows too: a big-endian header, then each
-thin program at its CPU's page alignment, the Intel one first. Each slice
-keeps the ad hoc signature Roc's linker gave it, and macOS runs the slice
-for its own CPU. `LSArchitecturePriority` is left out: with both slices
-native, macOS's own choice is the right one. `macos.roc build --target
-arm64mac` (or `x64mac`), like a bare `roc build`, makes one thin program
-for one target, which `package` names `<name>-<version>-<target>.zip`.
-
-[#linker-inputs]
-== Linker inputs: no Apple SDK files
-
-Following roc-gui, the platform ships no Apple SDK material. Roc's linker
-links a platform's `targets/macos-sysroot`, the same one for every macOS
-target: minimal TAPI v4 `.tbd` stubs written only from the reviewed catalog
-`host/interfaces.json`, which records each library's install name and
-evidence and each symbol's own evidence (`host/PROVENANCE.md` states what
-may count as evidence and what is never read). Each stub lists both TAPI
-targets, `arm64-macos` and `x86_64-macos`, and the linker reads the slice
-of the architecture it links. The catalog (schema 3) names its targets in
-`tapi_targets`; a symbol only one architecture exports, such as x86-64's
-`objc_msgSend_stret` or `stat$INODE64`, names it in `only`, and its stub
-exports it for that target alone. The platform bundle carries these
-generated stubs, never an SDK file.
-
-The stubs are an external linker input with a release of their own, as
-roc-automation's "Publish linker inputs from a pull request" describes.
-`scripts/link_inputs.roc` (the `link-inputs` task) writes them, with the
-catalog, `PROVENANCE.md` and the licence, into a deterministic
-`link-inputs-macos.tar`, which serves every macOS target, and a
-`build-input-release.json` manifest that binds its SHA-256 and size (its one
-asset, `macos`) to the source commit and an input fingerprint (the catalog,
-the provenance statement, the licence, the producer's source and the
-tooling compiler). The producer workflow `link-inputs.yml` builds it twice,
-requires identical bytes, and links and runs every example against it on
-an Apple silicon and on an Intel Mac; the
-trusted publisher `publish-link-inputs.yml` (`actions/publish-build-inputs`)
-publishes it as `linker-inputs-sha256-<manifest digest>` and commits
-`link-inputs.lock.json` to the pull request. Every other build installs the
-archive the lock selects (`scripts/build.roc`, cached under
-`build/link-inputs-cache` and verified by size and SHA-256), and fails when
-the lock's fingerprint is not the checkout's. Before the first release, with
-no lock, the build generates the stubs from the catalog. After installing
-them it audits each `libhost.a` against what the catalog exports for its
-architecture: a reference the catalog does not own there fails the build,
-so adding one is a reviewed edit that names its library and evidence.
-
-The stubs have a second consumer: Roc's run mode. `roc main.roc` (and
-`roc run`, with `--opt=dev`, the default, or `--opt=interpreter`) links the
-host not with the app's object but with one of the compiler's own run shims,
-`libroc_machine_code_shim.a` or `libroc_interpreter_shim.a`, which load the
-program the compiler publishes into shared memory. Roc embeds both in the
-`roc` binary and extracts one for every run. Their system imports (file and
-mapping calls, futex waits, `dlsym`, `sys_icache_invalidate`,
-`_tlv_bootstrap` and a few others) are not the host's, so the catalog lists
-them as its own consumer, `run_shim`, each owned by a library with its own
-evidence like any other symbol. They are the imports roc-lang/roc's
-`src/machine_code_shim/archive_check.zig` allows a macOS shim, as the shims
-of 0.1.0 RC1 and the nightlies of November 2026 reference them. The build
-audits them as it audits the host: it carves the shims out of the `roc` it
-builds with (`LinkInputs.embedded_archives`, into `build/run-shims`), takes
-their `nm -u` less their own definitions and the `_roc_*` symbols the host
-and the compiler's generated objects supply, and fails on an import the
-catalog does not own or `run_shim` does not list; a `run_shim` name the
-shims no longer import is only noted, as another supported compiler's may.
-A `roc` embeds the shims of its own architecture, and they are audited
-against what the catalog exports for it: the Intel `roc`'s import the libm
-rounding functions (`ceil`, `floor`, `trunc` and their `f` forms) and
-`__bzero`, which Apple silicon's inline, so the Intel CI job audits them.
-The check's `examples` stage then runs the counter's first spec
-through `roc src/main.roc`, so a run mode the stubs cannot link fails the gate.
-
-Swift is compiled with `-disable-autolink-frameworks` and
-`-disable-force-load-symbols`, so the frameworks linked are exactly the
-catalog's, and with `-Xcc -fno-objc-msgsend-selector-stubs`, so every
-Objective-C call is to the catalog's `_objc_msgSend` rather than to an
-`_objc_msgSend$<selector>` stub for the linker to synthesize, which Swift
-6.3 and later emit on arm64 by default. Roc then links each `X.framework/X.tbd` it finds. The resulting
-binaries load only `AppKit`, `Foundation`, `CoreGraphics`, `AVFAudio`, `AudioToolbox`, `CoreAudio`,
-`Accelerate`, `libSystem`, `libobjc` and the Swift runtime and overlays in
-`/usr/lib/swift`. `Accelerate`'s stub lists the vDSP functions under the
-umbrella's install name, which re-exports vecLib's `libvDSP` where they are
-defined.
-
-A Swift symbol's evidence is the declaration it mangles (Swift's
-`docs/ABI/Mangling.rst`), named by the open-source demangler, in the module
-the library ships; an ObjC class's is its page in Apple's documentation of
-its framework.
+Quit and spec exit wake waiters, drain queued records and close the
+file. `stopped_seq` marks the point after which a producer cannot wait.
+A normal drain ends in `complete`, with gaps reported separately.
+A page crash appends its diagnostic without waiting for space, counting
+a gap if necessary. This lets the two-second `app_crashed` flush begin
+even with a full buffer and a stalled disk. A forced termination
+can leave `recording` and the committed batches. A size limit ends
+recording as `output_limit`. With `lossless` the process then exits
+unsuccessfully. A failed write wakes all waiters, counts later drops
+and reports the error once. The writer tries to persist
+`recorder_failed` if the database still accepts writes. See
+xref:captures.adoc#capture-health[Recorder health] for the counters.

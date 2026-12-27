@@ -1,17 +1,17 @@
 name: Nightly compatibility
 
 # Does the release users download today still work with today's Roc nightly?
-# The latest final release's bundle, macos.roc tool and examples archive are
+# The latest final release's platform bundle, tool bundle and examples archive are
 # downloaded unchanged; every archived example is built against that bundle
 # (served on localhost, byte for byte the published file, as release.yml tests
-# a candidate) and runs its recorded cases on a macOS GUI session, and a
-# app is created, built and tested with the release's macos.roc. One
-# tracking issue records a failure and is closed by the next pass.
+# a candidate) and runs its recorded cases on a macOS GUI session. For releases
+# that support roc install, it also installs the tool and uses it to create,
+# build, test and package an app. One issue tracks failures until the next pass.
 #
-# roc-automation's shared nightly-compatibility.yml cannot run these cases:
-# they are ROC_SCRIPT runs of a GUI app compared with recorded output, not the
-# argv/stdin cases of its spec.json. The selection, the one-compiler rule and
-# the reporting follow its contract, and the issue is kept by
+# roc-automation's shared nightly-compatibility.yml can replay the archive's
+# spec.json, but it does not build with the flags that apps ship with or take
+# these steps with the tool. The selection, the one-compiler rule and the
+# reporting follow its contract, and the issue is kept by
 # actions/nightly-report.
 #
 # It never changes a compiler pin, the archive or the repository. A manual run
@@ -53,7 +53,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
+        with:
+          sha256-aarch64-darwin: e32a3639434ef05faf5963f7b9d28ce42d9687af93c58cf11fc99b6dc60ce758
       # The latest final release (a bare version, never a prerelease, a draft
       # or a linker-inputs-* release) and nightly, unless the inputs name a
       # past pair; selection fails when no final release exists.
@@ -79,21 +81,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: ./.github/actions/setup-roc-tooling
         with:
           nightly-tag: ${{ needs.select.outputs.nightly-tag }}
       - name: Report the compilers
-        run: blueprint run release -- versions
-      - name: Download the release's bundle, macos.roc and examples archive
+        run: roc-stable scripts/release.roc -- versions
+      - name: Download the release's platform and tool bundles and examples archive
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ needs.select.outputs.release-tag }}
-        run: blueprint run workflow -- download "$RELEASE" build/nightly
+        run: roc-stable scripts/workflow.roc -- download "$RELEASE" build/nightly
       - id: examples
         name: Build every archived example against the release's bundle and run its cases
         continue-on-error: true
-        run: blueprint run release -- test build/nightly
+        run: roc-stable scripts/release.roc -- test build/nightly --nightly-report
       - name: Fail when the release's examples failed
         if: steps.examples.outcome != 'success'
         env:
@@ -113,7 +114,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: lukewilliamboswell/roc-automation/actions/nightly-report@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: lukewilliamboswell/roc-automation/actions/nightly-report@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
           outcome: ${{ needs.test.outputs.outcome }}
           nightly-tag: ${{ needs.select.outputs.nightly-tag }}

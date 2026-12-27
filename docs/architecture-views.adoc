@@ -1,0 +1,1824 @@
+= How views are drawn
+:form: explanation
+:audience: contributor
+
+Contributors can read how the host interprets the wire vocabulary and
+turns it into native views, layout, lists and keyboard handling.
+
+== The vocabulary on the wire
+
+The xref:ui.adoc#builders[builder table] gives each builder's signature and
+AppKit view. The wire name normally uses the builder name after `ui-`, with
+hyphens in place of underscores. The signal-props variants share the same
+wire name as the ordinary builders.
+
+Each `Host` builds its own `ElementRegistry` on the main actor. All nodes
+of a kind share one handler. The node caches the handler in `elementKind`
+when the host first needs it, even if a row has no native views yet.
+For example, `DropdownKind` owns an `NSPopUpButton` and its choice
+action. Its inheritance from `NSButton` has no bearing on which handler
+receives a new list of choices.
+
+The handler's `make` creates a view, or returns `nil` for a declaration
+or a wrapper that shows a child's view. The host records the native
+priorities, indexes the view for callbacks and calls `attach`. Attribute
+writes update the node first. A kind can consume a model change, such
+as a row selection, in `write`. The host applies `width`, `height` and
+`squeeze` itself and passes other native attributes to `set`. A `false`
+result leaves the view unchanged. An unknown element name stops the app.
+
+A kind marks attributes that can skip measurement in `isPaintOnly`.
+For example, changing a label's colour skips layout while changing its
+font requires it. At the end of a batch, `refresh` updates children and
+text. A kind that calls `markState` in place of `markChildren` is refreshed
+without measuring the window. Lists do so for selected rows, their number
+and the name of the order, which move nothing. A viewless kind can use
+`refreshOwner` to request its own refresh or keep a row refresh within its table. Each kind's `windowLayout`
+specifies how it contributes to measurement. For example, a popover
+contributes its anchor and a list contributes its viewport.
+Recycling a tile calls `recycle` before `detach` to retire its native
+presentation and views. A sheet keeps its separate window when its
+tile is recycled. Removing a declaration calls `unmount` as well.
+Targets and delegates hold a weak reference to the host, so a late
+AppKit callback after a reload can safely return.
+
+The host uses the native views straight from the builder table for these
+wire names:
+
+* Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
+  The list's `selection` is `none`, `one` or `many`. A row's `selected` attribute
+  takes `true` or `false`. A row of a paged list also has its `row-number`, which is
+  empty for a heading. A list whose rows the engine or a `RowSet` selects receives
+  `gesture`. A `Ui.list` receives `deselect`, and its rows receive `select` and
+  `activate`, all with empty payloads.
+  A `ui-outline` carries `label`, `opening-height`, `style` and `columns`.
+  Its `ui-outline-row` children carry decimal `depth`, `disclosure`
+  (`leaf`, `collapsed` or `expanded`) and `selected` (`true` or `false`).
+  Rows send `disclose` with `expand` or `collapse`. Selection and
+  activation have empty payloads. The outline receives `deselect`.
+  `list`, `table_list`, `ordered_list` and `paged_list` use the same list element.
+* `ui-tiles` carries `label`, `tile-size` (two positive decimal dimensions
+  separated by a space), `spacing`, `line-spacing`, `padding`,
+  `opening-height` and the frame constraints. It receives `deselect`.
+  Its table form also carries `window-start` and receives `window` with
+  the requested start and count. Each `ui-tile` carries `selected`
+  (`true` or `false`) and receives `select` and optionally `activate`.
+* Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box, ui-token-field, ui-editable-text`.
+* Standard controls use `ui-checkbox, ui-switch, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
+* Other direct views use `ui-divider, ui-spacer`. The spacer is a flexible `NSView`.
+
+The table below covers names shared by several builders, metadata elements
+and native wrappers.
+
+[cols="2,3",options="header"]
+|===
+| Element | Host interpretation
+
+| `ui-wrap, ui-grid` | `Flow` places children by frame inside one `NSView`
+| `ui-font` | Viewless. A `FontScope` knows the views in it that show text, and a new `design` goes to those
+| `ui-form` | A vertical stack whose Return action submits the form
+| `ui-form-grid, ui-form-row` | `GridBox` holds the cells. The row is a viewless group of cells
+| `ui-box` | `Surface` draws a rounded fill and border around one child. A `BoxBackdrop` behind the child draws a material, gradient, shadow or lines on single sides
+| `ui-group-box` | `GroupBox` holds its child in the titled box's content view
+| `ui-split` | `SplitBox` expects exactly two children
+| `ui-panes, ui-pane` | viewless. The window's `WindowPanes`, an `NSSplitViewController`, shows each pane's one child
+| `ui-text` | `Label` draws text with the native label's cell, a <<long-labels,long text in parts>>
+| `ui-editable-text` | `EditableLabel` displays `value`, accepts `editing` as `editable` or `locked` and sends `commit` with the changed UTF-8 text
+| `ui-text-field` | `NSTextField` sends `input` for a plain field or `edit` and `select` for a field with a `selection` attribute
+| `ui-token-field` | `NSTokenField` reads `tokens` and optional `completions`, requests an ordered list with `change` and reports unfinished text with `typing`
+| `ui-status-text` | native `Label` with explicit text and announcement attributes
+| `ui-announce` | hidden view outside layout and the accessibility tree
+| `ui-button` | Shared by `button, submit_button`
+| `ui-windows` | Viewless root for document windows and app-level declarations
+| `ui-window` | Configures the sole window or owns one document stack under `ui-windows`
+| `ui-backdrop` | `BackdropView` fills the window, or its content pane, below the page. The window has the attribute `backdrop`, which makes a `standard` title bar `transparent`
+| `ui-status-bar` | Bottom-edge `NSView` that holds a native separator and one inset element
+| `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
+| `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
+| `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
+| `ui-status-item` | `NSStatusItem` in the menu bar, with a menu or a handler, outside the window layout
+| `ui-link` | `LinkButton` gives the borderless button a link accessibility role
+| `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
+| `ui-radio-group` | One view with native radio buttons and the radio group accessibility role. `direction` takes `vertical` or `horizontal`
+| `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
+| `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
+| `ui-file-image` | The same view draws the picture in a file. `file` has the token, the start and the length, or nothing. `picture-failed` carries `not-a-picture`, `too-large` or `unreadable`
+| `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
+| `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
+| `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
+| `ui-shortcut` | A hidden `Engine.on_key` handler that the host hears for the whole window, by the name of the element. The engine's own `on_document_key` can't be in a row, and a window can be made from one
+| `ui-edit-command` | A hidden element that answers an Edit command, with `command`, `enabled` and `title`
+| `ui-paste-files` | A hidden element that takes the files of a paste, and with `pictures` its pictures
+| `ui-paste-text` | A hidden element that takes the text of a paste. `paste` carries the text and `paste-failed` why there is none
+| `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space`, `ui-toolbar-toggle-sidebar`, `ui-toolbar-sidebar-separator`, `ui-toolbar-toggle-inspector`, `ui-toolbar-inspector-separator` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
+| `ui-toolbar-search` | `NSSearchField` that an `NSSearchToolbarItem` holds. The page has no layout for it
+| `ui-context-menu` | Viewless wrapper around content and its context menu.
+| `ui-menu-button` | An `NSPopUpButton` with a fixed title and a pull-down menu.
+| `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
+| `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
+| `ui-drag-source` | `DragSourceView`, which starts an `NSDraggingSession` with an `NSFilePromiseProvider` once the pointer has moved 4 points
+| `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
+| `ui-popover, ui-popover-anchor` | The first child's view anchors an `NSPopover` holding the second child
+| `ui-tooltip` | Occupies its child's view and sets its tooltip and accessibility help
+| `ui-surface` | `DrawingSurface` in `host/drawing/Drawing.swift`. See xref:architecture-media.adoc#drawing-surfaces[Drawing surfaces].
+| `ui-overlay` | `Overlay` in `host/drawing/Drawing.swift` pins a background to the edges of its view and keeps the foreground above it
+|===
+
+A control's state crosses as attributes (`value, checked, title`,
+`enabled`), because the engine only allows its `value`/`checked` _props_ on
+HTML inputs. A switch or checkbox takes `true` and `false` for
+`checked`. A checkbox also accepts `mixed` and shows a dash. The switch
+and checkbox restore the displayed engine state before sending a Boolean
+`change`. A mixed checkbox requests `true` when toggled.
+
+The bar and spinner receive one paint-only `progress` attribute. It holds
+`idle`, `indeterminate` or `C/T` with unsigned decimal counts. The host
+rejects a zero total or a count above the total. It stops any animation
+before setting the new range and value. Only AppKit needs a floating-point
+fraction. Specs read the validated counts, so they keep every digit even
+above 9,007,199,254,740,992. The idle spinner stays in the layout with zero opacity.
+
+A `ui-dock-tile` has a `badge` of `none` or `text:` followed by a nonempty
+UTF-8 label without NUL bytes. Its `progress` is `idle`, `indeterminate`
+or `determinate C T`, with unsigned decimal counts separated by single
+spaces. A determinate pair satisfies `T >= 1` and `C <= T`. The host stops
+on malformed attributes or a second mounted declaration.
+
+A `ui-status-item` has a `key`, a `label`, a `title`, an `icon` of `symbol:` or `asset:` followed by
+a name, and `opens`, which is `menu` or `press`. With `menu` its one child is a `ui-menu`. With
+`press` it listens for `click`. `StatusItems` in `host/window/StatusItems.swift` keeps the native
+items, and `StatusItemPlace` is the only type that knows whether an item is in the menu bar. In a
+run that no person sees, such as a spec, its button is in no window. An asset is decoded away from
+the main thread, as for a picture in a window.
+
+`TextKind`, `TextFieldKind` and `TokenFieldKind` each handle their own
+`NSTextField` subclasses. Secure, search and combo fields take `label` for
+accessibility and send `input` with the full text. The secure field exposes only `:filled` in dumps. The driver also
+omits its text from accessibility snapshots and work annotations.
+A search field can report one clear through both its action and its
+delegate. The host sends just one empty edit. A combo box receives
+newline-separated `suggestions`. AppKit changes its selected index
+before its text, so the delegate reads the item at that index.
+
+For `ui-dropdown`, `ui-segmented` and `ui-radio-group`, `choices` carries two lines
+for each choice: its key, with `\`, newlines and carriage returns escaped, and its label, with
+a space for each of its line breaks. An empty string means no choices. Each pop-up
+item is inserted separately so AppKit keeps repeated titles.
+
+The `value` attribute carries the selected key. The host finds its choice, so
+the two attributes can arrive in either order and a change of the key costs the
+same with any number of choices. `change` reports the key of the choice that the control
+showed (`ChoiceControl.offered`). While the person has the menu open or the mouse
+down, `Choosing` holds back what the app changes. AppKit can close a menu before it
+sends the action of its item, so a menu takes the changes on a later pass of the
+main queue. Then only the items that differ are replaced. A radio button moves
+with its key, and with the focus. Dumps show labels.
+
+For `ui-slider`, `ui-stepper` and `ui-level`, `range` carries both ends as two whole numbers
+with a space between them, so that a control never has a range that the app did not
+give. The page raises a smaller maximum to the minimum. A slider's `input` is a rounded, signed decimal
+number, which Roc delivers as an `I64`. While the person drags, the thumb stays where
+they have it: a new `value` waits, and a new `range` moves it to the nearest end
+at most. A new `value-of` ends the drag, and a dragged value that still waits
+for its turn no longer counts. `ticks` is `marks N` or `stops N` for N marks, and with `stops` each
+`input` and each step is the whole number nearest to a mark. `spoken` is the slider's value description, which an
+accessibility snapshot shows as its value.
+
+For `ui-stepper` and `ui-level`, `value` is a signed decimal
+integer that the host clamps to the range. Both controls use `label` for accessibility
+and accept `size` and `enabled`.
+
+A stepper also takes an integer `step` of at least one and `ends`
+(`stops` or `wraps`). The native arrows move a tracking value one unit
+either side of zero. At a stopped end the native tracking range blocks
+that arrow. The host uses the direction to calculate the change in
+`Int64`, which keeps unit steps and wrapping exact even when adjacent
+integers have the same `Double` representation.
+
+A level indicator takes `style` (`continuous, discrete, rating,
+relevancy`), `warning` and `critical` (a signed integer or `none`),
+and `width`. The host puts an absent threshold above the displayed
+maximum, using the next representable number when needed. The
+`editable` attribute enables clicks and stepping. Pointer input is
+rounded and clamped to the integer range. Keyboard and accessibility
+steps operate on the exact integer. Accessibility exposes the
+engine's whole value and range for both controls. A narrow range near an
+`Int64` limit uses offsets from its minimum so AppKit can still
+distinguish consecutive positions. AppKit draws a
+segment or star for each native division. Wide logical ranges in
+those styles use at most 100 divisions, with the full range kept
+for values and keyboard or accessibility edits.
+
+Each action restores the engine value before sending a signed decimal
+`change`. The engine decides whether to apply the edit.
+
+For `ui-color-well`, `value` and `change` both carry six lowercase
+hexadecimal digits in sRGB order. The host converts a selection to sRGB,
+clamps each finite component to the displayable range, and restores the
+page's value before dispatching `change`. A colour that cannot convert
+restores the value without dispatching. The `style` is `standard`,
+`minimal` or `expanded`. The `label` names the well to accessibility.
+
+The `ui-date-picker` carries ISO Gregorian `value`, `min` and `max`
+strings. Bounds can also be `none`. The host applies the proleptic
+Gregorian leap-year rules and clamps valid dates to 1583–9999. If the
+bounds cross, the minimum wins. Any value or bound write reapplies the
+clamped value. The `ui-time-picker` carries `HH:MM:SS` with optional
+fractional seconds. The host drops fractions and zeroes seconds for
+`precision=minutes`. Malformed attributes stop the host and name the picker.
+
+Both controls pin their time zone to UTC. Civil-date wire conversions
+use integer Gregorian day arithmetic, separate from the system's
+display calendar. Reading a native date floors the day number so a
+pre-1970 edit with retained hours stays on its correct day. Time values
+start on 1970-01-01, with every hour available even if the user's local
+zone skips it on another date. Before emitting `change` with a canonical
+date or whole-second time, the host restores the model's value.
+
+Both `ui-wrap` and `ui-grid` take `spacing-x, spacing-y, padding`
+and `width`. The wrap's `align` uses `leading, center` or `trailing`, and its
+`line-align` `top, center, bottom` or `first-baseline`.
+A grid's `columns` is `fixed:N` for a column count or `auto-fill:N` for
+a minimum column width in points, with positive decimal `N`.
+
+A split takes `axis` (`side-by-side` or `stacked`), `divider`
+(`thin, thick` or `pane-splitter`), `divider-tint` (a colour, AppKit: `NSSplitView.dividerColor`), and `opening-primary`,
+`min-primary` and `min-secondary` as whole points. Its `collapsed`
+attribute and `collapse` event payload use `expanded, first` or
+`second`. An optional `remember` names the position that a person's last
+move of the divider saved in local storage. The engine's collapse attribute
+takes effect after it is restored.
+
+`ui-panes` is a child of the root or of `ui-window`. Its `remember` names what
+the person chose for the panes. A `ui-pane` with a `role` of `sidebar` or `inspector` takes
+`opening` (`shown`, the default, or `collapsed`) and, unless AppKit's widths hold,
+`min-width` and `max-width` in whole points. Its `background` is `standard` or `solid:COLOUR`, which the pane's own
+view paints over AppKit's material. The pane without a role is the content.
+
+An alert carries its message as text and its `style` and `detail` as
+attributes. Each answer child carries its title as text, its `role` as
+an attribute and a `click` listener. The host validates the children
+and submits the alert to its owning window after the batch sync.
+
+A status label uses the ordinary text look and frame attributes and adds
+`text` and `announcement` (`quiet`, `polite`, or `assertive`). A
+`ui-announce` carries an unsigned `seq`, `text` and `politeness`
+(`polite` or `assertive`). The host registers the elements on insertion and
+drops pending messages when an element is removed or the host retires.
+
+`Host` applies attributes on the main actor and prepares one final message
+per element, up to 32 per batch, before layout can reenter the engine.
+It posts batches in command order after the outermost sync and turn.
+Several hover turns can share a sync. The owning `WindowHost` supplies the
+window for the AppKit `announcementRequested` notification. A detached
+element uses the main window if present, otherwise the primary window.
+AppKit receives medium priority for `polite` and high for `assertive`.
+A driven run records the messages for specs.
+
+A form grid takes `columns`, a nonempty list of `leading, center`,
+`trailing` or `fill` separated by spaces. It takes `row-spacing` and
+`column-spacing` in whole points, and `baseline` as `first-baseline`,
+`last-baseline` or `unaligned`. Each element child must be a
+`ui-form-row` with at most as many element children as there are columns.
+A short row's last cell merges across the remaining columns. Placeholder
+cells retain the index of an empty row. Comments and text nodes consume
+no row or cell. The host updates native rows synchronously on the main
+actor. When a span must be removed or a column count changes, the host
+rebuilds the native grid inside its existing container, reuses surviving
+controls, and restores focus and text selection.
+
+The `ui-window` attributes have the following grammar. Invalid words
+stop the host with the attribute’s name.
+
+[cols="1,2,2",options="header"]
+|===
+| Attribute | Wire values | AppKit
+
+| `window-title` | `app` or `text:` followed by the title | `title`
+| `subtitle` | text, empty clears the subtitle | `subtitle`
+| `min-size`, `max-size` | `unbounded` or `W,H`, with `unconstrained` for an open axis | `contentMinSize`, `contentMaxSize`
+| `startup-position` | `system`, `centered` or signed decimal `X,Y` from the primary screen’s top-left | system cascade, `center()` or `setFrameTopLeftPoint`
+| `startup-size` | `fit` or unsigned decimal `W,H` | `setContentSize`
+| `startup-state` | `normal`, `minimized`, `zoomed` or `full-screen` | one opening presentation
+| `resizing` | `resizable` or `fixed` | `.resizable` in the style mask
+|===
+
+Limits are unsigned decimal point counts. The host clamps zero
+dimensions to one point.
+
+[#text-editing]
+== Text editing
+
+A focused `NSTextField` borrows the window's shared `NSTextView` through
+`currentEditor()`. Secure fields, search fields and combo boxes do the
+same. A text area owns its text view. On the main actor, the host keeps
+one `TextEditing` record per mounted editable control and drops it when
+the node leaves the tree.
+
+The `selection` attribute and the `select` event carry two unsigned
+decimal scalar offsets separated by a comma. The `edit` payload adds a
+line feed and the entire text. Only the first line feed separates the
+range from the text. The host converts between these offsets and AppKit's
+UTF-16 ranges. For example, the grinning face (`U+1F600`) takes one scalar and two
+UTF-16 units. The host extends selections to composed character boundaries.
+
+[mermaid]
+----
+sequenceDiagram
+    participant Editor as NSTextView
+    participant Host as TextEditing
+    participant App as Roc
+    Editor->>Host: Change text and move caret
+    Host->>App: Send committed edit and range
+    App->>Host: Return batch, possibly empty
+    Host->>Editor: Reconcile text and selection once
+----
+
+The last value and range told to the app distinguish a real change from
+a delegate notification for the same edit. The host observes selection
+changes only from the active editor. If the text has already changed, the
+edit carries both changes. An ordinary field never sends a selection event.
+
+AppKit doesn't report every change of the text. In an editor with TextKit 2,
+with which all of these controls start, Undo and Redo announce only a selection.
+AppKit can change an editor to TextKit 1 at any time. Every
+change goes through the editor's `NSTextStorage`, so the host observes that and
+notes the control in `unheardText`. The usual report comes at once and takes it
+out again. For a control that is left, the host reads the text itself and sends
+it as an edit when AppKit has returned, or earlier if the person does something
+else first. Until then a value from the app waits, because writing it would lose
+the edit. The note stays until the edit is sent, so a value that comes with the
+turn of another edit waits too, and so does one that comes while the edit
+itself waits in `TurnQueue`. An edit whose control leaves the page counts as
+`input-ignored`. Text that an input method composes is not noted, because its
+commit is reported. If a composition starts right after Undo, the host first
+sends what Undo left. A token field shows what
+<<waiting-edits,edits that wait>> make of the app's tokens. An editable label needs none of
+this, because it reads its whole text when the edit ends.
+
+Each batch marks the fields whose value or selection changed. A turn
+started by a field also marks it.
+
+`Ui` pairs the text of every field with its edits through
+`Engine.attr_edited`, so the engine doesn't send text back to a field that
+already shows it. When an edit's turn runs, the engine takes the edited text
+as the value it last sent, and the host records the same text in the node.
+A reply without a value then accepts the edit and leaves Undo intact. If the
+app changes or refuses the edit, the reply holds the text that the app has.
+The listener's `edited` policy (64) tells the host that this is so. A listener
+without it comes from `Engine.attr_s` and `Engine.on` used apart. Its engine
+repeats accepted text, so there an empty reply refuses the edit.
+
+A user can type again in a text field before an edit's turn has run. Each edit waits in
+`TurnQueue` and gets its own turn. While one waits, the host only records
+the value that a reply, a worker or a timer sends, and doesn't write it to the
+field, because it is about a text that the field no longer shows. The reply
+to the last edit settles the field. If that edit gets no turn, for example
+because an earlier handler disabled the field, the host writes the recorded
+value instead, so field and app agree again.
+
+While `hasMarkedText()` is true the host leaves the editor alone and
+records a waiting update. On commit it dispatches the edit before applying
+the reply. A cancellation can finish with no text-change callback.
+A selection notification during composition schedules one check after
+AppKit returns. If the same editor still belongs to the mounted field
+and the mark is gone, the host restores the selected text and range or
+applies the latest waiting app value. On focus loss AppKit may still
+commit the mark and then copy its own text into the cell. The host waits
+for the text-change callback to report a commit and checks the field
+again after AppKit has finished, even if it already regained focus.
+AppKit drops the marked text of a field that is disabled, so the host commits
+it as an edit just before a batch disables the field.
+
+A host write guards against callbacks. A rewrite saves and restores
+`typingAttributes` and scrolls the
+selection into view. Search fields also receive `didChangeText()` and a
+cell update to keep the clear button in sync. A combo box finishes
+selecting its item before the host corrects a refused choice.
+
+An app can answer an edit with another text, for example with capitals or with
+a space after every fourth digit. `TextCorrection` writes that answer so that Undo
+goes back past the edit and its correction together. A correction of the same
+length in UTF-16 units is not recorded, because every range in the history still
+fits. For another length the host first takes back the edits that led to it, then
+writes the app's text as one step. Without this, Undo would bring back a text
+that the app corrects again, and the user could never get past it. The
+controls of a window share one history, and to take back a step of another
+control and redo it would move the caret there or end a composition. The host
+therefore takes edits back only in the control that has the focus. One event can
+edit two controls, as a drag from one text area to another does, and Undo takes a
+whole event back. So the host also checks which texts a step changed, and redoes
+it if it reached another control. In both cases it writes only the corrected
+control and drops that control's steps. It drops them as well when the app writes a text that answers no
+edit, and when the control leaves the page. Steps of an event that isn't over go
+when AppKit closes its group. The steps of the other controls stay.
+
+The token editor distinguishes committed `TokenText` objects from
+plain strings in the borrowed editor. `tokens`, `completions` and
+`change` use one token per line. `typing` carries just the draft at
+the caret. The delegate asks the app about a proposed insertion before
+returning to AppKit. During that call the host records the accepted
+list without writing `objectValue`. If AppKit can insert the accepted
+subsequence directly, the delegate returns those same objects.
+Otherwise the host reconciles the whole list after the callback,
+provided the node still owns the field. Deletion and moves compare
+the committed tokens with the last list shown. The host waits for
+marked text to finish before applying a replacement.
+
+[#waiting-edits]
+=== Edits that wait
+
+When an edit makes a new value from the old one, `TurnQueue` keeps the edit and
+not the value (`ControlEdit`). An edit of a token field names the tokens that it
+takes out, the ones that it adds and their neighbours. At its turn the host makes it to the value that the
+node has then, and sends the app the result. If all that it takes out is gone
+and it adds nothing, the app hears nothing, and the edit counts as
+`input-ignored`. What the person added first or last stays first or last, also
+when the app has changed the tokens. Everything else goes behind the token that
+was in front of it, or else before the next one.
+
+Undo in a token field is such an edit too. It takes back what the person did to
+the tokens, and keeps what the app did to them since.
+
+Each node has its waiting edits in the order of the queue (`Node.edits`). The
+control shows the app's value with all of them made to it. A value from the app
+goes under them. The host makes an edit again only after the app has another value than the edits
+expected, and only when AppKit goes on or no more edits wait. So many edits of one control
+cost a few steps each, also when the app refuses them all. What a waiting key does comes
+before the edits that stand behind that key.
+
+A checkbox, a switch and a disclosure triangle turn over. A stepper takes a step,
+and a level and a slider take a step or a value (`Host.edit`). A ticked menu item turns over
+too. An arrow of a date or time picker takes a step in one part, such as a month,
+as AppKit does: a month after 31 January is the last day of February. Digits set
+one part, and a calendar or a clock the whole value. A choice, a colour and
+the place where a slider is dragged don't depend on the old value. A choice is a key,
+because the choices can change before its turn. While steps wait, the arrows
+of a stepper, a slider or a date picker don't stop at a limit, because the app can still refuse a step. A
+step that a limit stops at its turn counts as `input-ignored`.
+
+A key that waited works from the control that has the focus. So before the first
+of such keys, every control without text shows its value without the edits
+behind that key (`Host.hideEdits`). It shows them all again before AppKit goes
+on. A token field stays as it is, with its draft and its selection, because its
+edits name tokens.
+
+[#long-labels]
+=== Long labels
+
+AppKit typesets the rest of a text again for each of its paragraphs. A label
+that gives it the whole text at once pays for the length times the number of
+paragraphs, and a few thousand characters in many lines freeze the window.
+
+`Label` therefore gives a text of more than three paragraphs to AppKit in
+parts of two or three paragraphs (`LabelText`). It keeps the height of each
+part for the text, font, wrapping and width it was measured with, and draws
+only the parts that can be seen, each with a copy of the label's own cell. The
+engine is the same for a short and a long text, so both look the same.
+
+* A label with `wrap:N` lays out only the paragraphs that `N` lines can show.
+* A label with a fixed height is not measured if it wraps or has a fixed width
+  too. It lays out only the paragraphs that it has room to draw, whatever the
+  length of its text.
+* A wrapping label is measured in the width it is drawn in, so drawing it
+  keeps the measured parts. `prepareWrapping` takes the width of its frame.
+* `text-layout` in `sync_work` counts the characters given to AppKit to
+  measure a label. It is linear in the text of a label without a limit. The
+  characters given to it to draw one are `text-draw` in `idle_work`, since
+  AppKit chooses when to draw.
+* The label keeps the whole text for VoiceOver.
+* One very long paragraph is still laid out whole, which costs no more than in
+  proportion to its length.
+
+`Label` draws its text itself at any length, with its cell. AppKit otherwise
+draws a label in an inner view, which ignores `maximumNumberOfLines` in a frame
+that is taller than those lines. Every other short label has the same pixels
+either way, and `LabelTests` compares them. A long text whose first line is
+blank also ends in "…" when it is cut, which AppKit's own label forgets.
+
+A token field takes its height from one laid-out text that it keeps
+(`TokenLines`), and changes only the tokens that differ in it. AppKit's cell
+typesets the rest of the tokens again for each line. An edit at the end of the
+tokens lays out the same at any number of them. After an edit in the middle,
+AppKit lays out the tokens that follow. AppKit still draws a closed field with
+its cell.
+
+[#popovers]
+== Popovers
+
+`ui-popover` is a viewless wrapper. Its `ui-popover-anchor` child occupies
+its place in the window through the first view beneath it. The anchor
+slot stays in place when its branch is empty. While `presentation` is
+`presented`, the engine mounts the second element child. The owning `WindowHost` lays out that
+content in a separate holder bounded to the window's room. The
+`label` names the holder for accessibility and `edge` sets AppKit's
+preferred placement. `background` is `standard`, also if it is missing, or `solid:` and a colour. With a colour
+the host sets `NSPopover.hasFullSizeContent`, so that the holder reaches under the edges and the arrow,
+and puts the content in its safe area.
+
+After batch layout, the host shows the popover only when its anchor
+has a window and nonempty bounds and its content is mounted. It
+routes keys from the popover's native window to the owning host and
+uses the content holder's tracking area for hover. Driven specs keep
+the holder unattached so the controls remain available to locators
+without bringing another window forward.
+
+AppKit asks the host whether it may close. The host sends `dismiss` once
+while awaiting an answer and leaves presentation to the engine.
+Detachment, removal, reload and window close clear the native
+presentation silently.
+
+[mermaid]
+----
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Waiting: presented
+    Waiting --> Showing: batch layout attaches anchor and content
+    Showing --> Showing: dismiss requested and app keeps presented
+    Showing --> Closed: app dismisses
+    Showing --> Waiting: anchor detaches
+    Waiting --> Closed: app dismisses or owner retires
+    Showing --> Closed: owner retires
+----
+
+[#looks]
+== Looks
+
+A builder leaves out an attribute whose word is the usual one, and the host then
+takes that word itself. The record `usual` in `Ui.roc` holds these words, which
+are the defaults of xref:ui.adoc#props[the props]. An attribute that follows a
+signal is always sent, because it can become the usual word again; a constant
+counts as a fixed value. An `_s` builder works its props out once a write and sends
+the attributes that changed.
+
+`ElementKindTests.usualWords` makes each kind of element with a usual word and
+without the attribute, and fails if they differ in how they look, in their size
+or in what the host holds for them. It does this beside other attributes and
+alone, and fails too if another word for the attribute makes no difference. The
+spec `usual-props` of `tests/apps/builders` compares what AppKit tells about a
+page of views in the same way.
+The words come from one pure
+function per type in `Ui.roc`, each with `expect`s. The host parses each
+value into its AppKit setting; a word outside the grammar is a fatal error.
+
+The appearance signal on `ui-window` writes three attributes.
+
+[cols="1,3",options="header"]
+|===
+| Attribute | Words and defaults
+
+| `scheme` | `system` (default), `light` or `dark`. The window inherits the app appearance for `system` or when `ROC_APPEARANCE` forces an app appearance. Otherwise it selects Aqua or Dark Aqua. Sheets follow the owner.
+| `background` | `opaque` (default) or a material word, such as `under-window-background` or `hud-window`. Each word names one `NSVisualEffectView.Material`. `solid:COLOUR` is the colour of the window and its sheets.
+| `title-bar` | `standard` (default), `transparent` or `over-content`. The latter two use a transparent title bar and a full-size content view.
+|===
+
+`label` (controls)::
+With `Hidden`, the control’s accessibility name as a string. The builders use Roc’s
+`Str.trim` to detect blank labels and send an empty string to clear the
+native label. Other labels cross verbatim. Named spec locators read this
+same attribute. This attribute skips layout. The host applies it to the
+control and, where AppKit exposes one, its cell. It targets the
+`NSTextView` inside a text area and the `NSTableView` inside either
+list builder. The inner segmented control takes the label of `Ui.tabs`.
+A list row gets the label when its template view is materialized.
+
+`placement` (`ui-labeled`)::
+`above` stacks a `ui-text` title 4 points above the control, aligned
+to its leading edge. `leading` places the title 8 points before it on
+the first baseline. The wrapper carries the width, height and squeeze.
+The control keeps its focus name and fills the width available to it.
+A text area with a constrained height also fills that height.
++
+After arranging the children the host sets `accessibilityTitleUIElement`
+on the control and its cell, or on a text area's document view. The
+control has no second accessibility label. The text remains visible
+and supplies the live title while AppKit skips it as a separate stop.
+The spec driver reads the title for named locators and uses the same
+control for accessibility checks.
+
+`width, height` (every element)::
+`auto, fill, fill-at-least:N, fill-at-most:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. Bounds in the xref:architecture-views.adoc#layout-rules[layout rules]. `fill` takes spare room along a stack, and the stack's inner size across it.
+
+`squeeze` (every element)::
+`standard, yield, resist`. Who gets narrower first when a row has too little width.
+
+`spacing`::
+`N`. The space between the children of a stack.
+
+`padding`::
+`TOP LEADING BOTTOM TRAILING`. The space around a container's children.
+
+`align` (vertical stack, form)::
+`leading, center, trailing, fill`. `fill` gives every child the inner width.
+
+`align` (horizontal stack, row)::
+`top, center, bottom, first-baseline, fill`. `fill` gives every child the inner height.
+
+`distribution`::
+`gravity, fill, fill-equally, fill-proportionally`, `equal-spacing, equal-centering`. How the spare room along the stack is shared.
+
+`text-style`::
+`large-title, title1` … `title3, headline, subheadline, body, callout`, `footnote, caption1, caption2`. AppKit: `NSFont.preferredFont(forTextStyle:)`; on a symbol, `NSImage.SymbolConfiguration(textStyle:scale:)`.
+
+`font-size`::
+`standard`, `N`. AppKit: the style's point size, or `N`.
+
+`font` (text)::
+Absent for `SystemFont`, or the face word (`regular`, `bold`, `italic` or
+`bold-italic`), asset path and family name on three lines. AppKit uses the
+registered descriptor at the requested point size. `weight` and `design`
+apply to the system font.
+
+`weight`::
+`standard, light, regular, medium, semibold, bold`, `heavy`. AppKit: `standard` keeps the style's font; otherwise `NSFont.systemFont(ofSize:weight:)`.
+
+`design`::
+`inherited` (also with `monospaced-digits`, which has that name alone) is the design of the `ui-font` around it, which takes only words without digits. The others are `proportional, rounded, serif`, each also with `monospaced-digits` (`proportional-monospaced-digits, rounded-monospaced-digits, serif-monospaced-digits`), and `monospaced`. AppKit: `systemFont(ofSize:weight:)`, `monospacedDigitSystemFont(ofSize:weight:)` and `monospacedSystemFont(ofSize:weight:)`. The rounded and serif ones are the first two with `NSFontDescriptor.withDesign(_:)`, or without it where the system has no such design.
+
+`overflow`::
+`clip, truncate-head, truncate-middle, truncate-tail`, `wrap, wrap:N`. AppKit: `lineBreakMode` and `maximumNumberOfLines`; a wrapping `Label` has no intrinsic width and sets `preferredMaxLayoutWidth` to the width it is given.
+
+`text-align`::
+`natural, leading, center, trailing, justified`. AppKit: `NSTextField.alignment`.
+
+`color`, `fill`::
+`label, secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor, .secondaryLabelColor`, `.controlAccentColor, .systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
+
+`border`::
+`none, line:W:COLOUR, dashed:W:COLOUR`, `sides:TOP LEADING BOTTOM TRAILING:COLOURS`, with one colour or four in the same order, separated by commas. AppKit: stroked by the surface. The lines of `sides` are layers in its `BoxBackdrop`.
+
+`fill` (box)::
+a colour, `gradient:DIRECTION:COLOUR,COLOUR`, `material:NAME` or `material-behind-window:NAME`. AppKit: `CAGradientLayer`, or `NSVisualEffectView` that blends within or behind the window.
+
+`shadow`::
+`none, drop:BLUR ACROSS DOWN OPACITY:COLOUR`. Core Graphics draws one small picture of it, whose middle a layer stretches.
+
+`opacity`::
+`N`, held to 0 to 1. AppKit: `NSView.alphaValue`.
+
+`radius`::
+`N`. AppKit: the surface's corner radius.
+
+`outline` (drop zone)::
+`always, while-dragging`. AppKit: the dashed stroke of the zone, or none. The stroke while files are over it is the same with both.
+
+`bezel` (button, menu button, dropdown)::
+`push, flexible-push, toolbar, accessory-bar, badge`, `circular, small-square, borderless, help`. AppKit: `NSButton.bezelStyle`. The
+`borderless` bezel sets `isBordered = false`. The `help` bezel moves the
+button’s title to its accessibility label so AppKit draws the question mark.
+`face;RADIUS;FILL;BORDER;COLOUR` is a surface that the app describes, with `;FILL;BORDER;COLOUR` once more for a look of its
+own while it is held. The words are those of `fill`, `border` and `color`, without the materials. It gives the button a subclass of its
+`NSButtonCell` or `NSPopUpButtonCell`, which draws the surface in place of the bezel and leaves the layout, the
+keys and the tracking to AppKit (`host/elements/ButtonFace.swift`).
+
+`tint` (button, link, file button, menu button, checkbox, radio group, dropdown, slider, segmented, level, disclosure, progress bar, text fields, text area, editable text)::
+`standard`, or a colour as in `color`. AppKit: `NSButton.bezelColor`, or `contentTintColor` without a
+border; `NSSlider.trackFillColor`; `NSSegmentedControl.selectedSegmentBezelColor`;
+`NSLevelIndicator.fillColor`. It is applied again after a change of `bezel`. A menu button and a dropdown use only
+`contentTintColor`, because AppKit keeps a dark title on the bezels of a pop-up button that it tints. A
+segmented control gets the colour for its window's appearance, again at each change of that,
+because AppKit can draw the light form of a dynamic colour in a dark window. It does the same with the title of a
+checkbox or radio button that has a `contentTintColor`, so that title gets a colour in the same way, again when it is
+enabled or disabled. A link has `linkColor` for `standard`. AppKit has no property for the colour of a disclosure triangle, so
+the first colour gives that button a subclass of `NSButtonCell`, which lets AppKit draw the triangle and fills its shape with the colour
+(`host/elements/DisclosureKind.swift`). A progress bar has no cell. AppKit draws it into a picture, in which each pixel gets as much of
+the tint as it has of the accent colour (`host/elements/AccentSwap.swift`). The fields of a window share an editor. AppKit sets the colour of its selection anew for each edit,
+and leaves its caret as the last field had it, so the cell of a field gives the editor both colours when an edit begins and takes them back when it ends
+(`host/elements/EditorTint.swift`).
+
+`text` (tooltip)::
+Help text for `toolTip` and `setAccessibilityHelp` on the wrapped view.
+Empty text clears both. A text change alone skips layout.
+
+`border` (fields, pickers)::
+`bezel, none`. AppKit: `isBezeled` and `isBordered`, and `NSComboBox.isButtonBordered`. Without a bezel, `color` is
+the `textColor` and `background` the `backgroundColor`, for which `clear` turns `drawsBackground` off. A `color`
+also gives the placeholder that colour, with the alpha of `secondaryLabelColor`. A search field draws no background.
+
+`style` (token field)::
+`standard, squared, plain-squared`. AppKit: `NSTokenField.tokenStyle`.
+
+`bezel` (text field)::
+`square, rounded`. AppKit: `NSTextField.bezelStyle`.
+
+`role`::
+`normal, default, cancel, destructive`. AppKit: `keyEquivalent` Return or Escape; `hasDestructiveAction`.
+
+`icon`::
+`none, symbol:NAME`. AppKit: `NSButton.image`, an SF Symbol.
+
+`title-display`::
+`visible, hidden`. AppKit: `imagePosition` (`.imageOnly`). A hidden title is only the accessibility label and not the button's title, because AppKit lays out a title also where it doesn't draw it. Reapplied after a title, bezel or size change, since attributes arrive in any order.
+
+`size`::
+`mini, small, regular, large`. AppKit: `NSControl.controlSize`, with the font `NSFont.systemFontSize(for:)`. The title
+beside a control and that of a disclosure group have only the font.
+
+`enabled`::
+`true, false`. AppKit: `NSControl.isEnabled`. The `ui-text` that is the title beside a control has it too: that label
+is drawn in 0.45 of its colour while the control is disabled, about as faint as the titles that AppKit draws.
+
+`scale` (symbol)::
+`small, medium, large`, or one of them with a weight, as in `large:bold`. AppKit: `NSImage.SymbolConfiguration(textStyle:scale:)`, and with a weight `SymbolConfiguration(pointSize:weight:scale:)` at the point size of the text style.
+
+`color` (symbol)::
+A colour, or `hierarchical:COLOUR`, `palette:COLOUR COLOUR`, `palette:COLOUR COLOUR COLOUR` or `multicolor`. AppKit: `contentTintColor` for one colour. The others have no tint, and `SymbolConfiguration(hierarchicalColor:)`, `SymbolConfiguration(paletteColors:)` or `preferringMulticolor()` is applied to the shape.
+
+`asset` (asset image)::
+a path inside `assets/`. AppKit: `NSImage(contentsOfFile:)` of the file `Assets.path` resolves, cached by name; see xref:architecture-services.adoc#assets[Assets].
+
+`scaling` (asset image)::
+`fit, fill, stretch, original`. AppKit: the rectangle `Picture.draw(_:)` draws the image in, clipped to its bounds.
+
+`label` (symbol or asset image)::
+The text names the image in the accessibility tree. Empty text hides it
+with `setAccessibilityElement(false)`. The host keeps the label on the
+`NSImageView` and its cell across symbol changes. Only the cell appears
+as an image, or the view itself when it has no cell. Exposing both would
+announce the same name twice. Even with a `nil` description, AppKit can
+supply a default name such as “trash”. The host clears that fallback on
+symbols and button icons so the control supplies the name.
+A dump includes `:label` only for a named image.
+
+`axis` (scroll)::
+`vertical` (default) enables vertical scrolling and pins the document's
+width to the clip view. `horizontal` enables horizontal scrolling, uses a
+horizontal stack and pins the document's height. `both` enables both
+scrollers and lets the vertical stack size the document in both dimensions.
+
+`opening-width` (scroll)::
+An unsigned 32-bit number of points. It is a width preference for
+`horizontal` and `both`, clamped to the room on screen. The priority is
+300 until the window is sized for the scroll area, then 49. Zero omits the
+preference.
+
+`opening-height` (scroll, list)::
+`N`. AppKit: a height preference (priority 300) until the window has been sized for it, then 49. It is 49 from the start in a window whose size the app or the person chose.
+
+`columns` (list)::
+`one` is a headerless column. `many` is followed by one line per named
+column with tab-separated fields `key, width, min_width, max_width, align,
+resize, sort, heading`. The width is a decimal number, or `fill` for the room that is left. The maximum is a decimal width or `unbounded`. Alignment
+is `leading, center, trailing`, and resizing is `resizable, locked`.
+The sort field is `sortable` or `unsortable`.
+Backslash, tab, newline, and carriage return in the heading are escaped as
+`\\`, `\t`, `\n`, and `\r`.
+
+`sort` (list)::
+`none`, `ascending:KEY` or `descending:KEY`, with the full column key
+after the first colon. A sortable `NSTableColumn` has an ascending
+`NSSortDescriptor` prototype. A header press changes the descriptors.
+The delegate reads the first request, restores the app's single arrow
+with callbacks suppressed, then dispatches `sort` with `ascending KEY`
+or `descending KEY` when the app listens. A key can contain spaces.
+Restoring before dispatch lets a synchronous turn install the new arrow
+without the delegate undoing it.
+
+`kind` (row)::
+`item` or `section`. A section is a group row in `NSTableView`. It
+spans the columns and never participates in selection. A placeholder
+outside the held window has no section information.
+
+`section-headers` (list)::
+`auto` (also the default when omitted), `floating` or `scrolling`.
+`Auto` enables `floatsGroupRows` only when the table holds all rows.
+
+`column-order` (list)::
+`fixed` or `reorderable`. AppKit: `allowsColumnReordering`.
+
+`remember` (list)::
+`forget` or `remember:NAME` with a nonempty name. The host saves the order
+and the widths that a person chose in local storage and restores them after the keys and width
+bounds are installed. AppKit's autosave stays off, because it also restores
+a sort.
+
+`style` (list)::
+`automatic, inset, full-width, plain, source-list`. AppKit: `NSTableView.style`.
+
+`filter` (list)::
+a text that stands for what decides which rows are shown. A change after the first value scrolls the list to its first row once the batch's rows are in place. AppKit: `scrollRowToVisible(0)`.
+
+`grid` (list, `ui-outline`)::
+`ROWS COLUMNS`: `none`, `solid` or `dashed` for the lines under the rows, then `none` or `solid` for those between named columns. AppKit: `NSTableView.gridStyleMask`.
+
+`min-row-height` (list, `ui-outline`)::
+the least height of a row that is no section header, in points; `16` if it is missing. AppKit: `tableView(_:heightOfRow:)`.
+
+`tint` (list, `ui-outline`)::
+the colour of the selected rows while the list has the focus: a colour, or `standard` if it is missing. The host recolours what `NSTableRowView.drawSelection(in:)` draws.
+
+`selection-shape` (list, `ui-outline`, `ui-tiles`)::
+`automatic, square, pill` or `rounded:N` with a radius in points; `automatic` if it is missing. The host draws the last three in `NSTableRowView.drawSelection(in:)`, and all of them for a tile.
+
+`tint` (`ui-tiles`)::
+the colour of the ring around the selected tile while the grid has the focus: a colour, or `standard` if it is missing. The host draws the selection, because `NSCollectionView` has none of its own.
+
+`stripes` (list, `ui-outline`)::
+`plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
+
+`border` (list, `ui-outline`, `ui-tiles`, `ui-text-area`)::
+`bezel` or `none`. AppKit: `NSScrollView.borderType`. A list with the look of a sidebar has none.
+
+`background` (list, `ui-outline`, `ui-tiles`, `ui-text-area`)::
+a colour. AppKit: the `backgroundColor` of the scroll view and of the table, collection or text view. `clear` turns `drawsBackground` off. The header of named columns is an `NSTableHeaderView` that AppKit draws, blended with an opaque colour so that only its titles, lines and arrow stay.
+
+`window-start` (list)::
+`N`, set by `Ui.table_list` and `Ui.ordered_list` from their window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
+
+`view-order` (list)::
+`N`, set by the engine's `row_gestures` for a `Ui.table_list` or `Ui.ordered_list` with selectable rows: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it in each `gesture`.
+
+`moves` (list)::
+`N`, set by a `Ui.ordered_list` with `on_move`: the number of its table. The rows can be dragged, within the list and to one with the same number. AppKit: `registerForDraggedTypes(_:)` with a private type.
+
+`drag-out` (list, `ui-drag-source`)::
+`NAME`, set by `drag_out` of a `Ui.paged_list` and by `Ui.drag_source`: what is dragged leaves the app as a file with this name. AppKit: `NSFilePromiseProvider`. See xref:architecture-services.adoc#files[Files].
+
+`gesture-answer` (list)::
+`NUMBER` or `NUMBER ROW`, set by the engine after each gesture: the gesture's number and the row that it went to. AppKit: the list scrolls to the row if the number is that of its last gesture.
+
+`asked` (menu in a list)::
+`N`, set by `Ui.table_list`, `Ui.ordered_list` and `Ui.paged_list`: how often the app has said which rows the menu is for. AppKit: none; the menu opens once it has changed.
+
+`view-rows` (list)::
+`N`, set by the engine's `table_view` on its parent (`count: Counted("view-rows")`): how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
+
+A surface (`Surface`, for `ui-box` and `ui-drop-zone`) sets its fill and
+border in `updateLayer()`, and draws a dashed one in `draw(_:)`. AppKit has set the
+view's appearance there, so a semantic or adaptive colour resolves for light or dark
+mode. It draws again when its appearance changes, because a layer's `CGColor` stays as it is.
+A `BoxBackdrop` does the same for its layers. It is made for the first option that needs it
+and goes with the last. Boxes with the same shadow share its picture, which is
+drawn without the part under the box.
+
+Stack distribution:: A stack whose `distribution` is `gravity` packs its
+children at the start. A child that fills along it takes the spare room: a
+spacer, a `fill` width in a horizontal stack or height in a vertical one, or,
+in a vertical one, a view that holds a scroll area or list. Spacers in one
+stack share the room equally, so two of them centre what lies between.
+
+Window sizing:: The window fits its content. An app without `Ui.window` gets
+a window that follows its content's width, but never below the width it
+opened with or that the person gave it. Once the page holds a scroll area or
+list, and something in it can use spare height, or once the person has given the window a size, it keeps its height
+and grows only when its content needs more room. No turn sizes a window while the person holds its edge. A page in which nothing can
+use spare height gets none. When every height in it is exact or a control's
+own, the person can't make the window taller either. The window never grows
+past the room its screen has (`WindowHost.windowRoom`: the screen's visible
+frame less the title bar), and fits again when it changes screen or the
+screens change. The window's minimum is its content's, within that room.
+What cannot shrink makes the page's document taller than the window, and the
+page scrolls it (`PageView`). A spec's window is on a virtual screen
+(`SpecScreen`, 1440 × 840 points of content unless `(screen-size W H)` says
+otherwise), and `HostWindow` keeps AppKit from constraining it to the run's
+real display, so its size is the same on every Mac.
+
+`ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance whatever
+the system's, to check both looks.
+
+[#layout]
+== Layout
+
+The app’s root stack keeps 20 points of padding around the view tree
+except in full screen or with `over-content`. App-supplied padding stays
+in place.
+A lone `ui-window` wraps its page child directly. Under `ui-windows`
+each `ui-window` gets a separate root stack. The host finds the owner
+of a view by walking to its enclosing sheet or document. App-level
+declarations in a group have no layout window.
+
+`Host.syncWindows` visits the dirty nodes deepest first. Refreshing a
+layout owner marks only that window for measurement. A change to a
+contact’s name can mark both the list and that contact’s card. Other
+cards keep their measured size. The host validates the declaration
+while applying the batch and measures the content in `sync`. Each
+axis caps the natural fit at the declared maximum, then takes the
+larger of that fit and the declared minimum, capped at the screen room.
+The effective maximum is at least that minimum and at most the room.
+The page scrolls when its natural size exceeds the effective maximum.
+Both native resizing and spec resizing use those limits. All document
+windows and sheets set `isReleasedWhenClosed = false` on construction.
+With system placement the host centres the first document and cascades
+later documents from the main window or the preceding opening document.
+
+For a material the host pins one `NSVisualEffectView` to all four
+edges of the content view behind the page and status bar. It blends
+behind the window and follows its active state. A new material updates
+that view. Returning to `opaque` removes it.
+
+A colour is the window's `backgroundColor`. With it `titlebarAppearsTransparent`
+is set for `standard` too, but not the full-size content view, so the layout stays the same.
+AppKit draws a sidebar over it with its own material, and the `background` of the pane covers that.
+
+With `standard` the content view begins below the title bar. With
+`transparent` the page starts at the top of `contentLayoutGuide`.
+The extra height is the content view's height less
+`window.contentLayoutRect.height`, clamped at zero. Sizing adds this
+inset to the requested page height and deducts it when computing the
+available room. With `over-content` the page starts at the top of the
+full-size content view and the inset is zero.
+
+The optional status bar attaches to the bottom, leading and trailing
+edges of the window's content view as a sibling of the page scroll view.
+The bar takes its own height, and the page takes the rest.
+The natural window height adds the page document's and bar's fitting
+heights. The natural width takes the larger fitting width. The screen
+room calculation is the same, so the bar reduces the height available
+to the page before it scrolls.
+
+The initial declaration applies the starting size and placement once.
+For a single window, reload attaches a new root to the same native
+window and keeps its frame within the new limits. For `Ui.windows`,
+reload creates fresh documents. Each starts at its declared placement
+unless `Remember(name)` restores a saved frame.
+
+A `ui-sheet` stays in the page's node tree and has its own `WindowHost`,
+scroll view, document and root stack. The owner skips the sheet during
+layout. The host sets `isReleasedWhenClosed = false` immediately after
+creating the sheet window. After sync measures it within the owner's
+screen room, AppKit's nonblocking `beginSheet` attaches or queues the
+window. Retirement drops a sheet's identity before calling `endSheet`
+and closes queued sheets before closing the owner.
+
+[#layout-rules]
+=== Layout rules
+
+The host works out every frame of a page itself. `LayoutRules.swift` and
+`LayoutContainers.swift` hold the rules without AppKit, and
+`LayoutBridge.swift` connects them to the views. Each node with a view has a
+`LayoutItem`. A leaf asks AppKit for one control's size, by its alignment
+rectangle and rounded up to a whole pixel. A container works out its size
+from its children's answers. The host creates no constraints between the
+views of a page. Those are AppKit's inside its own controls, and one height
+for each list cell.
+
+A view answers how large it is, at a given width or at none, and keeps both
+answers. A pass walks up for natural sizes, down for widths, and up again for
+heights at those widths, so it asks no view more than twice, and once more for
+each scroll bar that takes room around it. Only wrapping text, a token field, a
+flow, an image and what holds one of them depend on the width.
+
+* Along a stack, the size is the children, the spacing and the padding.
+  Across it, the size is the largest child and the padding.
+* With room to spare along a stack, `fill` children and spacers share it
+  equally, up to their maximum. Scroll areas, lists and splits also grow
+  downwards, and so does a container around one. With none of these, the
+  room stays at the end unless the distribution shares it.
+* A control that has no width of its own, such as a text field, a slider or a
+  divider, takes the room as with `fill`, unless the author gives it a width
+  or a minimum.
+* With too little width, scroll areas get narrower first, then `yield`,
+  `standard` and `resist`. Within a class each child gives in proportion to
+  its natural width, down to its minimum. A `fixed` child keeps its width,
+  and the heights of text and controls do not shrink.
+* A window makes room for each child's natural width, except that it asks for
+  the minimum alone of one that yields or of text that wraps. A sheet or a
+  popover opens at its natural width, up to the room there is.
+* Text that wraps, with a `fill` width, asks for its text on one line or 8
+  times its font size, whichever is less, and takes the room that the others
+  leave. A minimum that the author gives replaces this one.
+* Children align on their first baselines by the largest part above and the
+  largest part below. The middle of a level, a progress bar or a spinner lies at the middle of
+  the capital letters beside it. A text
+  area has the baseline of its first line. Any other child without text uses its bottom edge.
+* A length that the author gives can be less than the content needs: a
+  `Fixed` or a maximum height, or the size of a tile. The view then crops
+  what does not fit, so that it never covers a neighbour. `dev` says so once
+  for each view, and the capture records the sentence as a `notice`. All rows of
+  a list share one sentence for the same place in the row, which says how many of
+  them the first update cut off.
+* Right to left mirrors the result, in each native view that has a width of
+  its own: a split's pane, the inside of a group box, and the room beside a
+  scroll bar. Each edge is rounded to a pixel, not each
+  size, so rounding leaves no gaps.
+
+A write that can change a view's size, or AppKit's own request while the user
+types, drops that view's answers. `Host.sizeChanged` is the one place that
+hears of it. At the end of the batch the host asks the view again. If the
+answer is the same, nothing else moves. If not, the question goes one
+container up, once for all the changes below it. Placing then visits only
+the views whose frame can have changed, and a subtree that moves by whole
+pixels keeps its frames. So a changed label costs the same however many
+views are mounted, except that a container adds up its children's kept
+answers.
+
+A page stops at a region, which gets its size from outside: a window, a
+sheet, a popover, a list cell, a tile or a status bar. The page of a window,
+a sheet or a popover is at least as large as its content needs, and scrolls
+where the window has less room. A list cell tells AppKit the height of its
+content through one constraint, and a change inside it stays inside unless
+that height changes.
+
+A window chooses its width first, and then the height that its content needs
+at that width. While the user resizes a window, the least height follows the
+width in the same way.
+
+A scroll bar can take room from what it scrolls, and comes and goes with the
+content. `RoomScrollView` places the content again until the room stays, and
+also when AppKit changes the bars by itself. A window's page and a scroll area
+share it. Some content fits only beside the bar, such as a picture that is lower
+when it is narrower. Once a bar has come, the room beside it is therefore kept,
+even if the bar goes again.
+
+AppKit's answer for a control depends on the scale and the direction it is asked
+in. A region remembers these. It asks its controls again only when it joins a
+window that differs, or when its window changes. Outside a window AppKit does
+not know the pixels of the screen, and gives some controls another size or
+baseline. A page that was measured there therefore asks each control that AppKit
+measures once more in its first window. It does not ask again for text and
+pictures, which the host measures itself.
+
+`RowHeights` gives the rows of lists and outlines their heights. The heights that
+AppKit works out from constraints are not used, because such a row keeps the
+height that it had first, even when its cells need more later. A new cell is
+measured once it is in the window. In the same layout the table tells AppKit
+which rows need another height, and the rows in sight stay where they are. After
+a scroll to a row, that row stays in sight instead. AppKit asks only for the rows
+near those it shows, so the cost doesn't grow with the length of the list.
+
+The row that has the focus stays where it is when a row above it grows, so what
+a person types into it stays in sight. Without one, the first row that was in sight
+already stays. A bar that takes room can make a row lower, such as one with a
+picture, and the rows then fit without the bar. A bar that came for that reason
+stays, until the app or the person changes something.
+
+A scroll area asks its window for its opening size once. After the window has
+made room, the area keeps no minimum of its own along an axis that scrolls.
+
+Three costs are AppKit's. A text field adds an inner view in its first layout,
+and AppKit then orders every view drawn after it. A new text field therefore
+gets its size and first layout before it joins its container. A view in a
+window that has constraints also has an entry in the window's solver. The
+views of a page have none of their own. When a view gets a parent, AppKit
+goes through everything inside it, and for each of those views up through
+its parents. The host therefore fills the containers of a turn from the
+outermost in.
+
+A stack finds the child under the pointer by a search along its length. A box
+draws its fill and solid border as its layer's properties (`updateLayer`), so
+it has no backing store.
+
+A batch that only repaints (`fill, border, radius, color`, a
+surface's `scene, space, background, pacing, trail, reset` and
+`label`, and no structure or text) skips layout and is only drawn. The
+xref:captures.adoc#capture-sync-work[native work] shows `attr-apply`
+for paint-only updates. A window measurement adds `layout-pass` and
+`fitting-size`, plus `window-resize` if the content size changes.
+`refresh` and `arrange` count dirty owners and stack arrangements.
+
+`Flow` (`host/elements/Flow.swift`) places its children in lines. Its height
+follows from its width. A child wider than its cell is clipped, and nothing else is, because
+AppKit draws the shadow of a control outside its frame. Hit testing
+binary-searches the row starts and then the child starts within the row,
+taking O(log N) time for N children.
+
+AppKit sizes the two panes of a split and moves its divider. The layout
+rules place each child in the size that its pane has. A split asks its window
+for the minimums of both panes, and the panes can shrink below them in a
+narrow window. The primary pane has
+holding priority 251 and the secondary 250. The primary keeps its
+divider position as the secondary absorbs space when the window resizes.
+The first layout with space for the divider applies the opening position
+or the saved one. AppKit moves the divider without
+engine turns. A drag that changes the native collapse state can send a
+`collapse` request when a handler is attached. The engine's signal
+decides whether that state persists.
+
+A window with `ui-panes` has a `WindowPanes` between its content view and its page.
+The page and the status bar move into the content pane, and each side has a page
+of its own, with its own scroll area. AppKit owns the widths, the animation and the
+menu item's title. `validateUserInterfaceItem` answers for a toolbar button itself, because AppKit's
+answer would give the button a title too, drawn over its icon. AppKit lets an inspector reach up beside the title of a window without a toolbar, and leaves it there when a toolbar comes, and can correct that later without another layout. So the page of a side pane doesn't adjust to AppKit's safe area. The pane works out its top inset from `contentLayoutRect`. The host tells AppKit the least width of the content, and saves what the person chose: after `toggleSidebar(_:)` or `toggleInspector(_:)`, after a
+drag of the divider and after VoiceOver moves it, but never when a pane hides for lack of room.
+`WindowPanes.makeRoom` alone decides which sides have room: from the width that the person
+asks for while they drag the window, and from the window's own after any other change. AppKit's own hiding is off, because it can hide and show a side over
+and over in one drag, and widen the window after it. AppKit asks for no width below the least
+widths of the sides, so these don't bind during the drag.
+A side opens with a saved width because the host makes that width its only one
+until it is shown, within the limits and the room beside the content. The focus leaves a pane at the moment it starts to go, so that keys typed
+while it moves reach a control that stays.
+
+[#new-controls]
+==== What a new control costs
+
+Opening a large panel can take longer than its
+xref:captures.adoc#time-targets[time target], because AppKit makes and measures
+each new control on the main thread. That time grows in proportion to the
+controls and stays below a freeze, so the host neither keeps closed controls to
+use them again nor opens a panel in parts.
+
+The host puts off work that a new control would otherwise do several times. A
+slider arranges its parts at each change of a property, so one that is in no
+window waits for its next layout. A text area lays out its text to scroll to the
+selection, so one that is in no window scrolls after the first layout in one.
+A control measures itself again to tell its last baseline, so the host asks for
+that only below a grid that lines up last lines.
+AppKit lays out all that is in the panes of a window to give them their widths,
+so the host places the page and the sides first.
+
+=== Tabs of windows
+
+Windows from one template have the same `tabbingIdentifier`, and all others are
+`disallowed`. AppKit holds the groups, and the host asks it which tab shows
+(`host/window/WindowTabs.swift`). A tab behind applies every change to its views,
+but its layout, sheets, alerts and popovers wait in `waitForTab` until it shows,
+and are done before the first frame that the person sees. The tab hears of that
+from its group, because it need not become main: another tab can close or
+move out. AppKit then gives it
+the frame of the group, and reports a zoom or full screen only to the tab that
+shows, so the host reads that state from the window. The tab bar takes its room
+from the page without a resize, so the page looks for the bar as it lays out.
+
+=== Hidden windows
+
+`WindowOwnership` compares what the page asks for with what is on the screen, and `Host.followVisibility`
+brings the windows in line before each layout (`host/window/WindowVisibility.swift`). A window that a sheet covers hides after
+the sheet, and one in full screen after AppKit has moved it out. An `NSWindow` in the Dock ignores `orderOut`, so
+`leaveScreen` closes that one with its delegate off. It is the one place that knows of the two ways, and in both the window
+keeps its frame, its responder and its text.
+
+Changes to a hidden window apply to its views at once. The nodes to lay out wait in `KeptLayout`,
+each once, so a clock that ticks for days keeps one entry. They are laid out in one pass before the window shows.
+Its sheets, alerts and popovers wait as those of a tab behind do. `isUnseen` is true for both.
+
+A choice in a status item marks its event (`QueuedEvent.fromStatusItem`), and only the turn of such an event, or of a
+question about quitting, calls `NSApp.comeForward()`. That unhides the app before it activates it, because
+nothing in the Dock can undo Command-H for an app without an icon there. macOS brings the app forward for the rest: the Dock, a link and a click on a notification.
+
+=== Window presentation
+
+`WindowHost` applies `startup-state` once after showing the window.
+Resizable windows use `fullScreenPrimary`. Fixed-size windows use
+`fullScreenNone`. The delegate tracks presentation on the main thread.
+The following paths show how the window returns to its usual size.
+
+[mermaid]
+----
+stateDiagram-v2
+    [*] --> Normal
+    Normal --> Minimized: windowDidMiniaturize
+    Minimized --> Normal: windowDidDeminiaturize
+    Normal --> Zoomed: windowShouldZoom
+    Zoomed --> Normal: restore or live resize
+    Zoomed --> Minimized: windowDidMiniaturize
+    Minimized --> Zoomed: restore a zoomed window
+    Normal --> FullScreen: windowDidEnterFullScreen
+    Zoomed --> FullScreen: windowDidEnterFullScreen
+    FullScreen --> Normal: exit to the user frame
+    FullScreen --> Zoomed: exit to the standard frame
+----
+
+AppKit can report `isZoomed` at rest if the standard frame is the
+natural size of a `FitContent` window. The host tracks zoom explicitly
+and lets a rigid content-sized window keep fitting until the person gives it a size. Zoom animation
+callbacks leave that flag alone. A live resize clears it. During a
+full-screen transition or any non-normal state, layout still updates the
+minimum size, but skips the natural-size adjustment. Returning to
+`Normal` refits the page.
+
+The `window-state` event carries the same words as `startup-state`.
+Minimization masks full screen and zoom. Full screen masks zoom.
+The host queues changes in order through `TurnQueue` when a batch is
+being applied and suppresses duplicate reports. Reload resets the
+observer so the new program learns the current state.
+
+A display-paced surface requires a visible, unminimized window.
+Interactive display links also stop while the window is occluded.
+Driven playback can still advance the frame clock on a headless runner.
+
+[#lists]
+== Lists
+
+A section heading has an ordinary row index. When the kind changes,
+`RowModel` drops any selection and anchor on a new heading. The table
+replaces the row at that index in one update so AppKit recalculates the
+group style and releases any floating header. A cell reload alone leaves
+the previous group style in place. A floating heading is a held row whose
+native `NSTableRowView` reports `isFloating`.
+
+Lists and outlines keep their row views in a `RowViewPool`. AppKit recycles
+row views in an order that differs from run to run, and one that was drawn
+selected keeps its selection background for the next row. So the layout work
+of a scroll or a selection would differ from run to run too. The pool gives a
+row that is not selected a view without that background while it has one. A
+new view for each row is no answer, because AppKit keeps the old ones until the
+table is reloaded. The pool lets go of its views at the same time. Until then
+a list has about as many row views as it has shown at once, as AppKit's own
+recycling does.
+
+AppKit also leaves that background in a row that a person deselects, and shows
+it only while the row is selected. The host can't take it out: the row would
+then have no background when it is selected again.
+
+A collection view implements `RowContainer` for node commands and driver
+actions and `RowPresenter` for viewport queries and redraws. `ListBox`
+implements both for `NSTableView`. A `ui-context-menu` around a `ui-row` or a `ui-outline-row`
+counts as one row. The table uses the whole row for a secondary click,
+including the space after its last cell. A click where no row has a menu
+goes to what is around the list.
+
+`RowModel` holds the rows, tracks the
+engine window, and sends one change to its presenter per batch. Up to 64
+inserts, removals and moves patch a non-windowed table in one
+`beginUpdates` block. A larger batch or `CLEAR` reloads from the node tree.
+A node's children merge inserts and removals in one pass when next read,
+so a filter that lets a million rows back in is linear.
+
+`TilesBox` implements `RowContainer` and `RowPresenter` with an
+`NSCollectionView`. Its flow layout uses one item size. The number per
+line is the available width after insets plus one gap, divided by the
+tile width plus one gap, rounded down with a minimum of one. The clip's
+vertical bounds and the line pitch give the first and last visible
+lines without walking the items. A width change can therefore request
+a new span even at the same scroll position. An empty table requests none.
+
+A recycled `NSCollectionViewItem` drops its old subview before taking
+a new one. A position outside the held span gets an empty item until
+the engine supplies that row. AppKit's selection index paths mirror
+the held selection under a guard that suppresses delegate feedback.
+Each click and key becomes one request that names its row, and the grid sends
+it as soon as AppKit returns. A press makes at most one, for the tile that was
+under the pointer when the button went down. A row that moves in between still gets it. A
+click on empty space asks to deselect even if the window of rows lacks the
+selected tile, because the app can know one that the grid does not.
+
+Template rows hold their hole values until the presenter needs a view.
+`TEXT, HATTR` and `HPROP` update the values during that time.
+`Host.realize` materializes the row before creating its views. The row's
+own view is the cell's content in a headerless list. A viewless wrapper
+keeps row and cell identity while its current child supplies the content
+and receives selection events.
+
+A row in a list with named columns holds one element per declared key.
+The presenter looks up the declaration index from the native column
+identifier and keeps the cell by row identity and declaration index.
+Identifiers and saved layouts use an ASCII encoding for non-ASCII keys
+and keys beginning with `~`. This preserves Roc's byte equality even
+when Swift would treat two spellings as the same string. Dumps and
+`move-column` use the original keys. The presenter realizes all of the
+row's children when the table asks for its first cell. AppKit changes the
+order and width of the columns directly, with zero Roc turns.
+The node tree stays in declaration order.
+
+A windowed list (`Ui.table_list`, `Ui.ordered_list` or `Ui.paged_list`) keeps a window and shows
+placeholders for the other rows. The engine sends the window's first
+row as `window-start` and the filtered row count as `view-rows`. The first
+window starts at the top with `ListView.initial_rows` rows (default 40). A list or an outline makes and measures its first row in sight before AppKit
+lays out the table, and gives its height to every row without cells, placeholders too. So AppKit
+makes views only for the rows that fit. What the page puts in a row that has not been in sight, such as
+the content of a `Ui.when`, gets its views with the row. When the count changes,
+the presenter inserts and removes rows between those that stay, and any others at the end.
+AppKit then keeps the selection and the height of each row that stays, and tells VoiceOver of
+no change. If no held row stays, there is nothing to keep and the presenter reloads the table.
+After either, and when the window moves at the same count, it refreshes only the rows that have views
+and show something else. Those are the rows around the ones in sight. AppKit also keeps
+the row whose text was edited last while it is out of sight, and doesn't ask for its
+cells again when it comes back. If another row has taken its place meanwhile, it would be
+blank.
+
+After a scroll or a batch, `RowModel` coalesces viewport reports into one
+per pass of the run loop. As the viewport comes within half the overscan
+of the held window's edge, the model asks for a window around the visible
+rows. The overscan on each side is one screenful or 20 rows, whichever is
+larger. While the row count holds, the model suppresses an identical
+request. A click on a placeholder sends the row's `select` after the
+window brings it in, in its place in the order of the input
+(xref:architecture.adoc#effects-and-threads[Effects and threads]). Until then the
+model asks for no window without that row, because a newer request would take the place
+of the one that loads it. A shrinking table ends the wait.
+
+The row model reads the held rows' `selected` attributes, including
+deferred template values, when it finishes a batch. The presenter applies
+the resulting highlight quietly, so native updates and reloads emit no
+selection events. A user selection or deselection restores that same
+highlight before it dispatches the request. The synchronous engine turn
+can then change the attribute. A removed row or a row that leaves the
+held window loses its highlight, including when another row now occupies
+its index. Two held selected rows produce a fatal diagnostic in
+`one` mode.
+
+The engine keeps the selection of a `Ui.table_list` or a `Ui.ordered_list`. It knows every row and the
+order, so the list only says what the user did. Each click and key press sends one
+`gesture`, a line of the gesture's number, the `view-order` drawn, a verb and
+for some verbs a number:
+
+[cols="1,2",options="header"]
+|===
+| Verb | What the user did
+| `only`, `toggle`, `toggle-alone`, `extend`, `activate`, each with a row | a click, a Command-click in a list of many or one, a Shift-click, a double-click
+| `step`, `extend-step`, each with a count | an arrow key without and with Shift, negative for up. Option sends the greatest count
+| `toggle`, `activate` | Shift-Space and Return, on the row that the user went to last
+| `show` | Return or the menu key, when the list holds no selected row. It asks only for the place of the row that Return opens
+| `everything`, `nothing` | Select All, and a click below the rows
+| `menu`, with a row | a request for the menu of a row, which leaves the selection as it is
+| `lift`, with a row | the start of a drag. The engine keeps the keys of the rows, those of a menu there
+| `drop`, with a row or alone | the end of a drag, above that row or below the last. The list that the rows go to sends it
+|===
+
+A row in a gesture is a place in the order drawn. A turn that waits, such as the
+one for an edit that the click ended, can move the rows. The list therefore keeps
+the row's node, runs those turns, and only then looks up its place. The turn for the
+gesture follows at once. A row that has not loaded has no node, so its place is
+sent as it was drawn.
+
+AppKit follows a plain press, because it can become a drag. The list sends `only`
+for the row where the drag began and `extend` for its last. An accessibility client
+sets all the highlighted rows at once. While one of those it read stays, the
+list sends a `toggle` for each row that changed. Otherwise the new rows replace the
+selection. The list never shows a highlight of its own: it takes back AppKit's and
+shows the rows whose `selected` is true.
+
+A press on a row that can be dragged is a drag once AppKit asks what to put on the
+pasteboard. The list then sends `lift` for the pressed row, and no `only` or `extend`. While the pointer
+moves, only AppKit and the host work: a list takes the rows if the drag comes from one of the
+same app with the same `moves`. The pasteboard holds an empty private type, so no other app
+sees a row. A list that takes rows keeps the held rows below the line. If the first of them has left
+by the time of the turn, the next one names the place.
+
+A `Ui.paged_list` sends the same gestures, with 0 for the order. The app gives them to its `RowSet`, whose
+`answer_word` comes back as `gesture-answer`: the number of the last gesture that is decided, and
+the place of the row that it went to. A row that left while the gesture waited, or while the
+mouse was down on it, has no place any more. The order is then 1, and the `row-number` of the row follows the
+place, if the list held the row. The `RowSet` finds the row by that number, or else says
+that the rows changed. The list
+is undecided until the answer names its last gesture. After an arrow key it also waits for the
+row that it went to, because the app can decide the next key at once with that row and
+needs a job without it. After one wait that reached its limit of five seconds, no gesture of the list
+waits for the same again: for an answer until one has come, or for the row until that has loaded.
+
+A selected row can be far from the rows that a list holds. For Return and the menu key a list
+then sends `show`, in any kind of list. It scrolls to the place in the answer and waits for that
+row, as after an arrow key in a `paged_list`. Only then does it start the edit, send `activate` or ask for the menu.
+Without a place it sends `activate`, which finds no row either, or shows the menu around the list.
+That menu opens later in the same way as the menu of a row, unless the person has gone on.
+Without any answer, or if the row left while it loaded, no menu opens.
+
+`RowSet` applies the rules of the engine's `Gestures` to the lines that it can see. Both must
+pass the same cases, in `tests/star/collections/gesture-cases.tsv`, and the campaign compares them on
+random sessions.
+
+AppKit waits after a press on a highlighted row, in case a second click comes, and
+reports no drag that ends with the rows it began with. So the list takes the
+highlights away before AppKit follows the mouse, and draws nothing in between.
+
+The app keeps the selection of a `Ui.list`, at most one row. AppKit works out which
+row a click or an arrow key means, and the list sends `select` to that row, or
+`deselect` when the user cleared the selection.
+
+When the user types, AppKit asks the list for the matching row. Its own search
+asks for a view of every row, for up to a second. The list reads
+the text of the rows it holds instead, without building deferred ones.
+
+Turns run while the user drags over the rows. AppKit extends the drag from
+the table's own selection, so until the release the list neither shows the
+app's selection nor reloads the table. AppKit can lose where the drag began when rows come
+or go. From then on the list keeps both ends of the drag itself. If the row at one end goes, the
+next one that is left takes its place. At the release the list sends the two ends of the rows that
+were highlighted, by their place in the order on screen.
+
+A click means the row that was pressed, by its key and not by its number. If the row moved
+before the release, the click goes to it there. If it has gone, the capture records the click
+as ignored. A `paged_list` sends it all the same, with the row's own number, because the row can
+have left only the page: the app then finds no record for it, selects none and can say why.
+A click with Command or Shift and a double-click in a `table_list` or a `paged_list`
+are sent when the mouse goes down.
+
+[mermaid]
+----
+sequenceDiagram
+    participant Table as NSTableView
+    participant List as ListBox
+    participant Host as Host
+    participant Engine as Engine
+    Table->>List: User clicks another row
+    List->>Table: Restore app highlight quietly
+    List->>Host: Dispatch select for the clicked row
+    Host->>Engine: Deliver the row handler
+    Engine->>Host: Apply selected attributes
+    Host->>List: Finish row batch
+    List->>Table: Apply app highlight quietly
+----
+
+[mermaid]
+----
+sequenceDiagram
+    participant List as ListBox
+    participant Rows as RowModel
+    participant Host as Host
+    participant Engine as Engine
+    List->>Rows: Queue viewport report after scroll
+    Rows->>List: Read visible row range
+    Rows->>List: Request window with overscan
+    List->>Host: Dispatch window event
+    Host->>Engine: Deliver start and count
+    Engine->>Host: Apply window attributes and row commands
+    Host->>Rows: Finish row batch
+    Rows->>List: Insert and remove rows, and refresh stale ones
+----
+
+The `list` and `table` scenarios of `bench/app` run at 1,000 to 64,000 rows:
+selecting, scrolling and repainting a written row cost the same at every
+size. Mounting the list and clearing a filter cost the window in
+the host and the engine's build of the view (the query over the table),
+not a node per row.
+
+=== How a cell keeps its draft
+
+`EditableLabel` draws a plain label until an edit begins. Outside a list,
+an unlocked label has its own key view. In a list the table handles
+Return and takes the user to the first editable cell. The label remembers
+the initial text and lets the window's field editor hold the draft.
+An incoming `value` changes what the label will display after editing.
+It leaves the editor’s text, selection and input method alone.
+
+`ListBox` follows the row and its declared column through moves. If
+AppKit gives up the editor during a move, the host restores its text,
+selection and marked range. A cell leaving the viewport or a bulk
+reload finishes the edit while its handler is still available. The commit
+takes its place in `TurnQueue` at once, so a viewport report cannot ask the
+engine for a new window of rows before it.
+
+A batch can remove the label during the edit, or while its commit waits.
+No handler is left for the text then. `Host.forget` hands the text, the
+selection and the marked range to a `LostEdit`, which the next `Host.sync`
+shows in a sheet. Its nodes are those of a `Ui.sheet` without engine ids, so
+`WindowSheets` queues it with the others, and dumps and specs find it. Its
+events end in `Host.answersLostEdit` and run no turn. A window that shows such
+a sheet counts as edited and does not close, and a quit is cancelled.
+
+The host keeps the labels that are being edited. An event that is an
+`EventKind.action`, which is every event that a person causes, calls
+`Host.commitDrafts` in `Host.send` before it takes its own place in the
+queue. That ends the open label and commits the text that an input method
+composes in any field. A report that a view makes by itself, and a key that
+the text can use, is `EventKind.passing` and leaves the text alone.
+
+A control that holds something typed which the app has not heard is a
+`TypedControl`, and `commitDrafts` has it give that up too. A token field puts
+its half-typed tokens in the queue at once and remembers them as taken. It shows
+them after their turn, because the app can refuse them.
+A date or time picker holds a digit for which AppKit waits for another one. AppKit
+sends the number when the focus leaves, so the picker lets go of the focus and takes
+it back, which keeps the selected part.
+An event that the field itself sends ends nothing. If the page removes the field
+first, `Host.keepTyped` hands what is half typed, and what waits in the queue, to
+a `LostEdit`. It leaves out the text that the running turn is about, because the app
+knows that. It does the same for text that is still being composed.
+
+A commit can add, remove and reorder rows. A list's gesture therefore ends
+the edit and runs its turn first, and then reads the positions and the order
+that it sends. It finds the row that was clicked by its node.
+
+Closing the editor clears the session before any callback can send a
+second event. Escape restores the current label. Other exits compare
+the draft with the initial UTF-8 bytes and dispatch `commit` only for
+a change. The app's next `value` determines the displayed title.
+
+=== Outlines
+
+`OutlineBox` presents `RowModel` through an `NSOutlineView`. AppKit
+asks for each parent's child count and a child at a given index.
+The app sends the visible tree in pre-order. A stack of ancestors
+turns that sequence into arrays of direct children in one pass. Each
+entry enters and leaves the stack at most once, so building the index
+takes O(N) time and space for N visible entries. The item handed to
+AppKit is the row's `Node`, which retains its identity across moves.
+
+The index reads attributes directly from template values. That keeps
+the visible nodes available for tree navigation without creating
+every cell. The `outline` scenario of `bench/app` checks this
+distinction. A collapsed subtree has no entries in the index.
+
+[mermaid]
+----
+sequenceDiagram
+    participant View as NSOutlineView
+    participant Box as OutlineBox
+    participant App as Roc
+    View->>Box: Click disclosure triangle
+    Box-->>View: Refuse the native change
+    Box->>App: Queue disclose with expand
+    alt Open the branch
+        App->>Box: Set Expanded and insert children
+        Box->>Box: Index the completed batch
+        Box->>View: Refresh and expand quietly
+    else Leave the branch closed
+        App-->>Box: No change
+    end
+----
+
+The delegate gives the request its place in `TurnQueue` at once, and its turn
+runs after AppKit finishes the callback. While applying the app's answer the host permits
+expansion and restores selection without sending events back.
+
+[#keys]
+== Keys
+
+The local key monitor resolves the event's active native window to its
+`WindowHost`. It passes events from unregistered windows and system
+panels straight through, as well as events whose window has an
+`attachedSheet`. A registered sheet or popover also reserves Return,
+Escape and Command-period for its own confirmation or cancellation
+handling ahead of the menu bar. A host-created `Ui.alert` keeps its
+native default button fallback when the default choice also owns Escape.
+
+The monitor and `Host.press` use the same key dispatch on the main actor.
+A shortcut inside a document applies only to that document. A focus
+request for a named window brings the window forward. A focus request
+for a named control changes the first responder within its window.
+File panels and hover events use the control's own window, even if
+another document has since become main.
+
+. `hearInElements` searches from the focused node towards the root.
+  The nearest matching keymap delivers one kind-4 event to the engine.
+  A prevent policy consumes the key. A keep-default policy sends it
+  directly to AppKit's responder chain.
+. `hearInMenu` offers a key-down to AppKit using the visible, enabled equivalents
+  from the main menu.
+  Text editors keep keys without Command or Control, and sheets and popovers
+  keep their reserved keys. A matching menu action consumes the event once.
+  A spec's `press` makes the same choice. Only the last call differs:
+  `SpecMenuCommands` finds a standard item's target from the spec's window,
+  which is never the key window, and refuses commands that would leave it.
+  `Menus.isAvailable` asks the target as AppKit does, for a press and for the
+  report of a key that an app cannot have. A development session's Reload is
+  offered the key last, after the document shortcuts.
+. `hearInDocument` searches the window's document handlers in reverse
+  mount order. The monitor uses `DocumentShortcutScope.immediate` for
+  Command chords and for Control chords outside text entry. Direct engine
+  document keymaps run in the monitor.
+. AppKit delivers the event to the responder chain for text entry, control
+  navigation, confirmation or cancellation. The menu bar skips a second
+  look at a key-down already offered by the monitor. A native button
+  keeps the Space gesture through key-up.
+. The window's `keyDown(with:)` hears a key that reaches the end of the
+  responder chain. `cancelOperation(_:)` also handles Escape forwarded by
+  an editor. They use `DocumentShortcutScope.afterResponder` for chords
+  without Command or Control and for Control chords in a text editor.
+  A text editor turns a key into a text command, and into `noop:` when the
+  user's key bindings have none. The window's `doCommand(by:)` gets what the
+  editor has no use for and offers the chord to the app's shortcuts.
+  A native popover uses its content view for the same fallback.
+
+Any `NSTextView` first responder counts as text entry, including the
+field editor of a secure, search or combo field. Element keymaps use
+the field editor's owning control. When the editor has marked text, the
+host sets the composing bit and passes the key on to the input method.
+Only a keymap with `every` can observe composing keys.
+
+[mermaid]
+----
+flowchart TD
+  A["Key event"] --> B{"Registered, unblocked surface?"}
+  B -- no --> H["AppKit"]
+  B -- yes --> C{"Element keymap heard it?"}
+  C -- prevent --> I["Consume"]
+  C -- keep default --> H
+  C -- no --> D{"Eligible menu item handled it?"}
+  D -- yes --> I
+  D -- no --> E{"Immediate document keymap heard it?"}
+  E -- prevent --> I
+  E -- keep default --> H
+  E -- no --> R{"AppKit responder used it?"}
+  R -- yes --> I
+  R -- no --> F{"After-responder shortcut prevented it?"}
+  F -- yes --> I
+  F -- no --> G["AppKit default"]
+----
+
+The host warns on standard error if an enabled menu item shadows a chord of a
+document key handler. It checks when the handler mounts or changes its chords,
+and when a menu item comes, leaves or changes its key. Whether an item is
+enabled can change with the focus or the window, so a press checks that: when a
+menu item takes a key, the host looks for a shortcut of that chord in the window
+and warns if it finds one. It says each warning once, with the chord and the
+item. A standard item that has the key of a handler when either changes is one
+of the `keyProblems`, which the host says once and which fail a spec until the app
+changes the key or removes the handler.
+
+The engine renders keymaps in property rows 4 and 5. The five modifier
+characters are `C` (Control), `A` (Option), `S` (Shift), `M` (Meta) and
+`P` (primary). On macOS primary matches Command. The `heard` modifier byte
+preserves the matched chord, with bit value 16 for primary. For example,
+`Ui.command_key("n")` matches Command-N and ignores Control-N.
+
+A menu item's idle key listener emits property 4. The host reads its
+chord as an AppKit key equivalent and dispatches `select` or `change`.
+Key presses and menu dumps use the equivalent that the installed item has.
+AppKit can clear or change it when the system owns the chord, so the mirror
+also keeps the declared key. On a Mac with a Globe key, AppKit moves Enter Full Screen to
+Globe-F and leaves Control-Command-F to a hidden item with `allowsKeyEquivalentWhenHidden`. The host
+runs such hidden items by their key. The event of every arrow and function key says that Globe is held, so
+AppKit decides about items with Globe, on copies that stay its own. It can tell only for the event that it
+sent, so a key made again for another window never runs one of an arrow or a function key. A plain F or Control-Left is the app's. When an app's item changes, `lostKeys` compares
+the two, and looks earlier in the menu bar for a command with the same chord
+that is always available, such as Hide. The host writes one sentence to standard
+error for each key that is lost and keeps it in `keyProblems`, which the spec
+driver reads before each step.
+A single ASCII letter becomes lowercase with Shift in the modifier mask.
+On Mac keyboards backward Delete produces AppKit's `NSDeleteCharacter`
+(0x7F). Forward Delete uses `NSDeleteFunctionKey` (0xF728).
+`NSBackspaceCharacter` (0x08) does not match the backward Delete event.
+Both deletion keys need at least one of Command, Control or Option as a
+menu equivalent.
+
+A keymap tries exact matches in order, physical-key fallbacks (`KeyK`),
+then `every`, respecting each entry's text-entry restriction. Control,
+Option and Command match exactly, as does Shift except for punctuation
+and symbol chords. A single ASCII letter matches regardless of case.
+Key names follow the DOM and codes follow the ANSI layout.
+
+One handler hears each event, so the `stop` policy has no effect here.
+When AppKit consumes a key itself, the host may receive no key-up.
+
+Tab order follows layout order. Each window enables AppKit's automatic
+key-view-loop updates and recalculates the loop after layout when the
+tree, visibility or enabled controls change. The host links visible
+row controls into the loop after their table. A value update preserves
+the responder. Before a focused subtree goes away, the window remembers
+the following controls in the old loop. After layout, it restores the
+first still available control, wrapping to the start if necessary. If
+none remain, the window itself receives focus.
+
+A batch can remove the control with the focus and mount it again, as another theme does. The engine removes the old
+part first and mounts the new one before the same anchor, so `RebuiltPart` knows what took whose place.
+`Host.passFocusOn` then looks for the same control: the one with the same `focus-name`, or else the only one in the new
+part with the same label and use, if both parts have the same `PartContent`. It looks at no other part of the page. The
+commands of `switch` and `remount_on` are the same, so only the content tells another look from another record.
+`KeyFocus.passOn` puts the new control in the place of the old one, also as the opener of a sheet. After layout,
+`landFocus` restores the selection or the composition. The app hears nothing. The view is a new one, so AppKit tells
+VoiceOver of a new focused element. A Space or Return that is still held down doesn't press a button that has just got
+the focus.
+
+When a file panel ends,
+the same policy first tries the opener, then the remembered order.
+
+The engine resolves a focus name to a node at the end of the turn. The host
+routes each `REF` request through `Host.window(of:)` and executes those
+requests in order after that window's `sync()` has laid out the views and
+recovered focus. Ops 1 and 5 set focus. A text area resolves to its
+`NSTextView` and a list to its `NSTableView`. Unmounted, hidden (including
+collapsed panes), disabled and sheet-covered controls are skipped. A
+focused view inside a scroll area is scrolled into sight. When AppKit
+shows a window for the first time, it can give the keyboard to another view
+than the one that the app has focused, such as a list instead of a button.
+`Host.open` therefore gives it back, unless the app has moved the focus
+meanwhile. Before
+revealing a row, the host checks the split state even when the row has
+no native views yet. A request captures the node identified by the engine
+at the time of the command. Renaming another control before layout does
+not redirect it. Template reference IDs are indexed by target so removing
+a row releases its aliases in the same pass as its other nodes.
+
+Op 2 resigns focus only when the requested view or its field editor owns
+the responder. Op 3 focuses the view, then selects all text for a text
+field or text area. Other controls receive focus. Scroll ops 6 and 7 are
+reserved.
+
+[mermaid]
+----
+stateDiagram-v2
+    Window --> View: Tab
+    Window --> View: refFocus then sync
+    View --> View: refFocus then sync
+    View --> Window: refBlur then sync if target owns focus
+    View --> View: forget then sync, successor remains
+    View --> Window: forget then sync, no successor
+    View --> Sheet: beginSheet
+    Window --> Sheet: beginSheet
+    Sheet --> View: endSheet, opener or successor remains
+    Sheet --> Window: endSheet, no control remains
+----
+
+[#menu-mirror]
+== Menus
+
+The wire types `ui-menu-bar`, `ui-menu`, `ui-menu-item` and
+`ui-menu-separator` have no view. The host keeps native items and updates
+their attributes in place. Insert, move, remove and clear commands mark
+the containing menu. It updates the dirty menus once at the end of the
+batch and installs only the most recently mounted bar's app items.
+Standard menus and their items retain their AppKit identities.
+
+A `ui-context-menu` wraps one content element followed by one `ui-menu`.
+The content's native view gets an empty `LocalMenu` as its `menu`, so AppKit
+opens the innermost one for a click, a key or VoiceOver. A stack becomes a group for
+VoiceOver, which finds a menu only on an element, and its label is the texts in it when VoiceOver asks. `Popup` overrides
+`menu(for:)`, because AppKit keeps the choices of a pop-up button in `menu`.
+A `ui-menu-button` takes a single `ui-menu`. The first item of its menu holds
+its title and icon.
+Only bar commands install key equivalents.
+A `ui-status-item` has a `LocalMenu` too. Its choices follow the rule of the menu bar and not that of a
+window, so a sheet or an alert of the window in front refuses them, and a press as well. When the
+element leaves or the page reloads, its menu closes first and the native item goes after it. A choice
+that comes later is recorded as ignored.
+
+While one menu is open, AppKit can ask about another one, for example when the pointer moves from one
+status item to the next. So the menu that is open and the one that was asked about last both have
+their items, whichever order AppKit closes and opens them in. All others are empty.
+
+A table has one `LocalMenu` for all rows, which exists once a row has a menu. AppKit
+sets the clicked row and outlines it. A click, a key and VoiceOver's action on the table
+all ask `menu(for:)` of the table, which keeps the row that they mean. The clicked row is
+not read again, because rows can move while the menu is open. AppKit's own elements for
+a row offer VoiceOver no menu, so a label in a row answers with the menu of its row.
+
+The `menu` of a `table_list`, an `ordered_list` or a `paged_list` is a `ui-menu` before the rows. The host
+asks for the rows before the menu opens: with the gesture `menu` for the first two, and for a
+`paged_list` with the event `menu` on the `ui-menu`, whose text is the `row-number`. The turn sets the rows that the
+menu is for and counts up `asked`, and without a new count no menu opens. If earlier input
+waits, or the row has not loaded, the request waits in its place and the host opens
+the menu itself after the turn. When a `RowSet` is still undecided after its wait, the host
+sends the gesture `menu`, so that the app asks its job once more, and opens the menu with the answer.
+A timer opens it, because `NSMenu` returns only when the menu has closed, and posted work
+must go on meanwhile. A new request takes the rows of the last one from the menu, and replaces
+a request that still waits. A closed menu keeps its rows until then, because AppKit sends the
+choice after it has closed.
+
+A `LocalMenu` has none of the app's items until it opens. `menuNeedsUpdate` then asks which
+`ui-menu` it is for and makes the items of that one. AppKit can also ask about a menu
+that it doesn't open, and while another is open nothing changes then. From then on they change with
+their nodes, like those of the bar. AppKit sends the choice after it has closed the
+menu, so the items stay until another menu opens. If the `ui-menu` leaves the page, the menu
+closes. A choice of an item that has gone or is disabled reaches `Host.ignore`.
+
+The items of the Edit menu have no target. To show one, AppKit asks `NSApplication.target(forAction:to:from:)`.
+To run it, it calls `sendAction` without a target and then does a search of its own. `HostApplication` overrides
+both, and `Menus.target` does the search for a key or for a command that waited.
+All three ask `EditAnswers.find` first. It answers for a window of the app or a popover
+on one that has a `ui-edit-command`, or a `ui-paste-files` or `ui-paste-text` for *Paste*, unless the focused text keeps the command.
+*Paste* belongs to a `ui-paste-files` that the focus can reach when the clipboard has the type of a file, or of a picture that it takes and no plain text for the text with the focus.
+With a plain text and no text with the focus it belongs to a `ui-paste-text`.
+`EditAnswers.taken` alone has this order.
+The menu bar, the key and the context menu of a text all ask there. An address
+is read only when it runs. If none of the first 16 is usable, the text gets the paste, and with no text there the capture notes it as
+ignored. `NSWindow` itself answers
+`undo:` and `redo:` for its texts, so a method in `HostWindow` would take these commands from them.
+`EditAnswers` looks up the element again when the command runs. `node(for:in:)` alone decides which one it is:
+the newest one, and for a command that `staysInPane` the one of the popover, the pane or the side of a split with the focus. The Delete key comes to it at
+the end of the responder chain, after the shortcuts of the window.
+
+A tracking menu runs a nested event loop. Effect answers can still
+remove or disable an item in that loop. The shared target checks that
+the app item remains mounted, enabled, and unblocked by a sheet or alert
+on validation and again on selection. An `Engine.each` item's event uses
+the nearest instantiated node's engine id.
+
+[mermaid]
+----
+sequenceDiagram
+    participant A as AppKit
+    participant M as Menu mirror
+    participant E as Engine
+    A->>M: Begin tracking
+    E->>M: Remove item in a batch
+    M->>M: Rebuild the containing menu
+    A->>M: Attempt selection from the tracked menu
+    M-->>A: Refuse the removed item
+----
+
+[#toolbar-delegate]
+== Toolbars
+
+Each `WindowHost` owns a `ToolbarDelegate`. The declaration supplies
+`style` and `display`, and keyed buttons and menus supply `key`,
+`title`, `icon` and `enabled`. A button has a `select` listener.
+A toolbar menu owns one `ui-menu`. The menu mirror builds its entries
+without installing their key equivalents.
+
+An insert, move, removal or clear marks the toolbar for reconciliation.
+At the end of the batch the delegate validates the children and maps
+their keys to AppKit item identifiers. Fixed and flexible spaces use
+AppKit's repeatable identifiers. The delegate leaves the unchanged ends
+in place and replaces the changed items in order. Customization and
+configuration autosave are off. Toggling visibility keeps the declaration
+mounted. Retirement detaches the toolbar from its window.
+
+The search field is a text control like the page's: `TextFieldKind` makes it and
+`TextEditing` keeps its text, so a composition, Undo and an edit that waits work the
+same. The delegate only gives the field to its item. A new text doesn't mark the
+toolbar. AppKit ends the edit in a field that leaves the toolbar, so when other items
+pass the search field, they move and it stays.
+
+Edit > Find… is in the menu bar while any window has a search field, and has no key
+without one. `ToolbarDelegate.find` shows the toolbar and gives the field its editor
+before it returns, because the next key can already be there. In a narrow window it
+does so before AppKit has opened the field. Hiding the toolbar
+takes the keyboard from the field. AppKit chooses the window that shows a toolbar, so
+the delegate answers which window has the field, and `Host.window(for:)`, the focus
+and its recovery ask it. If AppKit refuses the field the keyboard, it stays where it
+was. `models/toolbar_items.qnt` has the order of these.
+
+The delegate rechecks the native sender, mounted node, enabled state
+and owner before sending a command. A sheet or alert blocks the command.
+Overflow menu items refer back to the native item. Menu choices pass
+through the same validation as menu-bar actions. The host uses
+`contentRect(forFrameRect:)` to account for the toolbar when measuring
+the window's available room. A sheet starts with the owner's available
+room and subtracts its own visible toolbar. The sheet's dump lists its
+toolbar after the content and before its alerts.
+
+For a targeted accessibility check, the driver pairs AppKit's visible
+items, excluding spaces, with the native controls exposed under the
+window's accessibility toolbar. A title change or a move therefore reads
+the current role, label and state from the control itself.

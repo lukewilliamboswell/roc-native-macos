@@ -1,0 +1,45 @@
+; The disk is full when somebody presses "In an Hour". They may be in another app, so a
+; notification says it. It goes when the change is saved,
+; and only then the reminder moves.
+(test "reminder-button-full-disk"
+  (setup (initial-time 1835352000000) (database "todos" "tests/fixtures/four.db") (notifications allowed))
+  (steps
+    (await-work)
+    (click (button "Details for Keep first"))
+    (toggle (checkbox "Remind me"))
+    (set-date (date-picker "Due date") (date 2028 2 28))
+    (set-time (time-picker "Remind at") (time 13 0))
+    (dismiss (popover "Details"))
+    (await-work)
+    (advance-time 3600000)
+    (await-work)
+    (database-pages "todos" 3)
+    ; This change was made in the window, which says it.
+    (fill (text-field) "A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database. A long title fills a page of the database.")
+    (submit (text-field))
+    (await-work)
+    (expect-visible (text "The disk is full."))
+    (expect-no-notification "unsaved")
+    (click-notification "task-4" "later")
+    (await-work)
+    ; Nothing is saved, so the reminder stays.
+    (expect-notification "task-4" "Keep first" "")
+    (expect-notification "unsaved" "To-Do can’t save your change" "The disk is full.")
+    (database-pages "todos" 1000)
+    (click (button "Try Again"))
+    (await-work)
+    (expect-absent (text "The disk is full."))
+    (expect-no-notification "unsaved")
+    (expect-waiting-notification "task-4" "Keep first" "" (date 2028 2 28) (time 14 0))
+    ; macOS takes no post now. The reminder stays until the new one can come.
+    (advance-time 3600000)
+    (await-work)
+    (notifications denied)
+    (click-notification "task-4" "later")
+    (await-work)
+    (expect-notification "task-4" "Keep first" "")
+    (notifications allowed)
+    (activate-window (window "todos"))
+    (await-work)
+    (expect-waiting-notification "task-4" "Keep first" "" (date 2028 2 28) (time 15 0))
+    (expect-no-notification "unsaved")))

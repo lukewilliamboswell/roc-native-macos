@@ -2,60 +2,92 @@
 # copies of the files it imports, and as cli/Bundle.roc for a checkout, where
 # it imports them from the working tree. `check` fails when cli/Bundle.roc
 # differs from what the script generates for a checkout.
-import "../examples/starter/assets/CREDITS.md" as starter_assets_credits_md : Str
-import "../examples/starter/assets/icon.png" as starter_assets_icon_png : List(U8)
-import "../examples/starter/assets/polymorphic-defunctionalization.lrc" as starter_assets_polymorphic_defunctionalization_lrc : Str
-import "../examples/starter/assets/polymorphic-defunctionalization.mp3" as starter_assets_polymorphic_defunctionalization_mp3 : List(U8)
-import "../examples/starter/assets/sync-test.wav" as starter_assets_sync_test_wav : List(U8)
-import "../examples/starter/logic/Eq.roc" as starter_logic_eq_roc : Str
-import "../examples/starter/logic/Gallery.roc" as starter_logic_gallery_roc : Str
-import "../examples/starter/logic/JsonValue.roc" as starter_logic_jsonvalue_roc : Str
-import "../examples/starter/logic/Library.roc" as starter_logic_library_roc : Str
-import "../examples/starter/logic/Lyrics.roc" as starter_logic_lyrics_roc : Str
-import "../examples/starter/logic/Pairing.roc" as starter_logic_pairing_roc : Str
-import "../examples/starter/logic/Prefs.roc" as starter_logic_prefs_roc : Str
-import "../examples/starter/logic/Preset.roc" as starter_logic_preset_roc : Str
-import "../examples/starter/logic/Queue.roc" as starter_logic_queue_roc : Str
-import "../examples/starter/logic/Scene.roc" as starter_logic_scene_roc : Str
-import "../examples/starter/logic/main.roc" as starter_logic_main_roc : Str
-import "../examples/starter/src/Editor.roc" as starter_src_editor_roc : Str
-import "../examples/starter/src/Export.roc" as starter_src_export_roc : Str
-import "../examples/starter/src/Media.roc" as starter_src_media_roc : Str
-import "../examples/starter/src/Panels.roc" as starter_src_panels_roc : Str
-import "../examples/starter/src/Player.roc" as starter_src_player_roc : Str
-import "../examples/starter/src/Store.roc" as starter_src_store_roc : Str
-import "../examples/starter/src/Visual.roc" as starter_src_visual_roc : Str
-import "../examples/starter/src/Widgets.roc" as starter_src_widgets_roc : Str
-import "../examples/starter/src/Words.roc" as starter_src_words_roc : Str
-import "../examples/starter/src/main.roc" as starter_src_main_roc : Str
-import "../examples/starter/tests/fixtures/clicks.lrc" as starter_tests_fixtures_clicks_lrc : Str
-import "../examples/starter/tests/fixtures/clicks.wav" as starter_tests_fixtures_clicks_wav : List(U8)
-import "../examples/starter/tests/fixtures/ember-tunnel.json" as starter_tests_fixtures_ember_tunnel_json : Str
-import "../examples/starter/tests/fixtures/tones-44100.wav" as starter_tests_fixtures_tones_44100_wav : List(U8)
-import "../examples/starter/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
-import "../examples/starter/tests/fuzz/main.roc" as starter_tests_fuzz_main_roc : Str
-import "../examples/starter/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
-import "../examples/starter/tests/specs/default.scm" as starter_tests_specs_default_scm : Str
-import "../examples/starter/tests/specs/ember.scm" as starter_tests_specs_ember_scm : Str
-import "../examples/starter/tests/specs/eq.scm" as starter_tests_specs_eq_scm : Str
-import "../examples/starter/tests/specs/fallback.scm" as starter_tests_specs_fallback_scm : Str
-import "../examples/starter/tests/specs/lyrics.scm" as starter_tests_specs_lyrics_scm : Str
-import "../examples/starter/tests/specs/plain.scm" as starter_tests_specs_plain_scm : Str
-import "../examples/starter/tests/specs/presets.scm" as starter_tests_specs_presets_scm : Str
-import "../examples/starter/tests/specs/problem.scm" as starter_tests_specs_problem_scm : Str
-import "../examples/starter/tests/specs/shaders.scm" as starter_tests_specs_shaders_scm : Str
-import "../examples/starter/tests/specs/small-screen.scm" as starter_tests_specs_small_screen_scm : Str
-import "../examples/starter/tests/specs/trails.scm" as starter_tests_specs_trails_scm : Str
-import "../examples/starter/tests/specs/transport.scm" as starter_tests_specs_transport_scm : Str
+import Scaffold
+import "../examples/media-player/README.md" as starter_readme_md : Str
+import "../examples/media-player/assets/CREDITS.md" as starter_assets_credits_md : Str
+import "../examples/media-player/assets/icon.png" as starter_assets_icon_png : List(U8)
+import "../examples/media-player/assets/polymorphic-defunctionalization.lrc" as starter_assets_polymorphic_defunctionalization_lrc : Str
+import "../examples/media-player/assets/polymorphic-defunctionalization.mp3" as starter_assets_polymorphic_defunctionalization_mp3 : List(U8)
+import "../examples/media-player/assets/sync-test.wav" as starter_assets_sync_test_wav : List(U8)
+import "../examples/media-player/config/release/build.txt" as starter_config_release_build_txt : Str
+import "../examples/media-player/logic/Eq.roc" as starter_logic_eq_roc : Str
+import "../examples/media-player/logic/Gallery.roc" as starter_logic_gallery_roc : Str
+import "../examples/media-player/logic/JsonValue.roc" as starter_logic_jsonvalue_roc : Str
+import "../examples/media-player/logic/Leave.roc" as starter_logic_leave_roc : Str
+import "../examples/media-player/logic/Library.roc" as starter_logic_library_roc : Str
+import "../examples/media-player/logic/Lyrics.roc" as starter_logic_lyrics_roc : Str
+import "../examples/media-player/logic/Pairing.roc" as starter_logic_pairing_roc : Str
+import "../examples/media-player/logic/Prefs.roc" as starter_logic_prefs_roc : Str
+import "../examples/media-player/logic/Presentation.roc" as starter_logic_presentation_roc : Str
+import "../examples/media-player/logic/Preset.roc" as starter_logic_preset_roc : Str
+import "../examples/media-player/logic/Queue.roc" as starter_logic_queue_roc : Str
+import "../examples/media-player/logic/SavedQueue.roc" as starter_logic_savedqueue_roc : Str
+import "../examples/media-player/logic/Scene.roc" as starter_logic_scene_roc : Str
+import "../examples/media-player/logic/main.roc" as starter_logic_main_roc : Str
+import "../examples/media-player/src/Build.roc" as starter_src_build_roc : Str
+import "../examples/media-player/src/Commands.roc" as starter_src_commands_roc : Str
+import "../examples/media-player/src/Editor.roc" as starter_src_editor_roc : Str
+import "../examples/media-player/src/Export.roc" as starter_src_export_roc : Str
+import "../examples/media-player/src/Media.roc" as starter_src_media_roc : Str
+import "../examples/media-player/src/Panels.roc" as starter_src_panels_roc : Str
+import "../examples/media-player/src/Player.roc" as starter_src_player_roc : Str
+import "../examples/media-player/src/Store.roc" as starter_src_store_roc : Str
+import "../examples/media-player/src/Visual.roc" as starter_src_visual_roc : Str
+import "../examples/media-player/src/Widgets.roc" as starter_src_widgets_roc : Str
+import "../examples/media-player/src/Words.roc" as starter_src_words_roc : Str
+import "../examples/media-player/src/main.roc" as starter_src_main_roc : Str
+import "../examples/media-player/tests/fixtures/clicks.lrc" as starter_tests_fixtures_clicks_lrc : Str
+import "../examples/media-player/tests/fixtures/clicks.wav" as starter_tests_fixtures_clicks_wav : List(U8)
+import "../examples/media-player/tests/fixtures/ember-tunnel.json" as starter_tests_fixtures_ember_tunnel_json : Str
+import "../examples/media-player/tests/fixtures/tones-44100.wav" as starter_tests_fixtures_tones_44100_wav : List(U8)
+import "../examples/media-player/tests/fixtures/verses.txt" as starter_tests_fixtures_verses_txt : Str
+import "../examples/media-player/tests/specs/add-layer-menu.scm" as starter_tests_specs_add_layer_menu_scm : Str
+import "../examples/media-player/tests/specs/add-songs.scm" as starter_tests_specs_add_songs_scm : Str
+import "../examples/media-player/tests/specs/broken.scm" as starter_tests_specs_broken_scm : Str
+import "../examples/media-player/tests/specs/choose-preset.scm" as starter_tests_specs_choose_preset_scm : Str
+import "../examples/media-player/tests/specs/clear-queue.scm" as starter_tests_specs_clear_queue_scm : Str
+import "../examples/media-player/tests/specs/close-clean.scm" as starter_tests_specs_close_clean_scm : Str
+import "../examples/media-player/tests/specs/close-discard.scm" as starter_tests_specs_close_discard_scm : Str
+import "../examples/media-player/tests/specs/close-save.scm" as starter_tests_specs_close_save_scm : Str
+import "../examples/media-player/tests/specs/default.scm" as starter_tests_specs_default_scm : Str
+import "../examples/media-player/tests/specs/delete-preset.scm" as starter_tests_specs_delete_preset_scm : Str
+import "../examples/media-player/tests/specs/demo.scm" as starter_tests_specs_demo_scm : Str
+import "../examples/media-player/tests/specs/ember.scm" as starter_tests_specs_ember_scm : Str
+import "../examples/media-player/tests/specs/eq.scm" as starter_tests_specs_eq_scm : Str
+import "../examples/media-player/tests/specs/fallback.scm" as starter_tests_specs_fallback_scm : Str
+import "../examples/media-player/tests/specs/full-screen.scm" as starter_tests_specs_full_screen_scm : Str
+import "../examples/media-player/tests/specs/keyboard.scm" as starter_tests_specs_keyboard_scm : Str
+import "../examples/media-player/tests/specs/layer-colour.scm" as starter_tests_specs_layer_colour_scm : Str
+import "../examples/media-player/tests/specs/lyric-contrast.scm" as starter_tests_specs_lyric_contrast_scm : Str
+import "../examples/media-player/tests/specs/lyrics.scm" as starter_tests_specs_lyrics_scm : Str
+import "../examples/media-player/tests/specs/menus.scm" as starter_tests_specs_menus_scm : Str
+import "../examples/media-player/tests/specs/next-launch.scm" as starter_tests_specs_next_launch_scm : Str
+import "../examples/media-player/tests/specs/plain.scm" as starter_tests_specs_plain_scm : Str
+import "../examples/media-player/tests/specs/presets.scm" as starter_tests_specs_presets_scm : Str
+import "../examples/media-player/tests/specs/problem.scm" as starter_tests_specs_problem_scm : Str
+import "../examples/media-player/tests/specs/queue-context-menu.scm" as starter_tests_specs_queue_context_menu_scm : Str
+import "../examples/media-player/tests/specs/quit-invalid-name.scm" as starter_tests_specs_quit_invalid_name_scm : Str
+import "../examples/media-player/tests/specs/quit-invalid.scm" as starter_tests_specs_quit_invalid_scm : Str
+import "../examples/media-player/tests/specs/quit-save.scm" as starter_tests_specs_quit_save_scm : Str
+import "../examples/media-player/tests/specs/reduced-motion.scm" as starter_tests_specs_reduced_motion_scm : Str
+import "../examples/media-player/tests/specs/shaders.scm" as starter_tests_specs_shaders_scm : Str
+import "../examples/media-player/tests/specs/small-screen.scm" as starter_tests_specs_small_screen_scm : Str
+import "../examples/media-player/tests/specs/song-changed.scm" as starter_tests_specs_song_changed_scm : Str
+import "../examples/media-player/tests/specs/trails.scm" as starter_tests_specs_trails_scm : Str
+import "../examples/media-player/tests/specs/transport.scm" as starter_tests_specs_transport_scm : Str
+import "../examples/media-player/tests/star/correctness.roc" as starter_tests_star_correctness_roc : Str
+import "../examples/media-player/tests/star/perf.roc" as starter_tests_star_perf_roc : Str
+import "../examples/counter/README.md" as simple_readme_md : Str
+import "../examples/counter/assets/icon.png" as simple_assets_icon_png : List(U8)
 import "../examples/counter/src/main.roc" as simple_src_main_roc : Str
 import "../examples/counter/tests/specs/demo.scm" as simple_tests_specs_demo_scm : Str
 import "../examples/counter/tests/specs/increment.scm" as simple_tests_specs_increment_scm : Str
+import "../examples/counter/tests/specs/keyboard.scm" as simple_tests_specs_keyboard_scm : Str
 import "../examples/counter/tests/specs/reset.scm" as simple_tests_specs_reset_scm : Str
 import "../examples/counter/tests/specs/work.scm" as simple_tests_specs_work_scm : Str
 
 ## What this copy of the tool ships with: the release it belongs to, that
-## release's platform, the Roc it was tested with, and the apps `init`
-## writes.
+## release's platform, the Roc it was tested with, and the templates `init` writes.
 Bundle := [].{
 
 	## A file `init` writes, by its path in the app: text, or bytes such
@@ -71,69 +103,105 @@ Bundle := [].{
 	platform_url : Str
 	platform_url = "../platform/main.roc"
 
+	## The versioned filename prefix of the tool bundle.
+	tool_prefix : Str
+	tool_prefix = "macos-development-"
+
 	## The Roc the release was built and tested with.
 	roc_version : Str
 	roc_version = "development"
 
-	## The files `init` writes: the starter example (`examples/starter`),
+	## The files `init` writes: the media-player example (`examples/media-player`),
 	## with its logic package, assets and tests.
 	starter : List(File)
 	starter = [
+		{ path: "README.md", contents: Text(starter_readme_md) },
 		{ path: "assets/CREDITS.md", contents: Text(starter_assets_credits_md) },
 		{ path: "assets/icon.png", contents: Bytes(starter_assets_icon_png) },
 		{ path: "assets/polymorphic-defunctionalization.lrc", contents: Text(starter_assets_polymorphic_defunctionalization_lrc) },
 		{ path: "assets/polymorphic-defunctionalization.mp3", contents: Bytes(starter_assets_polymorphic_defunctionalization_mp3) },
 		{ path: "assets/sync-test.wav", contents: Bytes(starter_assets_sync_test_wav) },
-		{ path: "logic/Eq.roc", contents: Text(starter_logic_eq_roc) },
-		{ path: "logic/Gallery.roc", contents: Text(starter_logic_gallery_roc) },
-		{ path: "logic/JsonValue.roc", contents: Text(starter_logic_jsonvalue_roc) },
-		{ path: "logic/Library.roc", contents: Text(starter_logic_library_roc) },
-		{ path: "logic/Lyrics.roc", contents: Text(starter_logic_lyrics_roc) },
-		{ path: "logic/Pairing.roc", contents: Text(starter_logic_pairing_roc) },
-		{ path: "logic/Prefs.roc", contents: Text(starter_logic_prefs_roc) },
-		{ path: "logic/Preset.roc", contents: Text(starter_logic_preset_roc) },
-		{ path: "logic/Queue.roc", contents: Text(starter_logic_queue_roc) },
-		{ path: "logic/Scene.roc", contents: Text(starter_logic_scene_roc) },
-		{ path: "logic/main.roc", contents: Text(starter_logic_main_roc) },
-		{ path: "src/Editor.roc", contents: Text(starter_src_editor_roc) },
-		{ path: "src/Export.roc", contents: Text(starter_src_export_roc) },
-		{ path: "src/Media.roc", contents: Text(starter_src_media_roc) },
-		{ path: "src/Panels.roc", contents: Text(starter_src_panels_roc) },
-		{ path: "src/Player.roc", contents: Text(starter_src_player_roc) },
-		{ path: "src/Store.roc", contents: Text(starter_src_store_roc) },
-		{ path: "src/Visual.roc", contents: Text(starter_src_visual_roc) },
-		{ path: "src/Widgets.roc", contents: Text(starter_src_widgets_roc) },
-		{ path: "src/Words.roc", contents: Text(starter_src_words_roc) },
-		{ path: "src/main.roc", contents: Text(starter_src_main_roc) },
+		{ path: "config/release/build.txt", contents: Text(starter_config_release_build_txt) },
+		{ path: "logic/Eq.roc", contents: Text(Scaffold.source(starter_logic_eq_roc, "#")) },
+		{ path: "logic/Gallery.roc", contents: Text(Scaffold.source(starter_logic_gallery_roc, "#")) },
+		{ path: "logic/JsonValue.roc", contents: Text(Scaffold.source(starter_logic_jsonvalue_roc, "#")) },
+		{ path: "logic/Leave.roc", contents: Text(Scaffold.source(starter_logic_leave_roc, "#")) },
+		{ path: "logic/Library.roc", contents: Text(Scaffold.source(starter_logic_library_roc, "#")) },
+		{ path: "logic/Lyrics.roc", contents: Text(Scaffold.source(starter_logic_lyrics_roc, "#")) },
+		{ path: "logic/Pairing.roc", contents: Text(Scaffold.source(starter_logic_pairing_roc, "#")) },
+		{ path: "logic/Prefs.roc", contents: Text(Scaffold.source(starter_logic_prefs_roc, "#")) },
+		{ path: "logic/Presentation.roc", contents: Text(Scaffold.source(starter_logic_presentation_roc, "#")) },
+		{ path: "logic/Preset.roc", contents: Text(Scaffold.source(starter_logic_preset_roc, "#")) },
+		{ path: "logic/Queue.roc", contents: Text(Scaffold.source(starter_logic_queue_roc, "#")) },
+		{ path: "logic/SavedQueue.roc", contents: Text(Scaffold.source(starter_logic_savedqueue_roc, "#")) },
+		{ path: "logic/Scene.roc", contents: Text(Scaffold.source(starter_logic_scene_roc, "#")) },
+		{ path: "logic/main.roc", contents: Text(Scaffold.source(starter_logic_main_roc, "#")) },
+		{ path: "src/Build.roc", contents: Text(Scaffold.source(starter_src_build_roc, "#")) },
+		{ path: "src/Commands.roc", contents: Text(Scaffold.source(starter_src_commands_roc, "#")) },
+		{ path: "src/Editor.roc", contents: Text(Scaffold.source(starter_src_editor_roc, "#")) },
+		{ path: "src/Export.roc", contents: Text(Scaffold.source(starter_src_export_roc, "#")) },
+		{ path: "src/Media.roc", contents: Text(Scaffold.source(starter_src_media_roc, "#")) },
+		{ path: "src/Panels.roc", contents: Text(Scaffold.source(starter_src_panels_roc, "#")) },
+		{ path: "src/Player.roc", contents: Text(Scaffold.source(starter_src_player_roc, "#")) },
+		{ path: "src/Store.roc", contents: Text(Scaffold.source(starter_src_store_roc, "#")) },
+		{ path: "src/Visual.roc", contents: Text(Scaffold.source(starter_src_visual_roc, "#")) },
+		{ path: "src/Widgets.roc", contents: Text(Scaffold.source(starter_src_widgets_roc, "#")) },
+		{ path: "src/Words.roc", contents: Text(Scaffold.source(starter_src_words_roc, "#")) },
+		{ path: "src/main.roc", contents: Text(Scaffold.source(starter_src_main_roc, "#")) },
 		{ path: "tests/fixtures/clicks.lrc", contents: Text(starter_tests_fixtures_clicks_lrc) },
 		{ path: "tests/fixtures/clicks.wav", contents: Bytes(starter_tests_fixtures_clicks_wav) },
 		{ path: "tests/fixtures/ember-tunnel.json", contents: Text(starter_tests_fixtures_ember_tunnel_json) },
 		{ path: "tests/fixtures/tones-44100.wav", contents: Bytes(starter_tests_fixtures_tones_44100_wav) },
 		{ path: "tests/fixtures/verses.txt", contents: Text(starter_tests_fixtures_verses_txt) },
-		{ path: "tests/fuzz/main.roc", contents: Text(starter_tests_fuzz_main_roc) },
-		{ path: "tests/specs/broken.scm", contents: Text(starter_tests_specs_broken_scm) },
-		{ path: "tests/specs/default.scm", contents: Text(starter_tests_specs_default_scm) },
-		{ path: "tests/specs/ember.scm", contents: Text(starter_tests_specs_ember_scm) },
-		{ path: "tests/specs/eq.scm", contents: Text(starter_tests_specs_eq_scm) },
-		{ path: "tests/specs/fallback.scm", contents: Text(starter_tests_specs_fallback_scm) },
-		{ path: "tests/specs/lyrics.scm", contents: Text(starter_tests_specs_lyrics_scm) },
-		{ path: "tests/specs/plain.scm", contents: Text(starter_tests_specs_plain_scm) },
-		{ path: "tests/specs/presets.scm", contents: Text(starter_tests_specs_presets_scm) },
-		{ path: "tests/specs/problem.scm", contents: Text(starter_tests_specs_problem_scm) },
-		{ path: "tests/specs/shaders.scm", contents: Text(starter_tests_specs_shaders_scm) },
-		{ path: "tests/specs/small-screen.scm", contents: Text(starter_tests_specs_small_screen_scm) },
-		{ path: "tests/specs/trails.scm", contents: Text(starter_tests_specs_trails_scm) },
-		{ path: "tests/specs/transport.scm", contents: Text(starter_tests_specs_transport_scm) },
+		{ path: "tests/specs/add-layer-menu.scm", contents: Text(Scaffold.source(starter_tests_specs_add_layer_menu_scm, ";")) },
+		{ path: "tests/specs/add-songs.scm", contents: Text(Scaffold.source(starter_tests_specs_add_songs_scm, ";")) },
+		{ path: "tests/specs/broken.scm", contents: Text(Scaffold.source(starter_tests_specs_broken_scm, ";")) },
+		{ path: "tests/specs/choose-preset.scm", contents: Text(Scaffold.source(starter_tests_specs_choose_preset_scm, ";")) },
+		{ path: "tests/specs/clear-queue.scm", contents: Text(Scaffold.source(starter_tests_specs_clear_queue_scm, ";")) },
+		{ path: "tests/specs/close-clean.scm", contents: Text(Scaffold.source(starter_tests_specs_close_clean_scm, ";")) },
+		{ path: "tests/specs/close-discard.scm", contents: Text(Scaffold.source(starter_tests_specs_close_discard_scm, ";")) },
+		{ path: "tests/specs/close-save.scm", contents: Text(Scaffold.source(starter_tests_specs_close_save_scm, ";")) },
+		{ path: "tests/specs/default.scm", contents: Text(Scaffold.source(starter_tests_specs_default_scm, ";")) },
+		{ path: "tests/specs/delete-preset.scm", contents: Text(Scaffold.source(starter_tests_specs_delete_preset_scm, ";")) },
+		{ path: "tests/specs/demo.scm", contents: Text(Scaffold.source(starter_tests_specs_demo_scm, ";")) },
+		{ path: "tests/specs/ember.scm", contents: Text(Scaffold.source(starter_tests_specs_ember_scm, ";")) },
+		{ path: "tests/specs/eq.scm", contents: Text(Scaffold.source(starter_tests_specs_eq_scm, ";")) },
+		{ path: "tests/specs/fallback.scm", contents: Text(Scaffold.source(starter_tests_specs_fallback_scm, ";")) },
+		{ path: "tests/specs/full-screen.scm", contents: Text(Scaffold.source(starter_tests_specs_full_screen_scm, ";")) },
+		{ path: "tests/specs/keyboard.scm", contents: Text(Scaffold.source(starter_tests_specs_keyboard_scm, ";")) },
+		{ path: "tests/specs/layer-colour.scm", contents: Text(Scaffold.source(starter_tests_specs_layer_colour_scm, ";")) },
+		{ path: "tests/specs/lyric-contrast.scm", contents: Text(Scaffold.source(starter_tests_specs_lyric_contrast_scm, ";")) },
+		{ path: "tests/specs/lyrics.scm", contents: Text(Scaffold.source(starter_tests_specs_lyrics_scm, ";")) },
+		{ path: "tests/specs/menus.scm", contents: Text(Scaffold.source(starter_tests_specs_menus_scm, ";")) },
+		{ path: "tests/specs/next-launch.scm", contents: Text(Scaffold.source(starter_tests_specs_next_launch_scm, ";")) },
+		{ path: "tests/specs/plain.scm", contents: Text(Scaffold.source(starter_tests_specs_plain_scm, ";")) },
+		{ path: "tests/specs/presets.scm", contents: Text(Scaffold.source(starter_tests_specs_presets_scm, ";")) },
+		{ path: "tests/specs/problem.scm", contents: Text(Scaffold.source(starter_tests_specs_problem_scm, ";")) },
+		{ path: "tests/specs/queue-context-menu.scm", contents: Text(Scaffold.source(starter_tests_specs_queue_context_menu_scm, ";")) },
+		{ path: "tests/specs/quit-invalid-name.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_invalid_name_scm, ";")) },
+		{ path: "tests/specs/quit-invalid.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_invalid_scm, ";")) },
+		{ path: "tests/specs/quit-save.scm", contents: Text(Scaffold.source(starter_tests_specs_quit_save_scm, ";")) },
+		{ path: "tests/specs/reduced-motion.scm", contents: Text(Scaffold.source(starter_tests_specs_reduced_motion_scm, ";")) },
+		{ path: "tests/specs/shaders.scm", contents: Text(Scaffold.source(starter_tests_specs_shaders_scm, ";")) },
+		{ path: "tests/specs/small-screen.scm", contents: Text(Scaffold.source(starter_tests_specs_small_screen_scm, ";")) },
+		{ path: "tests/specs/song-changed.scm", contents: Text(Scaffold.source(starter_tests_specs_song_changed_scm, ";")) },
+		{ path: "tests/specs/trails.scm", contents: Text(Scaffold.source(starter_tests_specs_trails_scm, ";")) },
+		{ path: "tests/specs/transport.scm", contents: Text(Scaffold.source(starter_tests_specs_transport_scm, ";")) },
+		{ path: "tests/star/correctness.roc", contents: Text(Scaffold.source(starter_tests_star_correctness_roc, "#")) },
+		{ path: "tests/star/perf.roc", contents: Text(Scaffold.source(starter_tests_star_perf_roc, "#")) },
 	]
 
 	## The files `init --simple` writes: the counter example
 	## (`examples/counter`), with its specs.
 	simple : List(File)
 	simple = [
-		{ path: "src/main.roc", contents: Text(simple_src_main_roc) },
-		{ path: "tests/specs/demo.scm", contents: Text(simple_tests_specs_demo_scm) },
-		{ path: "tests/specs/increment.scm", contents: Text(simple_tests_specs_increment_scm) },
-		{ path: "tests/specs/reset.scm", contents: Text(simple_tests_specs_reset_scm) },
-		{ path: "tests/specs/work.scm", contents: Text(simple_tests_specs_work_scm) },
+		{ path: "README.md", contents: Text(simple_readme_md) },
+		{ path: "assets/icon.png", contents: Bytes(simple_assets_icon_png) },
+		{ path: "src/main.roc", contents: Text(Scaffold.source(simple_src_main_roc, "#")) },
+		{ path: "tests/specs/demo.scm", contents: Text(Scaffold.source(simple_tests_specs_demo_scm, ";")) },
+		{ path: "tests/specs/increment.scm", contents: Text(Scaffold.source(simple_tests_specs_increment_scm, ";")) },
+		{ path: "tests/specs/keyboard.scm", contents: Text(Scaffold.source(simple_tests_specs_keyboard_scm, ";")) },
+		{ path: "tests/specs/reset.scm", contents: Text(Scaffold.source(simple_tests_specs_reset_scm, ";")) },
+		{ path: "tests/specs/work.scm", contents: Text(Scaffold.source(simple_tests_specs_work_scm, ";")) },
 	]
 }

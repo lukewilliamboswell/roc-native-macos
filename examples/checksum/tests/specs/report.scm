@@ -1,0 +1,22 @@
+; The report includes a quoted formula-like name and the header once.
+(test "report"
+  (setup (worker-pool 1))
+  (steps
+    (drop "tests/fixtures/=report, one.txt" "tests/fixtures/Guide.txt")
+    (await-work)
+    (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
+    (await-work)
+    (expect-visible (text "2 match"))
+    (mark-metrics)
+    (click (button "Save Report…"))
+    (await-work)
+    (expect-workers :lost 0)
+    (fail-save-file disk-full)
+    (await-work)
+    (expect-visible (text "The disk is full, so the report was not saved. Free some space and try again."))
+    (click (button "Save Report…"))
+    (await-work)
+    (save-file-at "Report.csv")
+    (await-work)
+    (expect-visible (text "Saved Report.csv."))
+    (expect-saved-text "Report.csv" "File,Bytes,Verdict,SHA-256,Expected\r\n\"'=report, one.txt\",43,Matches,db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c,db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c\r\nGuide.txt,43,Matches,db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c,db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c\r\n")))

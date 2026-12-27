@@ -1,0 +1,22 @@
+; Read a trimmed page and switch to the second release using its stable ID.
+(test "loaded"
+  (setup (worker-pool 1))
+  (steps
+    (click (button "Load"))
+    (expect-request 1 :method "GET" :url "https://api.github.com/repos/roc-lang/roc/releases" :timeout 10000)
+    (stub-http "page" :status 200 :body "[{\"assets\":[{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0/roc-macos_apple_silicon-0.1.0.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-macos_apple_silicon-0.1.0.tar.gz\",\"size\":92613033},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0/roc-macos_x86_64-0.1.0.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-macos_x86_64-0.1.0.tar.gz\",\"size\":98143815},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0/roc-linux_arm64-0.1.0.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-linux_arm64-0.1.0.tar.gz\",\"size\":91136016},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0/roc-linux_x86_64-0.1.0.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-linux_x86_64-0.1.0.tar.gz\",\"size\":95016159}],\"html_url\":\"https://github.com/roc-lang/roc/releases/tag/0.1.0\",\"id\":459918077,\"name\":\"0.1.0\",\"prerelease\":false,\"published_at\":\"2026-11-30T02:25:48Z\",\"tag_name\":\"0.1.0\",\"body\":\"Roc 0.1.0 • Compiler packages for macOS and Linux.\"},{\"assets\":[{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0-RC2/roc-macos_apple_silicon-0.1.0-RC2.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-macos_apple_silicon-0.1.0-RC2.tar.gz\",\"size\":92613106},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0-RC2/roc-macos_x86_64-0.1.0-RC2.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-macos_x86_64-0.1.0-RC2.tar.gz\",\"size\":98143742},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0-RC2/roc-linux_arm64-0.1.0-RC2.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-linux_arm64-0.1.0-RC2.tar.gz\",\"size\":91138599},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0-RC2/roc-linux_x86_64-0.1.0-RC2.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-linux_x86_64-0.1.0-RC2.tar.gz\",\"size\":95016291}],\"html_url\":\"https://github.com/roc-lang/roc/releases/tag/0.1.0-RC2\",\"id\":458680604,\"name\":\"0.1.0-RC2\",\"prerelease\":true,\"published_at\":\"2026-11-25T22:04:29Z\",\"tag_name\":\"0.1.0-RC2\",\"body\":\"Second release candidate. Try a compiler build for your system.\"},{\"assets\":[{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0_RC1/roc-macos_apple_silicon-0.1.0_RC1.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-macos_apple_silicon-0.1.0_RC1.tar.gz\",\"size\":92607690},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0_RC1/roc-macos_x86_64-0.1.0_RC1.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-macos_x86_64-0.1.0_RC1.tar.gz\",\"size\":98154874},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0_RC1/roc-linux_arm64-0.1.0_RC1.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-linux_arm64-0.1.0_RC1.tar.gz\",\"size\":91135172},{\"browser_download_url\":\"https://github.com/roc-lang/roc/releases/download/0.1.0_RC1/roc-linux_x86_64-0.1.0_RC1.tar.gz\",\"content_type\":\"application/x-gtar\",\"name\":\"roc-linux_x86_64-0.1.0_RC1.tar.gz\",\"size\":94996501}],\"html_url\":\"https://github.com/roc-lang/roc/releases/tag/0.1.0_RC1\",\"id\":453933819,\"name\":\"0.1.0_RC1\",\"prerelease\":true,\"published_at\":\"2026-11-21T19:38:08Z\",\"tag_name\":\"0.1.0_RC1\",\"body\":\"First release candidate for Roc 0.1.0.\"}]")
+    (run-effect 1)
+    (await-work)
+    (expect-announcement 1 "roc-lang/roc  ·  3 releases" :politeness polite)
+    (expect-announcements 1)
+    (expect-visible (text "roc-lang/roc  ·  3 releases"))
+    (expect-visible (text "Stable"))
+    (expect-visible (text "Files (4)"))
+    (expect-visible (text "roc-macos_apple_silicon-0.1.0.tar.gz"))
+    (window-size 870 510)
+    (screenshot "readme")
+    (click (button "0.1.0-RC2"))
+    (expect-visible (text "Prerelease"))
+    (expect-visible (text "Second release candidate. Try a compiler build for your system."))
+    (expect-visible (text "roc-macos_apple_silicon-0.1.0-RC2.tar.gz"))
+    (expect-pending-effects 0)))

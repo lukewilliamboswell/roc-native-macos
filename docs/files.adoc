@@ -1,0 +1,690 @@
+= Work with files and folders
+:form: how-to
+:audience: author
+
+Use the file picker and a drop zone to receive files, and read a folder that
+the user chooses. This guide also covers bundling assets, choosing an app icon and exporting CSV.
+
+[specs="examples/checksum/tests/specs/sums-file.scm, examples/checksum/tests/specs/report.scm"]
+[#work-with-files]
+== Work with files the user gives the app
+
+In `examples/checksum`, choose a download and paste its published SHA-256
+digest. For a batch, drop the downloads and the publisher's `SHA256SUMS`
+file together. Each row shows whether the two digests agree.
+
+ifndef::backend-pdf[]
+image::images/checksum.png[Checksum showing three matching downloads and a fourth with a different digest]
+endif::[]
+ifdef::backend-pdf[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/checksum.png[See the Checksum window after the batch finishes].
+endif::[]
+
+Add `Grants.files` to the app's xref:grants.adoc#select-grants[grants], or the app stops
+when it shows the file button or the drop zone.
+
+Connect both ways of giving the app files to the same handler. Each event
+carries the accepted files and a count of what was refused, such as a file that can't be read.
+With `folders: Take` a drop zone and a paste take folders too (xref:files.adoc#read-a-folder[Read a folder]).
+Show that count, because an event can bring nothing else.
+A drop from Mail, Photos or a browser arrives when the other app has written its files, which can take a while.
+The zone shows that by itself. A drop can bring thousands of files, and a
+folder many more. So the jobs of Checksum keep the results in a database, and the page asks only for the rows
+near those in sight. Two files with the same name have a row each.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=receive-files]
+----
+
+Each `File` is a handle. A job digests it with `file.sha256!()`, whatever its size. The host streams the
+file, so the job never holds its bytes. Checksum writes the digests of a few files together, and then tells the
+page what changed:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=file-hash]
+----
+
+A disk image can take many seconds. `file.sha256_with_progress!` is the same digest, and says after each MiB how
+far the job is. Four jobs can run, and more drops wait, so Checksum adds up the bytes of all of them and shows
+one bar. A bar for each row would hide the large file in a list of thousands. While files are still being
+found, the size of a folder is unknown, and the bar has no end:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=digest-bar]
+----
+
+For a few files whose digests the page itself needs, use `Engine.sha256(files)`. One request takes all of
+them, and no job is needed. Each file can have up to 256 MiB, and a larger one answers `TooLarge`. The answers
+come in lists, in the order in which the files finish. Change the page once for each list, not once for each
+answer.
+
+The page can hold 4,096 files. Release handles once you have the answers,
+because each one keeps a file open.
+A handle is released when nothing holds it any more. A shorter list
+from a function such as `drop_last` can share the memory of the longer one, and
+then the files that you cut off stay open. Keep files in a table and
+remove their rows, or build a new list from the ones you keep.
+
+A `File` stays the file the user chose, even after it is moved, renamed or
+replaced. If its contents change in place, a read answers `Unreadable`.
+Checksum then says so in the row, and choosing the file again checks it as
+it is now.
+
+People can drop files again before the first ones are done, and none may be lost. A job can take 64
+files, so a large drop is many jobs. Checksum keeps the parts in its store, and four of them have a job at once.
+So a small file seldom waits for a large one that came before it, and other jobs find a worker and a
+xref:services.adoc#sqlite[place for their database]:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=four-at-once]
+----
+
+The page asks for a job in each place. Clear empties the places, and `Engine.watch_latest` then stops the jobs:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=check-place]
+----
+
+An app that makes one request for each thing that a person asks for needs no queue of its own. Send it with a post. When as
+many requests are in flight as the program's `max_inflight` allows, 32 unless you set it, the post waits. It is sent as soon
+as another request ends, in the order in which they were made. A stream doesn't wait: one too many is answered `Refused`, because a stream may never end.
+
+[#reads-at-once]
+=== How many files are read at once
+
+The host works on a few files at a time, and the rest wait their turn:
+
+* four reads, for the page and all worker jobs together: a job that reads a
+  file, a file that is looked up and a file that is loaded as audio
+* four hashes
+
+A file on a network volume that stops answering holds its place for one to two
+seconds, and then the next file goes ahead. The stuck call goes on beside it,
+because macOS doesn't let the host end it. Eight such calls can wait beside
+the four places. When twelve reads are stuck, all other reads of the app wait
+until one returns, also those of files on a local disk. Hashes have places of
+their own, so they go on, and twelve stuck hashes hold back only hashes.
+
+A worker job that reads holds memory for all that it asked for. So it keeps its
+worker until it has its bytes, and no more jobs read at once than there are
+workers. A read that has stopped answering gives its worker away after the same
+one to two seconds, so jobs that don't read go on. A stop or a timeout ends a
+job that waits for a file at once.
+
+[#read-a-file]
+=== Read a file you were given
+
+A worker job reads a file, so the window stays quick whatever the file's size.
+Make the file part of the task's input and answer with what the window shows.
+For a short file, `file.contents_utf8!({ max_bytes: 65_536 })` gives all of its
+text or `TooLarge`.
+
+A list of checksums can have any length, so Checksum reads it with
+`file.chunks()`. The job goes through the list 64 KiB at a time and writes the names and digests into the
+database, where every file finds its own, also one that comes later. A chunk can end inside a line, so
+`Sums.Reader` holds the unfinished line until the next chunk. Nothing is compared with them until the whole list
+is there, so a list with a mistake leaves nothing half done. When another list comes, the job stops, because
+`Engine.watch_latest` cancels what it asked for the old one.
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=file-sums]
+----
+
+Handle each failure before you replace what the window shows. Checksum says
+which line of the list is wrong and keeps the digests that it computed.
+
+[specs="examples/media-player/tests/specs/next-launch.scm"]
+[#open-a-file-again]
+=== Open a file again in the next launch
+
+A `File` lasts until the app quits. Give the host the file under a key that you choose, and it finds the
+file again in a later launch, also after the user renamed it or moved it on its disk. Save the key with the rest of
+what you know of the file. It says nothing of where the file is.
+
+Music keeps its queue this way. Each song has a number, and `Store.received` posts a `Keep` for each file that
+the user adds. Removing the song posts a `Forget`, because the host keeps a record until you say so:
+
+[source,roc]
+----
+include::../examples/media-player/src/Player.roc[tag=remember-files]
+----
+
+Open the file when the user wants it and not as the app starts, because macOS can ask them about the folder that it
+is in. Music opens the song that is current when the user presses Play:
+
+[source,roc]
+----
+include::../examples/media-player/src/Player.roc[tag=remembered-song]
+----
+
+The file may be gone, or on a disk that is not connected. Say which, and keep what you have: nothing is
+forgotten, so the user can connect the disk and try again. Say no more than is known. For `FileGone`, macOS
+can't find the file, but it may still exist on another disk:
+
+[source,roc]
+----
+include::../examples/media-player/src/Store.roc[tag=not-opened]
+----
+
+Save the list itself in local storage. `logic/SavedQueue.roc` writes the songs as JSON, and the app reads them in
+`start`. An empty queue is saved as one, so it doesn't bring back the first song. See
+xref:services.adoc#effects["Remembered files" in the reference] for the errors and for where the host keeps the records.
+
+[specs="examples/checksum/tests/specs/pasted-files.scm"]
+[#paste-files]
+=== Take files that the user pastes
+
+Mount `Ui.paste_files` once in the window, with the handler of your drop zone. A window that
+xref:windows.adoc#open-a-window-for-each-item[`Engine.each` makes] has it in its `commands`. The user copies files in
+Finder and presses Command-V. The files reach the app also while a text field has the focus, and a
+text goes to the field. So in Checksum, where the Expected field has the focus from the start, the user can paste both
+the downloads and the digest. A paste leaves the files where they are, and Checksum takes folders with `folders: Take`.
+With `pictures: Take` the handler also gets a screenshot or a picture that the user copied in a browser.
+If an app in the App Sandbox pastes one copy of more than 1,000 files twice, the second paste brings the first 1,000 and
+counts the others in `refused`.
+
+To test it, put files on the clipboard of the spec with `copy-files`, or pictures with `copy-pictures`, and press the key:
+
+[source,scheme]
+----
+include::../examples/checksum/tests/specs/pasted-files.scm[]
+----
+
+[specs="examples/checksum/tests/specs/open-panel.scm"]
+[#open-files-from-a-command]
+=== Open files from a menu command
+
+A `Ui.file_button` opens its panel by itself. To open one from the menu bar or with a
+key, post to an outbox from the command. Checksum also notes that the panel is open, and
+dims the command until the answer comes. Otherwise a second Command-O would ask for a second
+panel, which opens when the first one closes.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=open-command]
+----
+
+The sender of the outbox asks with `Files.pick_files` and gives the files to the
+handler that the button and the drop zone have. The user who cancels knows that, so
+the app then changes nothing. Ask from a sender in the store, as here, and not from a view that can go
+before the answer comes.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=pick-files]
+----
+
+In a spec, `(files "path")` chooses in the open panel and `(cancel-files)` closes it.
+
+[specs="tests/apps/folders/tests/specs/panel.scm, tests/apps/folders/tests/specs/given.scm, tests/apps/folders/tests/specs/listing.scm, tests/apps/folders/tests/specs/paths.scm"]
+[#read-a-folder]
+=== Read a folder
+
+`Files.pick_folder()` opens a panel for one folder and answers with a `Folder`. The app reaches
+what is in it and nothing beside it. Only a worker job can look inside, so
+list `Grants.workers` beside `Grants.files`. Ask from an outbox, as for files:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=pick-folder]
+----
+
+A drop zone and `Ui.paste_files` give folders to an app that asks for them with `folders: Take`. Without it,
+a folder counts in `refused`:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=drop-folders]
+----
+
+The files and folders of one drop come in one event:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=given-folders]
+----
+
+A link in a drop is the folder that it leads to. A folder that another app only promises, and one that a person opens with
+the app from Finder, still count in `refused`.
+
+`folder.entries({})` is a stream of pieces with at most 256 entries each. A folder can hold any
+number of files, so send each piece as it comes. The user then sees the first names at
+once, and the job never holds more than a piece:
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=list-folder]
+----
+
+A listing gives what is in one folder. To read the folders inside it as well, let the job keep their
+paths, and open them with `folder.open_folder!(path)` one after another. The app can have only 256
+folders and listings open together, so don't keep the folders themselves.
+
+A few things in a folder need a decision:
+
+* Entries come in the order of the disk, so sort the names if order matters.
+* `hidden: List` also gives what Finder hides. Without it, a piece only counts
+  those entries in `hidden`.
+* `unreadable` counts entries that the disk could not describe or whose name is not
+  valid text. Tell the user when something is missing from what you show.
+* A link has the kind `Link`, and neither a listing nor a path follows it. Links can lead out of the folder
+  or back to its start.
+* A package, such as an app, is a folder too.
+
+Open a file by its path in the folder. Pass each name back
+as you got it, because two spellings of an accented letter can look the same. The host checks
+every part of the path, so a name from elsewhere, such as a line of a list, can't lead
+out of the folder.
+
+[source,roc]
+----
+include::../tests/apps/folders/src/main.roc[tag=open-in-folder]
+----
+
+An answer to the page can carry 64 files. For more, let the job do the work and answer with what
+the window shows, as in xref:files.adoc#check-a-folder[Check every file in a folder].
+
+If a file is only in iCloud, opening or reading it can wait for the download. The job waits, and the window
+doesn't. In a spec, `(folder "path")` chooses in the open panel, and `(cancel-files)` closes it.
+
+[specs="examples/checksum/tests/specs/folder.scm, examples/checksum/tests/specs/folder-odd.scm, examples/checksum/tests/specs/folder-in-finder.scm, examples/checksum/tests/specs/folder-sizes.scm"]
+[#check-a-folder]
+=== Check every file in a folder
+
+Someone who downloaded a release wants to check all of it, and to know what is missing. Choose its folder in Checksum.
+The list at the top of the folder is found by itself, and names the files by their paths.
+
+A folder can hold 100,000 files, so the page doesn't get them. A job walks the folder and gives back a
+piece of files at a time:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=read-folder]
+----
+
+The rows are in a xref:services.adoc#sqlite-temporary[database for this run of the app]. A job writes a piece,
+digests its files a few at a time and says with `Worker.report_progress!` how many bytes it has read. The page hears of that at most
+ten times a second, however fast the files are:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=check-files]
+----
+
+The page has only the rows that the list shows, with `Ui.paged_list`. It asks for them again when a job has
+changed something, and when the list wants others. One request is out at a time, and its answer starts the next. One statement reads the totals and the rows, so they fit together,
+and no job waits for it:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=look-for-rows]
+----
+
+The job answers with the totals of the same moment:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=read-rows]
+----
+
+Each row keeps its verdict. When there is another list, a job judges all rows again, in many short
+transactions, so that no other job waits long. A row, its verdict and the totals change together:
+
+[source,roc]
+----
+include::../examples/checksum/logic/Results.roc[tag=judge-rows]
+----
+
+An index finds the rows with a problem, so *Only problems* is quick in a folder of any size.
+
+Clear stops the jobs, but one of them can be about to write. So each round has a number, and every transaction
+first looks whether its round is still the current one:
+
+[source,roc]
+----
+include::../examples/checksum/src/Checks.roc[tag=check-round]
+----
+
+A file is missing when the list names it and the folder lacks it. Work that out only when the folder is read to its end,
+because until then every file can still come. What the list names in a folder that can't be opened isn't missing: nobody knows.
+
+If a job ends early, the files that it left say "Not checked", and no report can be saved.
+
+The page has no `File` for a row. To show one in Finder or in Quick Look, a job opens it again by its path. Then
+`Workspace.show_in_finder` takes it, or the cell `previewing` does (xref:files.adoc#preview-a-file[Show a file in Quick Look]):
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=show-in-finder]
+----
+
+To test a folder with a link and with one that can't be read, add `:odd` to the step, as in `(folder "path" :odd)`.
+
+[specs="tests/apps/assets/tests/specs/file.scm, examples/contacts/tests/specs/photo.scm"]
+[#show-a-picture]
+=== Show a picture that the user gave
+
+`Ui.file_image` shows the picture in a `File`, such as a PNG, JPEG, HEIC or TIFF. The file can come from a panel, a drop,
+a paste or a job. It needs no grant of its own, because who has the file may read it.
+
+[source,roc]
+----
+include::../tests/apps/assets/src/main.roc[tag=given-picture]
+----
+
+The host reads the file away from the main thread and makes the picture about as large as the view, so a long list
+of photos stays quick and small in memory. Only the rows near those in sight read theirs. Until a picture is there its
+place is empty. Set both sides of the view, as here and always in a list. With one side `Auto` the view gets its size only once
+the file is read, and what is beside it moves.
+
+A photo is shown upright, whichever way the camera was held, and a moving GIF by its first picture. A PDF or an SVG is
+`NotAPicture`.
+
+A file from a user can be anything, so it never stops the app. A file that is not shown gets a grey symbol,
+and `on_fail` says why:
+
+[cols="1,3",options="header"]
+|===
+| Failure | What it means
+
+| `NotAPicture` | macOS reads no picture in the file, whatever its name says
+| `TooLarge` | the file has more than 256 MiB, or the picture more than 268 million pixels. A photo of 200 megapixels is shown
+| `Unreadable` | the file changed or went after the app got it, or its disk did
+|===
+
+Contacts keeps a photo for each person. The list's preview and the card draw it with one function:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-portrait]
+----
+
+The form takes a photo from a panel or a drop. A paste goes to the card or the sheet in front. The form puts the one before back when
+the file is no picture:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-photo]
+----
+
+The photo is in a table of its own in the database, so no list and no search reads it. A job makes a `File` of it when the card
+of that person is shown. Save copies the photo into the database, and the card then shows a copy too. So the app does not
+keep the person's own file open, and they can eject the disk that it is on.
+
+An app that computes a picture has a job write it to a file in a format that macOS reads. BMP is the simplest, because it is
+a short header and then the pixels.
+
+In a spec `(files "photo.jpg")` or `(drop "photo.jpg")` gives the file, and the next step waits until its picture is there. See
+xref:security.adoc#what-opening-a-file-can-do[What opening a file can do] for what it means to read a stranger's picture.
+
+[specs="examples/checksum/tests/specs/quick-look.scm, tests/apps/quick-look/tests/specs/list.scm"]
+[#preview-a-file]
+=== Show a file in Quick Look
+
+A person can look at a file without leaving the app. macOS draws pictures, PDFs, movies, text and
+documents in its Quick Look panel, so the app needs no code for the formats. In Checksum each file of a folder has a menu for it. A job
+xref:files.adoc#check-a-folder[opens the file] and the page puts it in a cell.
+
+Ask with `Engine.watch_latest`:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=quick-look]
+----
+
+The panel is open for as long as the cell holds a file. Another file in the cell takes the place of the first. When the
+person closes the panel, the request answers and the cell is emptied. Clear empties it too, and that closes the panel.
+
+In a list with a selection, Space can open the panel as in Finder. A key that the panel doesn't use goes to the
+window that asked:
+
+[source,roc]
+----
+include::../tests/apps/quick-look/src/main.roc[tag=space-asks]
+----
+
+[source,roc]
+----
+include::../tests/apps/quick-look/src/main.roc[tag=space-previews]
+----
+
+No panel opens in a spec. `(expect-quick-look "Map.txt")` says which file it would show, and
+`(close-quick-look)` closes it as the person does. For the errors see
+xref:services.adoc#effects[Showing a file].
+
+[specs="examples/media-player/tests/specs/plain.scm"]
+[#limit-a-panel]
+=== Limit a panel to the files an app reads
+
+Name what the app reads in the `filters` of a `Ui.file_button` or of `Files.pick_files`, and the panel dims
+everything else. Music reads lyrics from two formats:
+
+[source,roc]
+----
+include::../examples/media-player/src/Player.roc[tag=lyrics-button]
+----
+
+Use an ending for a format of its own, such as `"vcf"` in Contacts, and `Audio`, `Image` or
+`Video` for all files of that kind. Leave `filters` out when the app takes
+any file, as Checksum does. A user can still choose a file with the right ending and the wrong
+contents, so handle that too. Add `selection: MultipleFiles` if the app
+can use several files at once.
+See xref:services.adoc#effects[Effects] for the rules of a file filter.
+
+[#save-a-report]
+=== Save a report
+
+Checksum builds the report in a job, which reads the rows from its database a piece at a time and appends each
+piece as CSV to a file. So a report can have any length. Register the worker
+and list `Grants.workers` for it. The save itself needs `Grants.files`, or it answers
+`NotGranted`. When the file arrives, post it to the outbox
+that asks where to save it with `Files.save_file`.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=save-report]
+----
+
+The answer comes when the copy is on the disk. Say so, and turn each failure
+into a sentence that tells the user what to do. After a cancel, say nothing.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=report-saved]
+----
+
+A failed save leaves the file that was there before, unless only the last step
+failed, which makes the change last through a power failure. If the user quits
+during a save, the app stays open until the file is written. After two seconds, or
+if the save fails, an alert asks whether to quit anyway. See
+xref:files.adoc#export-csv[Export a table as CSV] for the encoding step.
+
+[specs="examples/contacts/tests/specs/drag-out.scm, tests/apps/files/tests/specs/drag-out.scm"]
+[#drag-files-out]
+=== Let the user drag a file out
+
+Contacts lets the user drag the selected people to the desktop or into a message, and they arrive
+as one vCard. The app says beforehand that something can be dragged and what the file is called,
+and makes the file after the drop. List `Grants.files`, and in a `Ui.paged_list` give `drag_out`:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-drag,indent=0]
+----
+
+macOS asks for the name before the app can know which rows are dragged. So don't name rows in it, as
+"Ada Bell.vcf" would, and don't say how many there are. The ending says what kind of file it is.
+
+`dragged` has the rows that were selected when the drag began. A pressed row that isn't selected goes
+alone. Whatever the user selects afterwards changes nothing. Keep the place, and ask a job for the file:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-drop]
+----
+
+A search can hide some of these rows, and some can be deleted by the time that the job reads them. The job
+keeps those that `question` finds. If it finds none, let it fail, because an empty file looks like a good
+one. Give the task `on_quit: Finish`, so that a quit waits for the job as it waits for the copy.
+
+Then give the file to `Files.finish_drop`, or `Err(NoFile)` if there is none. If the app lets go of the place, whoever
+took the drop hears that there is no file. They may not tell the user, so say in the app why there is none.
+
+A file that the app already has can go at once. Put `Ui.drag_source` around the picture or text that stands
+for it, and give the file in its `on_drop`. Buttons, links and fields in it keep their presses,
+and a click on anything else in it goes to the row or tile around it.
+
+Only a pointer can drag. Give the app a command for the same file, such as *File* > *Export Selected…* in Contacts,
+for people who use the keyboard or VoiceOver.
+
+The Finder and Mail take such a file. A program that takes only files that are on the disk already, such as some
+terminals and web pages, doesn't. A drop zone of the app itself takes it too, unless what the user drags is in that zone.
+
+[specs="tests/apps/assets/tests/specs/switch.scm"]
+[#assets]
+== Ship assets and an icon with an app
+
+The Music example ships `examples/media-player/assets/icon.png` with the app.
+In the checkout, the `tests/apps/assets` fixture shows how an app loads
+different shipped images.
+
+Everything an app ships lives in its directory. Put images and other files
+in an `assets/` directory at its top, beside `src/`:
+
+----
+my-app/
+  src/main.roc
+  assets/
+    icon.png        the app's icon
+    logo.png
+    icons/star.pdf
+  tests/
+----
+
+Images:: `Ui.asset_image(name, props)` draws `assets/<name>`: a PNG, JPEG,
+PDF (drawn as vectors at any size) or any other file AppKit reads as an
+image. The name may name a subdirectory (`"icons/star.pdf"`), but never leave
+`assets/`. The name is a signal, so `shown.signal()` switches the image. An
+image's natural size is its size in points (a PNG's pixels, unless it records
+a resolution). Set `width: Fixed(64)` and the height follows the aspect
+ratio. Bind both and `scaling` (`Fit`, `Fill`, `Stretch` or `Original`) fits
+it to the frame. Set `description` to `Described(text)` or `Decorative`. For a square PNG, see `examples/media-player/assets/icon.png`.
+
+Missing assets:: An asset is read when
+it is first shown and kept for the rest of the run. A name that is not in
+`assets/`, or a file that is not an image, stops the app with an alert (and a
+line on standard error) naming the asset and the directory it looked in,
+never a blank view.
++
+The user can also move, replace or delete the app while it runs, and then its assets
+have gone. The app goes on, so nobody loses open work. What was loaded stays. An image
+that was not is drawn empty and keeps its description, text in a font that was not has the
+system's, and `LoadAsset` fails as for any song that can't be played. A line on standard error
+says so once, and a notice in the xref:captures.adoc#capture-logs[capture].
+
+The icon:: `assets/icon.png` becomes the app's icon: a square PNG, best 1024 by
+1024 pixels with the transparent margin macOS icons have (16, 32, 64, 128,
+256 and 512 pixels also work). `build` wraps it in `AppIcon.icns` itself, so
+no Apple tool is needed and it works from Linux and Windows; macOS scales the
+one image for the sizes it shows. For hand-tuned small sizes, make an
+`assets/icon.icns` with Apple's `iconutil` and use it instead (not both). The
+icon shows in the Finder and the Dock once the `.app` runs; a running bare
+program under `.macos/` has the generic icon.
+
+Data files:: Compile in a small one, or ship it in `assets/` and open it as a `File`. See
+<<ship-data>>.
+
+Where they go:: `build` copies `assets/` into
+`<name>.app/Contents/Resources/assets/`, and beside its staged executable
+in `.macos/assets/`. The test tool copies assets into each run's private
+stage and uses that copy when `ROC_ASSETS` is unset. The program looks in
+`ROC_ASSETS` when that is set, then in
+the `.app` it is in, then in `assets/` beside itself, and a bare program last
+in `assets/` of the directory it was started in, which is how
+`roc src/main.roc`, run from the app's directory, finds them. So copy the whole `.app` to share it; a bare program moved away
+from its assets needs `ROC_ASSETS`.
+The assets are plain files in the bundle: the program's ad hoc signature does
+not cover them, as it does not cover `Info.plist`.
+
+[#ship-data]
+=== Ship data with an app
+
+Compile in a small file that the page itself needs, such as a short list of words:
+`import "data/words.txt" as words : Str` (or `: List(U8)`) at the top of a module makes
+it a value, with nothing to find at run time. The path is relative to the module, so
+such a file can be anywhere in the app's directory.
+
+Ship a file in `assets/` when it is large, or when something takes a `File`, such as a
+worker job, `Audio` or a read-only database. `Files.asset!` opens it in the job that reads it.
+Contacts opens its sample people when it makes a new book, and then reads them as it reads a
+vCard that a person imports:
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=sample-people,indent=0]
+----
+
+On the page, `Files.asset(name)` answers with the same file.
+
+A name that leads to no file in `assets/` stops the app with a message, as for an image,
+because no user can do anything about it. Never pass on a name that a user typed. A
+name out of saved data must be one that the app still ships, so keep a file that an
+older version could have saved, or check the name first. When the app is moved,
+replaced or deleted while it runs, its assets have gone, and the answer is `Unavailable`.
+
+The user has no such file, so `Workspace` and `Clipboard.copy_files` answer `NotSaved`.
+Give them a copy with `Files.save_file`.
+
+[#use-your-own-font]
+=== Use your own font
+
+Place a static TrueType (`.ttf`) or OpenType (`.otf`) file in `assets/`
+and include its licence and copyright notice there. Pass the path relative
+to `assets/` and the font's declared family to `Ui.text`. Stopwatch
+uses the same face for its clock and its lap times.
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=clock-font]
+----
+
+If the requested family or face is missing, use the names and faces
+listed in the error. See xref:ui.adoc#packaged-fonts[Packaged fonts].
+
+[specs="examples/contacts/tests/specs/export.scm"]
+[#export-csv]
+== Export a table as CSV
+
+For a checksum report, start with a header row such as `["File", "Status"]`.
+Build one row per verified file, keeping the filename and its verdict in
+separate fields. For a contacts export the same steps work with a row of
+name, email and city. In Contacts, choose *File > Export CSV…* to write the full
+address book, including contacts hidden by the current group and search.
+
+Copy the roc-parser URL from the
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/contacts/src/main.roc[Contacts header].
+Put it under `parser` alongside `pf`, following
+xref:develop.adoc#use-a-package[Use a package]. The CSV writer belongs to
+the app. Put the following helper in a module such as `src/Csv.roc`
+in the package that names roc-parser.
+
+[source,roc]
+----
+include::../examples/contacts/src/Csv.roc[tag=table-csv]
+----
+
+Pass the complete table to `Csv.encode`. On success, write the returned
+bytes to the chosen file. On `Err(CannotEncode)`, report the failure
+before replacing a previous report.
+
+CSV quoting keeps commas, double quotes and line breaks in the correct cell.
+A spreadsheet can still interpret a quoted cell as a formula. The helper
+prefixes text beginning with `=`, `+`, `-`, `@`, a tab or a carriage
+return with an apostrophe. Apply it to every untrusted column. A consumer
+that reads plain CSV will see the added apostrophe.

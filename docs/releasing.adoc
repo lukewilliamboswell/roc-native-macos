@@ -1,0 +1,378 @@
+[#releasing]
+= Releasing
+:form: how-to
+:audience: maintainer
+
+Maintainers can follow these steps to publish a release, update the Roc
+pin, check repository settings and run release checks by hand.
+
+[stage=bundle]
+[#cut-a-release]
+== Cut a release
+
+`.github/workflows/release.yml` builds what a release contains once, tests
+those exact bytes, and publishes them once, as roc-automation's platform
+release workflow prescribes. A maintainer dispatches it from `main` with a
+version such as `0.0.1` or `0.1.0-rc1`; the tag it creates is the bare
+version, with no `v`. Until the roadmap is complete the workflow runs on
+dispatch only. Its `pull_request` trigger, when it returns, runs it as a dry
+run under `0.0.1-dryrun`, which publishes nothing.
+
+[cols="1,3",options="header"]
+|===
+| Job | Does
+
+| Validate | reports the pinned compiler for the cross-build jobs, finds the latest final release, and refuses a version that is not SemVer, a dispatch off `main`, an existing tag, or a missing `docs/releases/<version>.adoc`
+| Build (`macos-15`) | selects the pinned Xcode and Zig, checks the version against the latest final release (`release -- bump`, below), runs `blueprint run check` (the whole gate, which builds the host and runs every spec against it), bundles that same `libhost.a` (`bundle -- --prebuilt`), bundles the app tool naming it (`release -- tool`), stages the examples and archives the fixtures (`release -- archive`), records and writes the examples ZIP (`release -- record`), replays it with `release-suite`, builds every archived app against the bundle served on localhost with an empty package cache and runs every spec, then installs the served tool and creates, builds, tests and packages an app (`release -- test`), binds the SBOM sidecars of the bundle, the examples archive and the tool (`actions/sbom-sidecars`, from `sbom/composition.json`, `sbom/examples.json` and `sbom/tool.json`) and renders the notes (`release -- notes`)
+| Intel (`macos-15-intel`) | the same candidate on an Intel Mac: replays the same examples ZIP with the pinned Intel `release-package`, builds every archived app natively against the served bundle and runs every spec, then installs the served tool and creates, builds, tests and packages a universal app (`release -- test`)
+| Cross-compile (`ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`) | with only Roc installed and no checkout, serves the candidate on localhost, builds every archived app with `--target=arm64mac` and `--target=x64mac`, and installs the tool in a temporary store with an empty cache, creates the starter as `media-player`, builds `media-player.app` and packages it; each program must be a Mach-O executable for its CPU, and each `.app`'s a universal one. It also records what `roc build` without `--target` does there.
+| Run the cross-compiled apps (`macos-15`, `macos-15-intel`) | on each Mac, runs every spec against each system's programs for that Mac and the universal `.app`s, media-player's against the `media-player.app` `init` made (`release -- cross-run DIR CROSS TARGET`)
+| Attest | build-provenance attestations for every file, and SBOM attestations for the bundle, the examples archive, the tool bundle, exported as `<file>.intoto.jsonl`
+| Publish (`release` environment) | checks out nothing and runs no repository code: `actions/publish-release` stages a draft at the tested commit, downloads every asset back and compares it with the tested file, then publishes
+|===
+
+The release jobs pass `roc-native-macos-fixtures-<version>.zip` as a
+workflow artifact. It contains the apps in `tests/apps/` with the same
+bundle URL as the examples. The release tests require both archives
+(`release -- test DIR --require-fixtures`), including for the native
+Intel run. The cross-build jobs build both sets of apps for both targets
+and `cross-run` tests them on each Mac. The fixtures stay out of the
+published files and SBOMs. The nightly report reads the public examples
+archive alone.
+
+A release holds the platform bundle `<hash>.tar.zst`, the installable tool
+bundle `macos-<version>-<hash>.tar.zst`, `roc-native-macos-examples-<version>.zip`
+(every example naming the release URL, with its specs and
+fixtures), each with its SBOM documents (`.spdx.json`, `.spdx-2.3.json`,
+`.cdx.json`, `.sbom-manifest.json`), and the exported attestations. The
+notes are `docs/releases/<version>.adoc` with `{platform-url}`,
+`{examples-url}` and `{tool-url}` filled in, followed by
+the Roc, Xcode, Swift and Zig versions and every file's SHA-256.
+
+The bundle's hash depends on every byte it holds, `libhost.a` included, so
+the URL is known only once the build job has run. It is printed at the top of
+that job's summary, in the notes, and in the dry run's summary. The same
+commit, toolchains and catalog are meant to build the same `libhost.a` on any
+checkout path, so a rebuild of the tested commit normally names the same bundle.
+xref:contributing.adoc#build-the-platform[Build the platform] says when it can differ.
+
+`release -- bump VERSION LATEST URL` runs `roc bump --old URL --expect
+VERSION platform/main.roc` against the latest final release's bundle, so a
+version that understates the API change never goes out. A first release, or
+a version past the latest one's breaking boundary (the major; before 1.0
+the minor; before 0.1 the patch, since every `0.0.z` may break), needs no
+comparison. A dry run only reports the bump the change
+needs. Run `roc bump --old <latest bundle URL> platform/main.roc` to choose a
+version before writing its notes.
+
+To cut a release:
+
+. Write `docs/releases/<version>.adoc`, opening with
+  `= roc-native-macos <version>` and naming the platform as
+  `{platform-url}`, and merge it.
+. Run *Release* from the Actions tab on `main` with the version, or
+  `gh workflow run release.yml --ref main -f version=<version>`.
+. Approve the `release` environment's deployment when the tests pass.
+. If publishing stops partway, follow roc-automation's "Recover an
+  interrupted publication": delete a draft and re-run the publish job; a
+  published release is never repaired.
+
+No secret is needed: every job uses the workflow's own token. The settings
+the workflows rely on are listed under <<repository-settings>>.
+
+Workflow steps call Blueprint tasks or run the same scripts directly
+with `roc-stable`. The logic lives in `scripts/` with `expect` tests for
+the decisions in `scripts/src`. Workflow values reach scripts through
+their environment. Jobs with write or attestation authority run no
+repository code. They export attestations, published digests and the
+dry run's aggregate inline. The cross-compiling jobs are inline too: they show that an author
+needs nothing but Roc and the release's files, with no checkout, Blueprint or
+Xcode.
+
+The scripts the workflow runs are tasks, so the build job's steps run the same
+way locally:
+
+[source,sh]
+----
+blueprint run check
+blueprint run bundle -- --prebuilt --output-dir build/release
+blueprint run release -- tool 0.0.1-dryrun build/release
+blueprint run release -- archive 0.0.1-dryrun build/release
+blueprint run release -- record 0.0.1-dryrun build/release
+blueprint run release-suite
+blueprint run release -- test build/release
+blueprint run release -- notes 0.0.1-dryrun build/release build/release-notes.md
+----
+
+Before installing the finished examples ZIP in the release directory, the
+release script applies the shared nightly runner's archive rules. The ZIP
+can have up to 10,000 entries, take up to 50 MB on disk and expand to at
+most 100 MB. The check rejects paths that differ only in case, including
+parent directories implied by file entries.
+
+The recorded examples ZIP stays fixed through replay, signing of its
+provenance, and publication. A pull request dry run also corrupts a
+single expected output byte in a scratch copy and requires the runner
+to report that case's mismatch.
+
+[mermaid]
+----
+flowchart LR
+  archive["archive: stage examples"] --> record["record: judge portable cases and write ZIP"]
+  record --> arm["release-suite on Apple silicon"]
+  record --> intel["release-suite on Intel"]
+  arm --> publish["Publish after all release checks"]
+  intel --> publish
+----
+
+[stage=pins]
+[#move-to-a-new-roc-release]
+== Move to a new Roc release
+
+When roc-lang/roc publishes a numbered release, change the pin and the
+code it builds in one pull request.
+
+. Set `tooling.compiler` in `Blueprint.roc` to the release version and run
+  `blueprint update`. Review the download URLs and digests in `Blueprint.lock`.
+. Set the `roc:` header in every script under `scripts/` to that version.
+  Run `blueprint run check -- pins` to find any you missed.
+. Try each workaround in `UPSTREAM_COMPILER_BUGS.md` again without it. Delete the
+  section and its marks if the defect is gone, or add the version to its
+  "Seen with" line. The pins stage fails until every compiler section names
+  the new version.
+. Format the scripts with `roc-stable fmt` in the Blueprint environment.
+  Run `blueprint run check` and fix any failures before merging.
+. Update the supported release in `README.md`, `AGENTS.md` and the manual.
+  The compiler and producer header enter the linker-input fingerprint.
+  Follow the xref:architecture-build.adoc#linker-inputs[linker-input release process]
+  to update the lock through the trusted publisher.
+
+[stage=scripts]
+[#repository-settings]
+== Check repository settings
+
+The workflows enforce nothing by themselves; these settings, from
+roc-automation's "Repository settings" chapter, do:
+
+* Actions: the default workflow token is read-only, and Actions may not
+  create or approve pull requests.
+* A ruleset on `main`: require a pull request, require the status checks
+  `Check` (`ci.yml`) and `Build the manual`
+  (`docs.yml`) on the current commit with the branch up to date, require
+  signed commits, and give no bot a bypass. Merge commits stay allowed: the
+  linker-input publisher binds its evidence to the exact commits of a pull
+  request, which a squash would replace.
+* A tag ruleset on all tags that restricts updates and deletions.
+* Immutable releases.
+* A `release` environment restricted by name to `main` ("Selected branches
+  and tags"), with a required reviewer once there is more than one
+  maintainer.
+* Pages built from GitHub Actions, and a `github-pages` environment
+  restricted by name to `main`.
+* Private vulnerability reporting, as `SECURITY.md` describes.
+* Dependabot's weekly `github-actions` updates (`.github/dependabot.yml`).
+
+roc-automation's `check-settings` task reads them back with a maintainer's
+own `gh` login and only ever makes `GET` requests. From a checkout of
+roc-automation:
+
+[source,sh]
+----
+blueprint run check-settings -- --platform lukewilliamboswell/roc-native-macos
+----
+
+Every failing line is printed with the settings page or `gh api` command that
+fixes it. A real pull request with a failing check is still what shows that a
+merge is blocked.
+
+[stage=bundle]
+[#nightly-compatibility]
+== Check nightly compatibility
+
+`.github/workflows/nightly.yml` tests the latest final release against
+the latest Roc nightly each day. It never blocks a merge or release.
+On `macos-15`, `.github/actions/setup-roc-tooling` installs the pinned
+release as `roc-stable` and the selected nightly as `roc`. The job runs
+`roc-stable scripts/release.roc -- test build/nightly` outside Blueprint
+so that the nightly builds each archived example against the published
+bundle. For a release that supports `roc install`, it also installs the tool and
+creates, builds, tests and packages an app. See xref:contributing.adoc#reporting[Report a problem] for reproducing a failure.
+
+[stage=fixtures]
+[#checks-by-hand]
+== Checks by hand
+
+Run these checks before you release.
+
+[#text-input-by-hand]
+=== Text input
+
+After `blueprint run build`, open the builders fixture's editing page
+from the repository root.
+
+[source,shell]
+----
+MACOS_GALLERY_PAGE=editing tests/apps/builders/builders
+----
+
+Compose Japanese and Korean text in the last field. Cancel a
+composition after an app update, then commit another.
+The app should see only the committed text. Try a dead key, a
+press-and-hold accent, the emoji picker and dictation. Confirm that
+typing between digits in the phone field keeps the caret by the inserted
+digit. Tab to Phone with VoiceOver on. Check its name and formatted
+value, move with the arrow keys and extend a selection with Shift.
+Undo should work for an accepted edit. After the app rewrites a
+value, Undo should leave the rewritten value intact.
+
+Open the token fields with `MACOS_GALLERY_PAGE=tokens tests/apps/builders/builders`.
+Add tokens with comma, Return and Tab. Delete a token, drag another
+to a new position, and cut and paste between fields. Check that
+Required restores a refused deletion and By length sorts the result.
+Compose a Japanese name in a token and check the marked text stays
+intact until you commit it. With VoiceOver, check the label and each
+token. In Contacts, use Return once to add a tag and again to save.
+
+[#accessibility-by-hand]
+=== Keyboard focus
+
+. With Keyboard navigation enabled in macOS, Tab through each app's
+  controls. Switch a tab or expand a disclosure and continue in layout order.
+. In To-Do, press Space on a focused Remove button. Continue with the
+  next item's checkbox, then verify that removing the last item wraps
+  focus to the new-item field.
+. Tab to a file button in Checksum and press Space. Cancel the open
+  panel and check that focus returns to its button.
+. Play a song in Music. In System Settings → Accessibility → Display,
+  toggle Reduce motion, Increase contrast, Reduce transparency and Invert
+  colours in turn. Check that playback continues, the controls remain
+  legible and Reduce motion pauses the visualizer until you choose Show
+  motion. Restore the original settings.
+. Turn on VoiceOver in Release Explorer. Enter `roc-lang/rock` in Repository and
+  press Return. Hear “No repository named roc-lang/rock.” once and check
+  that focus stays in the field.
+
+[#voiceover-by-hand]
+=== VoiceOver
+
+Turn on Keyboard navigation in System Settings, and VoiceOver with Command-F5. VO
+stands for Control-Option. Each step says what to hear.
+
+First run `blueprint run build -- --platform --native`. Then build Music in
+`examples/media-player`, Contacts in `examples/contacts` and To-Do in `examples/todos`, and open
+the `.app` that each directory has from the Finder. On an Intel Mac the target is `x64mac`.
+
+[source,shell]
+----
+roc ../../cli/main.roc -- build --target arm64mac
+----
+
+In Music:
+
+. When the window opens, the keyboard is on Play and not in the list of presets.
+. Go through the window with VO-Right Arrow. Everything has a name and a role, there is no
+  stop without words, and the picture isn't dimmed.
+. Go to Presets. Hear which one is selected, and choose another with the arrow keys.
+. Press Play and stay on Position for ten seconds. Hear the time in words, such as “10 seconds”, and not a large number,
+  and not so often that it is in the way. An arrow key says the new time once.
+. Choose EQ in Player panel, the row of buttons under the player. Go to 250 Hz, press Right
+  Arrow, and then Left Arrow until it is below zero. Hear its name and the decibels that the
+  window shows.
+. Choose Queue in Player panel. Hear which song is the current one. VO-Shift-M on a row opens Play and Remove from
+  Queue. Choose File > Open…, and Escape goes back to the same place.
+. Add a song and make it the current one. Press Command-Q and open Music again. The songs are still
+  in the queue, and VoiceOver says which one is current.
+
+In Contacts:
+
+. Press Command-N, then Return without a name, twice. Hear “Enter a name.” and that
+  the focus is in Name.
+. Go through the fields with Tab. Hear each name once. Control-Tab leaves the notes.
+  Press Escape to close the sheet.
+. In the list of contacts press Down Arrow several times. Hear each person once, and that the
+  row is selected.
+. Go into the list with VO-Shift-Down Arrow and hold VO-Down Arrow until you are far past the
+  last row that was in sight. Hear people. A short “Loading” now and then is expected, but not
+  for every row.
+. Select Alma Ruiz, press Command-F and type “Alma”, which keeps her in the list. The row
+  isn't read again.
+
+In To-Do:
+
+. Add two tasks. Hear each time that the focus is back in New to-do.
+. Go through the first task. Hear its name, whether it is done, and “Remove” with the name, but never
+  “trash”. Remove it, and hear the checkbox of the next task.
+
+[#popovers-by-hand]
+=== Popovers
+
+In To-Do, add a task and open Details with Space from its anchor. Verify
+placement beside the task, focus inside the popover and the Details name
+in VoiceOver. Move the window near a screen edge and reopen to check
+AppKit's alternate placement. Edit the notes and press Escape. Verify the
+popover stays open until you save or discard the draft. Reopen and check
+that Escape and an outside click each close the unchanged draft and
+return focus to the parent window. Repeat with Reduce Motion enabled.
+
+[#pickers-by-hand]
+=== Date and time pickers
+
+Open To-Do's Details and enable the due date and reminder time. Tab
+into each picker, edit a component with the keyboard, and verify the
+label and value with VoiceOver. Launch the builders fixture with
+`MACOS_GALLERY_PAGE=pickers` and repeat for the field, stepper and
+graphical styles. Switch the system calendar to
+Japanese and then Buddhist, and check the displayed day against the same
+Gregorian date reported by the spec. Switch between 12- and 24-hour
+time, then restore the system settings.
+
+[#av-sync-by-hand]
+=== Audio/visual sync
+
+The timing harness (xref:test.adoc#av-sync[Measure audio/visual sync])
+trusts what macOS reports: the render time stamps, the output's latency and
+the presented times. Whether the speaker and the glass agree with them only
+a camera can say, so before a release a maintainer checks it by eye, on an
+Apple silicon Mac with its built-in speakers and, where there is one, a
+Bluetooth speaker or headphones:
+
+. Build Music (`blueprint run build -- media-player`), open it, set the
+  system volume to about half, and open the EQ panel. Under Picture sync,
+  note the output named and set the offset to 0 ms.
+. Press Sync Test: the queue gains the click track and the Sync Test preset
+  shows a ring that flashes on each click, twice a second.
+. Film the screen and the speaker together with a phone's slow-motion video
+  (240 frames a second: 4.2 ms a frame), the phone close enough to hear the
+  clicks clearly, for ten clicks or more.
+. Step through the video frame by frame. For each click, count the frames
+  from the first frame the ring brightens to the first frame of the click's
+  sound on the audio track (the editor's waveform, or the frame whose sound
+  starts). Seen minus heard, in milliseconds, is the offset.
+. The release holds when, on the built-in speakers, the mean is within
+  ±30 ms, no flash comes more than 15 ms before its click, and none more
+  than 45 ms after. Record the numbers in the release's notes.
+. On a Bluetooth output, set Picture sync's offset to the mean measured
+  (a flash after its click wants a negative offset, one before it a
+  positive), film again, and check the same bounds; the offset is then kept
+  for that output.
+
+Then run the harness on the same Mac, `ROC_AV_TIMING=1 ./tests/apps/surface/surface`
+with the Gallery's Sync Test, and note how far its report's mean is from the
+filmed one: that difference is what macOS does not report.
+
+[#input-latency-by-hand]
+=== Input latency
+
+Follow xref:observatory.adoc#measure-how-long-a-keystroke-takes[Measure how long a keystroke takes].
+Confirm that real key presses and mouse actions give input rows with
+nonnegative queue times and ordered milestones. Open a menu, leave it up
+for several seconds, then dismiss it. In `slow_ticks`, check that the wait
+did not become one long `poll` tick.
+
+Use the Grid harness with `ROC_BENCH=1` to compare a live pointer move's
+forced `displayIfNeeded` timing with the same event's run loop boundary.
+The boundary should follow the forced display. Check AppKit's natural
+drawing order with the harness flag unset. If the OS draws after the
+observer's pre-sleep callback, report that evidence and leave
+`painted_ns` unset on that version. Both checks measure main-thread
+work. Physical presentation is outside the input timing.

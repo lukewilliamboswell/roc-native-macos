@@ -1,0 +1,805 @@
+= How surfaces and sound work
+:form: explanation
+:audience: contributor
+
+Contributors can read how the host renders drawing surfaces and plays
+audio, and how it measures the timing between sound and picture.
+
+[#drawing-surfaces]
+== Drawing surfaces
+
+A `ui-surface` is one `DrawingSurface` (`host/drawing/Drawing.swift`), a
+flipped, layer-backed `NSView` that clips to its bounds. The scene travels
+in a single `ATTR` command. A new scene marks the view for display
+without laying out the window. No shape has a view of its own.
+
+=== Accessible parts of a drawing
+
+An empty `label` hides a decorative surface from AppKit's accessibility
+tree. A named surface is an image. Its `details` supply accessibility
+help, falling back to any tooltip when the details clear. A nonempty
+`regions` attribute turns the image into a group of read-only image
+children. A decorative surface with regions is an error.
+
+`Ui.regions_text` writes one region per line with four tab-separated
+fields. The key and label come first. An empty third field means
+`NoValue`. A leading `=` marks a value, including the empty string.
+In these fields, `\\`, `\t`, `\n` and `\r` encode a backslash, tab, line
+feed and carriage return. The last field contains `x y width height` as
+space-separated numbers. An empty attribute clears the list.
+
+The host reconciles the final attributes together at batch end.
+`SurfaceAccessibility` reuses each `NSAccessibilityElement` by the
+UTF-8 bytes of its key and detaches removed children. It uses the scene's
+`Points` or `Fit` mapping, then measures the rectangle's lower edge from
+the bottom of the view for AppKit's parent coordinates. Resizing recomputes
+those frames without a separate notification. A mounted surface posts
+`layoutChanged` once at batch end when a label, the set or order of
+regions, or a region's area changes. It also posts when a new `space`
+changes the mapped frames. Updating a value or help text alone keeps
+the same element and sends no layout notification.
+
+=== The scene on the wire
+
+`scene` holds one mark per line, in words separated by single spaces. A
+colour is a xref:architecture-views.adoc#looks[Looks] colour word. A number `N` is
+a decimal as Roc's `F64.to_str` writes it. A bound number is
+`@SOURCE:SCALE:OFFSET`, or `@SOURCE[INDEX]:SCALE:OFFSET` for one value of a
+series, `INDEX` from 0 below 4,096; past the series' end it reads 0.
+
+----
+fill COLOUR SHAPE
+stroke COLOUR N SHAPE
+text X Y SIZE WIDTH WEIGHT DESIGN ANCHOR COLOUR TEXT
+save | restore
+translate N N | rotate N | scale N N | matrix A B C D TX TY | opacity N
+
+SHAPE: rect X Y W H | oval X Y W H
+     | line COUNT (X Y)* | polygon COUNT (X Y)*
+     | path COUNT (M X Y | L X Y | Q CX CY X Y | C AX AY BX BY X Y | Z)*
+     | wave SOURCE X Y W H LOW HIGH
+     | ring SOURCE X Y RADIUS DEPTH LOW HIGH
+     | bars SOURCE X Y W H LOW HIGH GAP
+     | lissajous SOURCE SOURCE X Y W H LOW HIGH
+----
+
+The text of a `text` line is everything after the space that follows its colour, and may be empty.
+`Ui` writes a space for each control character, so a text can't add a mark. `WIDTH` is the most room,
+or `any`. `ANCHOR` is `center`, `top`, `bottom`, `left`, `right` or a corner such as `top-left`.
+Core Text lays the line out when it is drawn (`host/drawing/SurfaceText.swift`). It is safe on any
+thread, so a picture that is drawn away from the main thread has its text as well.
+
+The other attributes:
+
+* `space` is `points` or `fit W H`.
+* `pacing` is `on-demand`, `display` or `ambient`.
+* `trail` is `none` or `trail HALF-LIFE-MS ZOOM TURN SHIFT-X SHIFT-Y`, with a
+  positive half-life and zoom.
+* `reset` is any word; a new one clears the trail.
+* `background` is a colour.
+* `shader-warp` and `shader-composite` are a stage's Metal source, or empty
+  for none; `shader-params` is one `NAME N` a line, `N` a number as a
+  scene's (xref:architecture-media.adoc#surface-shaders[Surface shaders]).
+  `shader-colors` is one `NAME COLOUR` a line.
+
+A surface that listens for `shader` (`on_shader`) hears its shaders' status
+as a text payload: `none, running, fallback`, or `failed` and then one
+`STAGE LINE COLUMN MESSAGE` a line, `STAGE` `warp` or `composite`.
+
+The host parses a scene once, when it arrives. A word outside the grammar,
+a number that is not finite or is beyond ±1,000,000, a count above the
+point bound, or a `restore` without a `save` is a fatal error naming the
+line. A frame may draw at most 65,536 points, sources' series included, a byte of text counts as one, and
+a series may hold at most 4,096 values.
+
+=== Frames
+
+A frame is logical. Drawing one resolves the parsed scene: it reads each
+bound number and each source's series once, at the frame's time, and keeps
+the result, so an AppKit repaint shows the same frame again. A new frame is
+due when the scene or a look attribute changes, the size, backing scale or
+appearance changes, or an on-demand surface's source reports a change. On an
+on-demand surface it is drawn at the next repaint. A display-paced surface
+draws frames only at its ticks.
+
+The frame clock (`FrameClock`) ticks a display-paced surface while it is in
+a window and neither it nor an ancestor is hidden. `viewDidMoveToWindow`,
+`viewDidHide` and `viewDidUnhide` start and stop it. Each surface on the
+clock has its own `NSView.displayLink(target:selector:)` (macOS 14), added to
+the main run loop in its common modes. It follows the screen the view is on
+and calls on the main thread, between engine turns. A tick draws one frame
+for the time it will be seen, on `ProcessInfo.systemUptime`'s monotonic
+clock (which the display link's and Core Audio's host times share): its
+`targetTimestamp`, plus, with Metal, how late after their targets its
+last frames were presented (xref:architecture-media.adoc#audio[Audio,
+timing]), and marks the view for display. The run loop delivers only the latest refresh, so a busy main
+thread skips frames rather than queueing them. The next frame's time covers
+the gap, and since a trail's fade and motion are rates, the picture keeps
+time. Nothing here calls the engine: a tick reads native sources, never Roc.
+In a spec run the clock is controlled instead. It starts at 0, a spec's
+`(frame)` step moves it and ticks every surface on it, and no display link
+runs, so a spec draws the same frames everywhere. The next step waits, off
+the main thread, until the frames of this one have arrived, so no step
+skips a frame.
+
+`AmbientMotion` holds whether `ambient` surfaces may move. It reads Reduce Motion and Low Power Mode, hears of their changes, and
+starts or stops the clock of each of these surfaces that is in a window. Their display link has a range of 15 to 30 frames a second. A surface that
+stands still is one paced on demand. It keeps the time and the params of its last frame, and moves its epoch on by the time that it
+stood. In a spec only its `(prefers-reduced-motion: reduce)` query counts, not the settings of the Mac.
+
+While recording, `FrameLink.fire` and a manual step both enter
+`DrawingSurface.tick` on the main thread. Its `paint` tick covers one
+logical frame. The scene and the tick share the capture clock for live
+display. The spec keeps its own scene clock. Core Graphics finishes the
+record when the surface has resolved the frame, before any later AppKit
+repaints. A Metal command and its drawable can finish in either order.
+
+[mermaid]
+....
+sequenceDiagram
+    participant UI as Main thread
+    participant GPU as Metal completion
+    participant View as Metal presentation
+    participant DB as Capture writer
+    UI->>UI: Start paint tick and reserve frame id
+    UI->>GPU: Commit command buffer
+    UI->>View: Schedule drawable
+    UI->>DB: Close paint tick
+    par Either callback can arrive first
+        GPU-->>UI: Post GPU duration
+    and
+        View-->>UI: Post presentation time
+    end
+    UI->>DB: Send one frame row after both deliveries
+....
+
+Metal can invoke a presentation callback on the UI thread or on a worker.
+Both handlers record the post on the calling thread. Even on the UI
+thread they enqueue delivery through `MainActorFIFO`.
+
+The main actor owns the pending records in `FrameRecords`. If a drawable
+is unavailable, its presentation is already known to be missing. Skipping
+a frame, retiring a surface or stopping the capture closes affected entries
+without waiting for Metal. A late delivery then finds no pending id.
+Teardown flushes pending records without waiting for buffer space so it
+can reach the writer's quit deadline. A full buffer counts the omissions.
+Audio analysis associates a click with its render stamp off the render
+thread. `AVTiming` drains those observations on the main thread, so the
+render callback never calls the recorder.
+
+[#surface-pictures]
+=== A view that moves
+
+A surface that draws on demand with Core Graphics and has no trail shows its frame as one picture
+(`host/drawing/SurfacePicture.swift`): a bitmap of the surface's size on a layer over the
+view's own. One longer than 16,384 pixels draws all of its marks in `draw(_:)` instead,
+because one picture could not show them sharply. The view's layer has only the
+`background`. A new scene, size or look is drawn into it on the main thread, in the
+view's `updateLayer`.
+
+A change of `space` alone draws nothing there. If the picture has all of the new view, its layer moves
+there at once, so the cost doesn't follow the number of marks. If not, the picture stays where it is until another
+is ready, so the `background` never shows where a mark belongs. In both cases one picture for the new
+view is drawn on a queue of its own:
+
+* It is drawn from a `SceneDrawing`, whose steps, colours and mapping never change. The
+  main thread resolves the colours, once for each scene and appearance.
+* It reaches past the surface by an eighth of its width and height on each side, so the next
+  small movements need no wait. That is at most 1.6 times the pixels, and only for a surface whose view moves.
+* A new scene, size or look, or a surface that leaves its window, stops the drawing before
+  its next mark, and nothing waits for its end. It holds nothing of the surface, so a
+  reload or a quit can go on.
+* A picture is never enlarged or shrunk more than 64 times. The view then waits for its own.
+
+Surfaces that overlap and changed in the same turn are a `PictureStack`, because the person sees them as
+one picture. They move only when each has all of its view, and show the pictures of one round of drawing in one Core Animation
+transaction. A round draws the newest views, one picture for each surface. When it ends, its pictures show even if
+the view has moved on, and the next round starts, so a long drag goes on. A slow surface holds up only those that
+overlap it. When its scene changes in the turn of a movement, the new picture waits for the others too.
+
+A surface so holds up to three pictures while its view moves: the one shown, one that waits for the rest of its stack, and
+the one being drawn. At rest it holds one. The next step of
+a spec waits for the exact picture. A capture counts the marks drawn on the main
+thread as `mark-draw`, and has a span `picture-draw` for each drawing away from it.
+
+[#surface-gestures]
+=== Input on a surface
+`DrawingSurface` takes AppKit's own mouse, scroll and magnify events
+(`host/drawing/SurfaceGestures.swift`). It takes them only when the app has a handler, and passes
+the rest up the responder chain. It never tracks the mouse in a loop of its own, so turns
+go on during a drag.
+
+A press, a release and each movement is one event with a text payload: `surface-pointer`,
+`surface-scroll`, `surface-zoom` or `surface-hover`. Places come from the newest `space`, never from the
+picture, which can still show an older view.
+
+`SurfaceMovement` holds what the app has yet to hear: at most one drag, one scroll in points, one in lines
+one zoom and one place of the pointer for a surface. A later movement adds to the one that waits, and a later place
+replaces it. They
+go out at a refresh of the surface's display, unless earlier input of that window still waits for its
+turn. The end of a gesture sends them at once. So does any other input, through
+`Host.personActs` and `settleEarlierInput`, before it takes its own place in the queue. With the clock of a
+spec, a refresh comes when the main thread is free.
+
+The end of a press can be lost, as when the surface is hidden. The press then ends with
+`Interruption`: when the surface goes out of sight, at the next press, or when the pointer
+moves with no button down.
+
+The one tracking area of a window (`host/window/Hover.swift`) finds the surface under the pointer, together with each `Ui.hover`.
+A surface gets no tracking area of its own. When the pointer leaves, a place that still waits is dropped, and `outside` is
+one event that nothing merges. A drag that ends outside the surface counts as leaving. `Overlay.hitTest` passes the
+pointer on when a decorative surface in front hears nothing.
+
+A new size is the event `size` of the engine. `setFrameSize` posts one report, which reads the size when it runs, so
+no turn begins inside a layout and only the last size of a layout reaches the app.
+
+macOS sends a flick to the view that was under the pointer when the fingers left. Other
+input stops it for the app: the rest of its events are ignored until the next
+scroll begins.
+
+[#renderers]
+=== Renderers
+
+A surface draws with one of two renderers, and both draw the same frame in
+the same order.
+
+* *Metal* (`host/drawing/SurfaceMetal.swift`) draws a display-paced surface while
+  it is on the frame clock, and an on-demand surface with shaders, or with a trail that Metal began, when the Mac has a Metal device
+  (`MTLCreateSystemDefaultDevice`).
+* *Core Graphics* draws everything else: any other on-demand surface, a scene with a `text`, any surface
+  on a Mac or virtual machine without a device, and every surface of a
+  spec unless the spec asks for Metal. It is the reference renderer.
+
+`ROC_SURFACE_RENDERER` (`auto, metal` or `cg`) or a spec's
+`(renderer …)` step chooses the renderer. `auto`, the default outside a
+spec, is Metal where there is a device; `metal` falls back to Core
+Graphics without one.
+
+A Metal surface adds one `CAMetalLayer` over its view's layer. It is a
+plain layer rather than an `MTKView`, because the frame clock already paces
+it, and so it costs one QuartzCore class in the linker catalog. Its textures
+and the layer are released when a display-paced surface stops ticking: when it is
+removed or hidden, or when its pacing becomes `OnDemand` and it has neither shaders nor a trail. The renderer's
+own shaders are Metal source in that file, compiled at run time
+(`makeLibrary(source:options:)`), so the host build has no Metal step.
+
+*Metal on demand.* An on-demand surface with Metal draws its frame in the repaint after a
+change, on the same path as a tick. It keeps its layer while it is hidden or covered, so
+its picture is there when the window comes back, but it draws nothing until then.
+No tick follows to make up for a frame that could not be drawn. The surface therefore
+stays due, and asks for one repaint when the GPU finishes a frame, a frame arrives or a
+drawable is free. It never asks from inside a repaint, which would spin. It also draws
+no frame without a drawable to show it in, or a warp would take a step that nobody
+sees. A frame that the display drops is drawn once more. If that one is dropped too, the
+surface waits until its window or the display comes back.
+
+*The first half second.* Finding the device and compiling the shaders can take
+half a second, most of it spent waiting for macOS. `MetalSetup` does it once
+for the process, on a queue of its own. It starts when the first surface with
+`display` pacing or shaders is in a window, unless Core Graphics is the chosen renderer,
+as it is in a spec by default.
+Surfaces without a shader draw with Core Graphics until it ends, and change to
+Metal between two frames, with the same picture. The trail goes on: the last
+Core Graphics frame is the first image that Metal fades. The view keeps that
+frame until a Metal frame has been on its screen. A surface with a shader shows only its background until
+its shader has compiled, because its scene without the shader can look like
+something else. Its first frame is then its own picture, and `on_shader`
+hears nothing before. If the Mac has no device, or the setup
+fails, the surfaces stay with Core Graphics. Those with a shader report
+`fallback` and draw their scenes without it. A failure
+is also one sentence on standard error. The renderer then stays for the
+process's life. Only a spec's `(renderer …)`, `(require-metal)` and
+`(bench-surfaces …)` steps wait for the setup, without holding the main
+thread. The capture has it as the span `metal-setup`.
+
+The frame clock also says where finished frames go (`FrameScreen`). At the
+display's pace that is the layer's next drawable. With a stepped clock it is
+an image of the surface's own, which a frame reaches when the GPU has drawn
+it, so a spec never depends on whether the Mac's screen is on.
+
+`nextDrawable` can wait up to a second when all of the layer's drawables are
+in use. Besides the one on the glass, a surface has at most one more on its
+way there, and it asks for the next only when that one has arrived. Until then
+it skips its frames.
+
+*A new size.* When the view gets another size, the repaint that belongs to it draws a frame, whatever paces the
+surface. The layer has `presentsWithTransaction` for that frame, so Core Animation shows the window's new size and the picture
+for it together. This frame may follow one that is still on its way, because the layer has three drawables. With two
+on their way, or with a GPU that is behind, the surface skips it, and the layer
+stretches the last picture until the next frame.
+
+If the layer still has none, the main thread has waited
+once. For the rest of that stall the surface waits on another thread and skips
+its frames, and it draws again when a drawable is free. A later stall can hold
+the main thread once more. The other thread has the layer to itself while it
+waits, so a new size reaches the layer when that wait is over.
+
+A frame arrives when Metal calls its presented handler, with a time of 0 for a
+frame that was dropped. Apple does not promise that the call always comes, so
+a surface can wait for one that is lost. These events put it in doubt:
+
+* the displays wake, or the user's session is switched back in;
+* the app becomes active, as the front app does after an unlock. macOS has no
+  public notice for the unlock itself, and a visible window of another app gets
+  no activation;
+* the screens change, or the window moves to another one;
+* the user stops resizing the window.
+
+A healthy surface nearly always has a frame on its way, so an event alone
+changes nothing. If the same frame is still on its way eight ticks later, the
+surface starts with a fresh layer (`MetalSurface.renew`). When the frame clock
+changes its source, the surface does so at once. The last picture stays until
+the fresh layer has shown one. A frame that the GPU failed counts as arrived. A
+surface that is hidden, covered or minimized drops its layer, and gets a new
+one when it is visible.
+
+=== Trails and their storage
+
+Each frame of a surface with a trail is drawn into whichever of its two
+images the latest frame is not in:
+
+. Clear it to the background.
+. If there is a previous frame, draw it source-over (premultiplied) at
+  `0.5^(dt / half-life)` of its opacity, through a transform. The transform
+  is a translation by `shift * dt`, then a rotation by `turn * dt` and a
+  scale by `zoom^dt` about the surface's centre, where `dt` is the time since
+  that frame. Points the moved image does not cover keep the background, and
+  nothing outside the image is sampled.
+. Draw the scene.
+
+That image is shown, and it is the next frame's source. A repaint shows it
+again without fading it. History therefore costs two images however many
+frames it spans. It is emptied when the surface first appears, when its size
+or backing scale changes, when `trail` turns on or off, when `reset`
+changes, and when the surface changes renderer. Both images are released
+when the surface leaves its window (or, with Metal, stops ticking).
+
+*With Core Graphics* the images are bitmaps (`CGBitmapContext`, 8-bit sRGB,
+premultiplied), shown as the layer's `contents` in `updateLayer`. Each holds
+at most 500,000 pixels, so a larger surface keeps its trail below its
+backing scale and its picture is a little softer. A display-paced surface without a
+trail has no bitmaps; `draw(_:)` draws its frame at the backing scale. A surface that
+draws on demand has xref:architecture-media.adoc#surface-pictures[a picture that can move].
+
+*With Metal* the images are two `bgra8Unorm` textures at the full backing
+resolution. A surface longer than 16,384 pixels draws at a lower one, because no texture holds more on a side. A trail-less surface uses them too. Each
+frame renders 4x multisampled, with a stencil, and resolves into the
+texture; the texture is then copied into the layer's drawable (sRGB colour
+space) and presented. The previous frame is a textured quad whose corners
+go through the trail's transform; its sampler clamps to transparent. The
+scene is drawn on the GPU by stencil, then cover:
+
+* A fill's path is flattened on the CPU (curves to segments within a
+  quarter pixel) and fanned into triangles, which add their winding to the
+  stencil: front faces increment and back faces decrement.
+* A stroke becomes a quad per segment and a disk per point (the round joins
+  and caps), which set the stencil.
+* One quad over the figure's bounds then paints its colour where the
+  stencil is not zero, and clears the stencil for the next figure.
+
+This gives the nonzero rule for any path, and a stroke whose pieces overlap
+is painted once, so its opacity is right. Transforms and opacity are
+applied on the CPU as the vertices are made. Sources are still read once per
+frame, on the main thread, and a frame never calls the engine.
+
+A spec's `expect-probe` reads the Metal texture back at the backing scale
+(`pixel`), and Core Graphics draws at 2 pixels a point. Away from the edges
+of shapes the two agree: `echo-metal`, the surface fixture's Metal spec, expects
+the same pixels as `echo`, its Core Graphics spec, so on a Mac without a
+device it falls back and still passes.
+
+A spec's `(bench-surfaces N)` step draws N trail frames offscreen. Each frame
+composites the previous one faded, zoomed and turned, then draws a
+512-point stroke and 24 bars. Measured on an Apple M2, in milliseconds a
+frame, with Core Graphics at full size (no pixel cap) and Metal (CPU
+tessellation, encoding and the GPU, waited for):
+
+[cols="1,1,1",options="header"]
+|===
+| Pixels | Core Graphics | Metal
+
+| 800 × 500 | 8.1 | 0.2
+| 1600 × 1000 | 32.0 | 0.3
+| 2880 × 1800 | 98 | 0.9
+|===
+
+Core Graphics spends most of its frame compositing the previous image,
+about 14 ms a megapixel on the CPU, which is why it caps its bitmaps.
+
+Deferred:
+
+* A Metal path for a scene of many separate figures, which now costs two
+  draws each.
+* Dashes and line-join choices.
+* GPU-side transforms of a series that changes every frame.
+* Suspending on window occlusion; a surface suspends only when it is
+  hidden or removed.
+
+[#surface-shaders]
+=== Surface shaders
+
+`host/drawing/SurfaceShaders.swift` runs an app's own stages
+(xref:ui.adoc#shaders[Shaders]) in a Metal surface's frame:
+
+. With a warp, its program draws a full-surface quad first in the frame's
+  multisampled pass, reading the previous frame's texture, in place of the
+  trail's quad; before the first frame that texture is cleared to the
+  background. Without one, the background and trail are drawn as before.
+. The scene's figures are drawn over it, and the pass resolves into the
+  frame's texture, which is the next frame's history.
+. With a composite, a second pass draws its program over a third texture
+  (`screen`, made the first time) at one sample a pixel, reading the
+  frame's texture. The drawable, a probe and a snapshot then read `screen`;
+  the history never does.
+
+*Programs.* A stage's program is the header (`ShaderSource.header`: the
+`Frame` struct, the samplers and the helpers), a `Params` struct with a
+`float4` for each colour and then a `float` for each param, in the app's order, `#line 1 "warp"` (or `"composite"`),
+the app's text, `#line 1 "roc-entry"`, and `roc_stage`, a fragment function
+that fills a `Frame`, calls the app's function and holds its result to a
+premultiplied colour. It is compiled off the
+main thread, on the queue of `MetalSetup`, and linked there into a pipeline
+with the renderer's `roc_full_vertex` (a four-vertex strip). The outcome is
+handed to the main thread. A spec's next step waits for it, so its frames do
+not depend on timing. The surfaces that draw with Metal share their programs
+by stage, params and source, failures included, until the last one stops. A
+compile error's `FILE:LINE:COL: error: MESSAGE` lines name the app's line
+when `FILE` is the stage and its line is within the app's text; anything
+else is line 0. A stage that fails keeps its last good program; a param
+problem (more than 16, a bad or repeated name) and a source over 64 KiB
+fail the stage without compiling. The capture has each compile as the span
+`shader-compile`.
+
+*Inputs.* Each frame binds, to the fragment stage:
+
+* buffer 0, `RocUniforms`: the size in pixels, a pixel in uv units, the
+  aspect, the time since the shaders started (the frame clock's, so a
+  spec's is exact), the time since the last frame, the frame number, and
+  `audio.bass, audio.mids, audio.treble` and `audio.level`;
+* buffer 1, the params' values, each read like a scene number;
+* buffer 2, the audio block: `audio.waveform, audio.left` and
+  `audio.right` at 256 points each (the mean of each run of values), then
+  the 24 values of `audio.bands`, 800 floats in all, 3,200 bytes;
+* texture 0, the image.
+
+All are `setFragmentBytes` (Metal copies them into the command buffer), so
+there is no buffer to share between frames in flight. Every source is read
+on the main thread, at the frame's time, as a scene's are, and no frame
+calls the engine.
+
+*Status.* After the attributes change (once per turn, or at the next frame)
+and whenever the renderer changes, the surface works out its status:
+`fallback` without Metal, `running` when every stage asked for has a
+program, `failed` with the errors otherwise, and nothing new while the
+setup or a compile is pending or the surface has not been shown. A change is
+sent as the `shader` event on the next pass of the main run loop
+(`DispatchQueue.main.async`), never from inside a turn or a frame.
+
+*Limits.* `MetalSurface` counts frames committed and not yet completed;
+with two in flight a frame is skipped, so a slow stage never blocks the main
+thread. A command buffer that ends
+in error while a stage ran (macOS's GPU watchdog stops one that runs for
+seconds) drops both programs, clears the history and reports `failed` at
+line 0 with the GPU's message, until the app sends new sources.
+
+*Measuring.* `ROC_SURFACE_TIMING=1` prints, every two seconds, each Metal
+surface's GPU time a frame (`gpuEndTime - gpuStartTime`, mean and most);
+`ROC_SURFACE_SHOTS=DIR` writes its shown frame as `DIR/LABEL-N.png` every two
+seconds of frame time. A spec's `(bench-surfaces N)` also draws each surface
+running shaders `N` times offscreen at three sizes, each frame waited for,
+and prints its GPU time. The twelve presets of `tests/apps/surface`
+(`src/Presets.roc`), playing music, on an Apple M2 (both stages, the scene
+and the resolve; mean GPU milliseconds a frame):
+
+[cols="2,1,1,1",options="header"]
+|===
+| Preset | 1600 × 1000 | 2560 × 1664 | 2880 × 1800
+
+| Liquid Drift | 1.23 | 3.31 | 4.03
+| Blur Corridor | 0.74 | 2.01 | 2.43
+| Superscope Bloom | 0.98 | 2.58 | 3.08
+| Flux Streaks | 1.08 | 3.16 | 3.83
+| Phase Scope | 1.10 | 3.17 | 3.64
+| Peak Meter | 0.69 | 2.01 | 2.48
+| Plasma Weave | 0.84 | 2.36 | 2.87
+| Hyperspace | 0.66 | 1.85 | 2.31
+| Mirror Shard | 1.08 | 3.24 | 3.97
+| Spectrum Fire | 0.59 | 1.89 | 1.89
+| Ripple Pool | 1.06 | 2.91 | 3.73
+| Orb Garden | 1.65 | 4.45 | 5.56
+|===
+
+Drawn live at the display's pace at 2038 × 1000 pixels, each took 1.1 to
+2.5 ms a frame (`ROC_SURFACE_TIMING`), and none above 4 ms.
+
+Deferred:
+
+* Stages beyond two, textures of the app's own, and a history in more
+  than 8 bits a channel.
+
+[#surface-sources]
+=== Surface sources
+
+A scene names native data by a string. `host/drawing/SurfaceSource.swift`, which
+stands alone (it needs only Foundation and the host's `fatal`), is the
+whole contract:
+
+[source,swift]
+----
+enum SurfaceSample {
+    case series([Float])   // at most SurfaceSample.maxSeries (4096) values, oldest first
+    case scalar(Float)
+}
+
+protocol SurfaceSource: AnyObject {
+    var name: String { get }                          // e.g. "audio.waveform"
+    func latest(at frameTime: Double) -> SurfaceSample?
+}
+
+SurfaceSources.shared.register(source)              // replaces one of that name
+SurfaceSources.shared.unregister("audio.waveform")
+SurfaceSources.shared.changed("audio.waveform")     // redraw on-demand surfaces that read it
+----
+
+The registry, and every call of `latest(at:)`, is on the main thread only.
+A surface calls `latest` once for each mark that reads the source in each
+frame, so it must return at once. A producer on another thread (an audio
+tap's analysis worker, say) publishes into storage that `latest` reads
+under a short lock of its own, and never calls the registry or a view from
+its thread. `frameTime` is the time the frame will be seen:
+`ProcessInfo.systemUptime` seconds, which follow `mach_absolute_time`. Under a spec it is the
+controlled clock's seconds. A producer that keeps timestamped snapshots
+returns the one for that time. Returning nil draws nothing for the mark,
+and a number reads as its offset. A series where a number belongs, the
+reverse, or a series longer than 4,096 values is a fatal error naming the
+source.
+
+`SyntheticSource` registers `synthetic.wave` and `synthetic.level` in every
+app. With the display clock they move with time; under a spec they
+move only on `(step-source …)`.
+
+=== Overlays
+
+A `ui-overlay` is an `Overlay`, an `NSView` holding its first element
+child's view (the background), pinned to all four edges, and its second's
+(the foreground) above it. The foreground stays inside `padding`, and is
+pinned or centred by `horizontal` and `vertical`. Its views are AppKit's
+own: text wraps to the width it is given, scroll views scroll, and both
+children are in the accessibility tree. The foreground is composited by
+Core Animation above the background's layer and never drawn into a
+surface's bitmaps.
+
+[#audio]
+== Audio
+
+`AudioService` in `host/audio/Audio.swift` registers four service kinds.
+`Audio.send` writes `SERVICE_CMD` 340 with an operation byte and typed
+operands. `Load` sends its file handle separately in the envelope.
+`SERVICE_FX` opens subscriptions for playback events (341), status (342)
+and analysis (343). Each reply has its subscription's tag and `terminal`
+set to zero. `MainActorFIFO` delivers the pending data after the batch.
+An opened file and the end of playback use the same queue, so the page
+hears that a source is loading or playing before it hears the result.
+Each event subscriber keeps up to 64 events in order. A full queue
+refuses the next event and reports it on stderr. Status and analysis keep
+only the newest unsent value. Cancellation discards that subscription's
+pending data.
+The API is in xref:services.adoc#audio[the effects and services reference].
+
+[mermaid]
+....
+flowchart LR
+    F["AVAudioFile"] --> P["AVAudioPlayerNode"] --> E["AVAudioUnitEQ (10 bands)"] --> M["main mixer: volume"] --> O["output"]
+    E -- "render notification, after the EQ, before the volume" --> T["preallocated buffer ring"] --> W["analysis worker: vDSP FFT"] --> H["snapshot history"]
+    H --> R["Audio.analysis (Latest)"]
+    H --> S["SurfaceSource: audio.*"]
+....
+
+Graph:: One `AVAudioEngine` with an `AVAudioPlayerNode`, an `AVAudioUnitEQ`
+and the main mixer, connected at the source's own format, so the EQ and the
+measurements run at the source's rate and the mixer converts to the
+output's. A source of another format gets a fresh engine, player and EQ
+(with the same settings), so node times start at zero again and nothing the
+old graph scheduled can reach the new one.
+Starting:: The first engine loads the audio system, and every start waits for
+the output device. So a `GraphStart` makes the graph and starts it on a serial
+queue. Apple's documentation asks for no particular thread, and doesn't say
+what happens when calls to one engine overlap. So a graph has one user at a
+time: the queue until it runs, then the main thread, which takes it once, and
+last the queue again, which stops it. Stopping waits for the output too. The
+main thread lets go of the graph first, so nothing that it still renders is
+measured or heard of. The queue is serial, so the next graph starts only when
+the old one has left the output.
+The page hears `Loaded` as soon as the file is open, and the session stays
+`Loading` until the graph runs. Transport commands wait in the order in which
+they came and then run one by one. Volume and EQ are settings, which the graph
+gets when it is ready. The EQ's settings go straight to its audio unit with
+`AudioUnitSetParameter`. The properties of `AVAudioUnitEQ` and its bands go through
+the unit's parameter tree, and Core Audio replaces that tree on a thread of its own
+when the unit's parameters change, such as a few milliseconds after a graph starts.
+A property that was set at that moment could end the app on signal 11. The mixer's
+volume is still a property, because Core Audio kept the mixer's tree when this was
+tried on macOS 26, with offline rendering only. A load, a `Close` or the end of the
+page cancels the start, and the queue stops a graph that nobody took. If a start
+fails, the open file stays, stopped where the waiting commands would have left the playhead. The
+next `Play` starts a graph for it, also when a graph of another format still
+runs.
+A changed output:: The system stops the engine when the channel count or sample
+rate of its output changes, and posts `AVAudioEngineConfigurationChange` on a
+queue of the engine's own. Apple promises that notice for no other reason, so
+each status, each measurement and each completion also looks whether the engine
+still runs. In both cases the session pauses on the main thread at the frame
+that playback had reached, and lets go of the graph. A stopped engine has no
+render time, so the frame follows from the last one that was read and the time
+since. With the notice that is the place where the sound stopped. Without it,
+the place can be too late by up to one status interval. A `Play` or `Seek` that
+comes first starts a new graph as well. The name, UID and latency of a device
+are read once, when the graph comes to it, and also on that queue, because Core
+Audio can take its time to answer. Until then a status names the old device.
+Loading:: `Load` copies the file's entry, and `LoadAsset` resolves its path
+with the asset lookup (`Assets.lookup`, the one `Ui.asset_image` uses, here
+reporting rather than stopping on a name outside `assets/` or a missing
+file). Both open the `AVAudioFile` on the file jobs' queue. The main thread
+keeps the result only if no later load or `Close` superseded it. Core Audio's status codes name the error (`typ?` and `fmt?` are
+`Unsupported`, anything else `Corrupt`). A file that is no longer the one that the app got is `Unreadable`.
+Generations:: Every load, seek, stop and restart is a new generation. Each
+scheduled segment's `.dataPlayedBack` completion captures its generation and
+hops to the main thread, where it ends the source only if that generation is
+still current and has not ended: an old completion, such as the one
+`AVAudioPlayerNode.stop` fires for the segment a seek replaces, is dropped,
+and `Ended` is sent once.
+The timeline:: The position is the player's own timeline (`playerTime(forNodeTime:
+lastRenderTime)`, which a pause holds) after the segment's start frame; while
+paused or stopped it is the cursor the host keeps. A seek stops the player,
+schedules the segment from the target frame, and starts it again only if it
+was playing. The player always starts at an explicit node time (the last
+render time plus 2048 frames under a real output, about 46 ms at 44.1 kHz),
+so the tap knows where every rendered frame sits on the source timeline
+without asking the player.
+Analysis:: An opt-in tap on the EQ's output while a consumer holds it: an
+`Audio.analysis` subscription, or a native source sampled within the last
+second. The tap is a render notification on the EQ's audio unit
+(`AudioUnitAddRenderNotify` on `AVAudioUnitEQ.audioUnit`, AudioToolbox), so
+each render cycle's buffer, 512 frames on most outputs, arrives on the audio
+render thread as soon as it is rendered, after the EQ and before the main
+mixer's volume. AVAudioEngine's `installTap` was the first tap: it delivers
+100 ms chunks whatever buffer size is asked for, so its newest data was up
+to a chunk old and a 5 ms click often never reached a measurement at all
+(see Timing). An `AVAudioSinkNode` would need a branch of the graph of its
+own and serves only an engine rendering to a device, not the manual clock.
+The notification, called before and after each render, takes only the
+post-render call of bus 0 with a valid sample time, and copies the buffer
+list's channels (read directly, not through the CoreAudio overlay's
+wrapper) into a ring of 32 preallocated slots of up to 8192 frames and 2
+channels. A buffer that is shorter than its frames counts as silence. A live
+notification receives the address of a `RenderGate` and the number of its
+registration. It
+never retains the analysis object. It tries the ring's mutex once. If the
+worker holds it, the notification increments an atomic count of missed
+buffers and returns. When the ring fills, the next chunk overwrites its
+oldest slot. The tap also keeps each buffer's render stamp (node sample
+time and host time) in a preallocated ring of 2048. It allocates nothing
+and makes no AVFAudio calls. Querying the player from the render thread
+can deadlock against `AVAudioPlayerNode.stop` on the main thread.
+The worker sleeps on a semaphore until there is something to measure. A
+callback that queues a chunk signals it only when the worker sleeps, so each
+chunk wakes it at most once, and a paused player never does. The callback
+signals after it has released the ring's lock, and the signal allocates nothing. The worker takes slots, keeps a rolling 2048-sample window, and every 512 samples
+measures it with Accelerate (`vDSP_measqv, vDSP_maxmgv`,
+`vDSP_hann_window, vDSP_ctoz, vDSP_fft_zrip, vDSP_zvmags`): levels,
+24 band energies (each band takes the share of every FFT bin its range
+overlaps, so the bands narrower than a bin below about 160 Hz still read
+the energy there) and the waveform. A snapshot (generation, window-centre
+frame, levels, bands, a 32-point envelope and a 1024-point waveform, mixed
+and of each of the first two channels) goes into a history of 128 (about
+1.4 s at 48 kHz) under its own lock, which readers copy. A new generation
+clears the ring and the history. A worker finishing an older window then
+discards its snapshot. The worker keeps click onsets under a separate mutex
+so that extending their array never holds the render lock. When the last
+consumer leaves, the main actor disables copying with an atomic flag
+and ends the worker's run. It waits for neither the worker nor the callback.
+Each start makes a run of its own, with its thread and every buffer that the
+thread writes. A run that has ended may still be measuring a window: the
+history refuses it by the run's number. If the run had not yet looked for
+clicks in the chunk it took, the main actor does that as it ends the run, so
+no click is lost and none arrives later. The run's buffers go when its thread
+exits, or when the last callback that might still signal it has left, and
+never on the render thread. The next start shares none of them, only the FFT setup and the
+Hann window, which nothing writes. The queue that starts and stops the graph
+registers the notification once for each graph, and removes it when the engine
+has stopped. So a consumer that comes or goes only opens or closes the gate.
+Apple doesn't document that either step waits for a callback that is just
+starting, so that callback can come after its analysis has gone. It enters
+through the `RenderGate`, which is never freed. The callback counts itself first and then compares its
+registration's number with the one that the gate admits. The render state behind
+the gate is freed once the gate is closed and no callback is inside. The next
+analysis uses the gate again under a new number, so there are only as many gates
+as there were analyses at the same time.
+Publication:: The status and the snapshot for now are emitted on timers at
+the smallest interval their subscribers asked for, only while playing, and
+on every transport change. A native consumer samples the history directly
+through the `AudioSurfaceSource` instances that playback registers in
+`SurfaceSources`. Their `latest(at:)` takes the snapshot for the frame's
+time (see Timing). Every transport change calls `SurfaceSources.changed`
+for the `audio.*` names. Playback unregisters its sources on teardown.
+Roc stays on the main thread, and publication proceeds without waiting
+on a consumer.
+Timing:: A frame shows the sound heard when it reaches the screen.
++
+--
+* *When the frame is seen.* A display-paced surface's frame is drawn for
+  its display link's `targetTimestamp` plus the median, over its last 31
+  frames, of how far after their target Metal presented them
+  (`CAMetalDrawable.addPresentedHandler`'s `presentedTime`), within 0 to
+  100 ms; Core Graphics, which has no presented time, adds nothing. The
+  shaders' `time` and `dt` count in the same times, so the picture's motion
+  keeps the same timebase. A frame due while one presented frame has not yet
+  reached the glass is skipped, so the layer never queues a second frame:
+  queued, every later frame appeared a refresh or two after its target
+  (33 to 67 ms in the first measurements), and the picture lagged by as much.
+* *What is heard then.* The newest render stamp says that the EQ node's
+  frame `n` leaves the output at its host time plus the output latency, so
+  the frame heard at time `t` is `n + (t - latency - visual offset - host
+  time) * rate`, placed on the source timeline by the player's known start.
+  The output latency is Core Audio's device latency plus its
+  first output stream's latency (`kAudioDevicePropertyLatency` and
+  `kAudioStreamPropertyLatency`), which the queue reads once for each device
+  that the engine comes to. AVAudioEngine's `outputNode.presentationLatency`
+  is not used: on an M2 MacBook Air's speakers it leaves out the stream's
+  19.7 of 21.2 ms, which would show the picture 20 ms early. The
+  safety offset and the IO buffer come before the time stamp, so neither
+  is added. Under the manual clock, with no host times, it is the frame
+  rendered to.
+* *Which measurement.* The snapshot whose window *ends* at the frame heard
+  (its centre half a window, 1024 frames, earlier), the nearest of the
+  history. A meter shows what has been heard; a window centred on the
+  playhead holds the next 21 ms too, and a click would flash before it
+  sounds, which viewers tolerate less than a picture that trails.
+--
++
+The harness (`host/audio/AVTiming.swift`, xref:test.adoc#av-sync[Measure
+audio/visual sync]) measures the result end to end on the real clock. On an
+M2 MacBook Air (60 Hz) with its speakers, playing a click every 500 ms
+through the Sync Test in `tests/apps/surface`:
++
+[cols="2,1,1,1,1",options="header"]
+|===
+| Pipeline | Clicks flashed | Mean | 95th percentile | Window lag
+| `installTap`, nearest window centre to the render position | 0–1 of 13 | +86 to +131 ms (when one flashed) | – | 66–91 ms
+| render notification, same choice | 13 of 13 | +1 to +30 ms | 10 to 46 ms | 14–43 ms
+| render notification, the frame drawn for when it is seen, the window ending at the sound heard then, one frame queued at most | 90 of 91 (7 runs; the one missed as the screen locked) | +7.9 ms (runs +6.8 to +10.4) | 10.4 ms (largest 21.2, earliest +4.3: none led) | 21–22 ms
+|===
++
+The window lag is how long after its window's centre was heard each frame
+was seen: half a window, 21 ms, is the least the window-end choice allows.
+Frame pacing holds with the shaded presets too: the surface fixture's
+`tests/specs/av-pacing.scm` plays Music's song through each of the twelve
+for three seconds in a 1400 × 860-point window at the display's backing
+scale (2), and on that Mac every one drew 191–195 frames with no refresh
+missed and none skipped, frame time 16.7 ms at the 50th and 99th
+percentiles, and a GPU time a frame of 1.4–3.2 ms (50th percentile) and
+2.0–3.5 ms (99th).
+The offsets fall a refresh apart (16.7 ms), since a run's clicks keep one
+phase against the display. A measurement trusts the system's times; what a
+camera sees is checked by hand before a release
+(xref:releasing.adoc#av-sync-by-hand[Audio/visual sync by hand]).
+The manual clock:: A spec's `(audio-clock manual)` enables
+`enableManualRenderingMode(.offline)` at 48 kHz stereo: nothing plays to a
+device, and only a `(render MS)` step advances the clock, in 1024-frame
+renders. The render notification runs within each render, so after each
+one the host waits while the ring is all but full, unless a spec stalled
+the worker, and at the end until the worker has measured everything. The
+worker signals a second semaphore when a chunk it waits for is done. Offline the tap takes the ring's lock rather
+than only trying it, so every buffer rendered is measured however slow the
+machine, then the host publishes. A worker that finishes no chunk for 60 s
+has stopped, which is fatal.
+`.dataPlayedBack` completions do not fire in this mode, so a render that
+reaches the end ends the source itself, through the same generation check.
+The node times follow from the frames rendered, so every spec
+reports the same on every run.
+Teardown:: quit and reload stop the player and the analysis worker and forget
+the file. The queue then stops the engine and removes the tap, and the page
+goes without waiting for it. A quit stops them first, so that the process ends
+only when the queue is done, or after two seconds
+(xref:architecture-services.adoc#files[Quitting]). A development restart does the
+same, and the page takes no turn while it waits.

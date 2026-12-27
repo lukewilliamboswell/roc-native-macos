@@ -1,0 +1,186 @@
+= The stress bench
+
+One app with a scenario for each part of the platform whose cost can grow.
+A spec picks the scenario and runs it at three sizes, and the counts it
+records must grow no faster than the size. See
+link:../../docs/conventions.adoc#stress-benches[Stress benches] for the rules
+and link:../../docs/specs.adoc#growth[Growth] for the spec steps.
+
+[source,shell]
+----
+blueprint run check -- --bench bench
+----
+
+To work on one scenario, run its spec from this directory.
+
+[source,shell]
+----
+roc ../../cli/main.roc test --skip-expects --observe list
+----
+
+To see every count of its steps, compare the three recordings.
+
+[source,shell]
+----
+roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
+  growth .macos/specs/list@8000/observatory.db .macos/specs/list@64000/observatory.db
+----
+
+== Scenarios
+
+[cols="1,3",options="header"]
+|===
+| Scenario | What grows
+| `list, table, tiles` | rows of a table, of which the window shows a few
+| `heights, heights-whole` | rows of a list whose text wraps, of which AppKit asks for the heights of a few. The page has a window of them, or all
+| `paged, paged-shuffled, paged-scattered` | rows of a collection that the page never holds, a page at a time, and the numbers of selected rows, which are in order, in none, or random in 64 bits
+| `outline` | open items, of which the window shows a few
+| `breadth` | mounted text views in one stack
+| `branches` | mounted rows that each show one of two and one of three branches
+| `depth` | stacks inside stacks, with text that wraps in the innermost one
+| `readers` | texts in one block, of which a write reaches one
+| `resize` | rows of a page whose window gets another width, where one text wraps
+| `text` | characters in a label and an editor
+| `mixed` | the same with scripts that need other fonts, run right to left or join characters
+| `wrapped` | characters in a wrapping label that is as tall as its text
+| `combo` | suggestions of a combo box
+| `choices` | choices of a dropdown whose list follows the data
+| `tags` | tokens in one field
+| `form` | labelled text fields
+| `grid` | cells with their own state, hover handler and timer
+| `views` | views of eight kinds, each made by its own call and not by a row's template
+| `windows` | open windows
+| `sheet, popover` | views inside
+| `sidebar` | views in a sidebar that is hidden and shown
+| `images` | pictures from one asset
+| `file-images` | rows of a list, each with a picture from a file
+| `surface` | marks in one drawing
+| `chart` | bars in one chart of `Charts`
+| `chart-lines` | samples of a line, which a job reduces for `Charts`
+| `churn` | rows mounted and unmounted again and again
+| `jobs` | worker jobs waiting and answered
+| `behind` | short jobs behind six of another task without an end, in a pool for two. All answer after the two that began had a slice, whatever their number
+| `answers` | answers that one watch gets, together, each in a turn of its own, or one out of its order
+| `payloads` | records in one job's input, and in one job's answer
+| `posts` | posts that wait for a free slot, and are sent one after another
+| `kept` | rows that a worker keeps for the page, which asks for a page of them
+| `stream` | updates that one job streams, and one more after them
+| `streams` | streams open at once, up to the engine's limit of requests
+| `reports` | reports of how far one job has come, in three intervals and before its end
+| `reporters` | jobs that report at once
+| `memory, memory-free` | blocks that one job has live, under a memory limit and without one
+| `handles` | files that jobs make, the page holds and other jobs return
+| `clocks` | clock reads of one job, and the random bytes it draws
+| `database-table` | rows of a SQLite table, of which a job asks for three pages
+| `database-answer` | rows of five columns that a job answers and the page gets
+| `database-rows, database-columns, database-bytes` | rows, columns and bytes in a cell of one result
+| `database-statements` | statements that one job runs
+| `database-stream` | rows that a job reads as a stream, half of them after a write
+| `database-write` | rows that one statement writes
+| `database-kept` | jobs that ask one after another about a database that the page keeps
+| `database-book` | rows that stay in a database, under a list that shows a page of them
+| `database-groups` | people and their companies in a database, beside a list of the largest companies
+| `databases` | databases that one job has open, up to its limit
+| `cmd-lines` | lines that a job reads from a program
+| `tcp-read, tcp-write` | bytes that one job reads from a server, or writes to it
+| `tcp-lines, tcp-lines-in-parts` | lines of 16 bytes that one job reads, as fast as they come or in small parts
+| `tcp-long-lines, tcp-long-lines-in-parts` | the same with lines of 1 MiB
+| `tcp-wait` | jobs that wait at once, each for a server
+| `tcp-full` | connections of one job whose servers send without end
+| `files` | files that a person gave and the page holds
+| `copies` | bytes of a text and of a picture, and files, that the page copies
+| `store` | bytes of one file that the page stores or saves
+| `remember-many` | files that the page remembers at once, one of which is opened after a reload
+| `read-file` | bytes of one file that a job reads, whole or in chunks
+| `download` | KiB of the body of one HTTP response, which the page gets as a file and a job reads
+| `folder` | files in one folder that a job lists, and folders inside that it opens and lists (`folder-tree`)
+| `print` | pages of a document that a job describes and the page prints
+| `timers` | running intervals
+| `inserts` | rows put into a table one at a time
+| `local-menus` | rows of a list whose selected rows have a menu, and items of a menu button, one for 64 rows
+| `status-items` | entries in the menu of a status item
+| `hidden-window` | texts in a window that is hidden while they change
+| `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys
+| `shortcuts` | shortcuts in four windows, of which the two made from a list have at most 64 each
+| `keymaps` | shortcuts of one chord whose keymaps all change
+| `wasteful` | nothing. It repeats writes on purpose, and the work sentry must say so (`tests/specs/sentry/`)
+|===
+
+Every scenario has the same buttons: change one row, a tenth, or all, and
+reorder, filter, hide and show, open, and switch appearance. `list` also has a
+field that filters as a person types, and an interval that writes three rows
+of the window (`tests/specs/interval.scm`).
+
+== Sizes
+
+The largest size is one that a real page could hold, and at least 16 times the
+smallest. A freeze at any size fails, unless a limit in the spec names the plan
+that will remove it.
+
+* `list`, `table` and `tiles` stop at 64,000 rows. A plain list needs a table of
+  every row on the main thread, so its mount grows with the rows and is a
+  freeze somewhat below 200,000. Tens of thousands of rows are what a plain list
+  is for. More belong in a worker, with a page that asks for the rows in sight,
+  as `paged` and `far-paged` do with a million rows.
+* The `range` specs and `select-all` select rows of a table of up to 200,000,
+  because one gesture can select far more rows than the page shows. A
+  range or Select All makes one list of the rows it covers, and any other
+  gesture costs the same however many rows are selected.
+* Some of their steps read every row on the main thread, to measure how that
+  work grows. An app must not do it: sort, filter and rewrite that much data in
+  a link:../../docs/architecture-services.adoc#workers[worker].
+* `outline` stops at 2,000 open items. An outline holds every open item on the page, so
+  its work grows with them. Somewhat above 4,000, opening a branch takes longer than the
+  freeze time. That is more than a person opens in a tree. More belongs in a `paged_list`.
+* `inserts` stops at 8,192 rows, because no app puts more into a table one at a
+  time in one turn.
+* `grid` stops at 640 cells. Changing them all in one turn costs the same for each
+  cell, so more cells would show nothing new.
+* `churn` stops at 192 rows, which are about 580 views. Its turns grow in
+  proportion to them, and nearly all of their time is AppKit's own work for
+  each control that it makes
+  (link:../../docs/architecture-views.adoc#new-controls[What a new control
+  costs]). With more rows than any panel shows, such a turn is a freeze and
+  shows nothing new. It starts at 24, because
+  its lists are still small with 12 rows, and hiding them then costs less for
+  each row. The middle size is 72, because labels from 100 on have one more
+  digit to lay out.
+* `timers` starts at 64. Two of the lists that `Toggle` fills start with room for
+  2,560 bytes. One outgrows it between 16 and 20 rows and the other between 40
+  and 64, so from fewer rows a doubling comes at one size and not at another.
+* `windows` stops at 48 windows. More is rare in an app, and AppKit then spends
+  most of the turn ordering them, once for each window. It uses 3, 12 and 48,
+  because two lists double their capacity while the windows close, and between
+  16 and 64 both steps fall in one interval and read as growth, although each
+  doubling from 32 to 512 windows adds the same 944 bytes for each added window.
+
+* `database-table`, `database-book` and `database-groups` stop at 64,000 rows, because the request holds the size, and a
+  number above 65,535 takes more bytes. A page of 100 rows then costs the same at
+  every size.
+
+* `files` stops at 4,000 files, because a page can hold 4,096.
+  `files-limit.scm` goes past that. `digests.scm` and `digests-4000.scm` ask for
+  the digests of one drop, and hold them until all are ready.
+* `menus` and `local-menus` stop at 256 items in each menu. An app has no more than about 200
+  keys to give them, so the last 48 have none. It uses 16, 64 and 256, because
+  the lists behind a menu double their capacity. Below 16 items they keep their
+  smallest one, so 12, 48 and 192 read as growth in `Toggle`, although the
+  bytes for each added item level off.
+* `shortcuts` goes to 4,096 so that a walk over all of them shows, and no window
+  has so many. They are there from the start, because no app mounts thousands
+  in one turn, and `Open` mounts 32 among them. A window has more shortcuts than
+  there are chords, so most of its chords have several.
+
+== Add a scenario
+
+. Add its name to `Bench.names` and its view to `scenario` in `main.roc`. Keep
+  what only it needs in an `Engine.state` of its own, and not in `store`: in a
+  build that is not specialized, a write copies every cell of the store, so one
+  more cell makes each write of every scenario dearer.
+. Write `tests/specs/NAME.scm` with three sizes, each four times the last or
+  more. Multiply by a power of two where the step's bytes are judged. A list
+  doubles its room, so with other factors work in proportion can look steeper.
+  The part that depends on the size must outweigh the fixed cost.
+. Say what each step should cost, not what it costs today, and check after it
+  that the page shows what the step did.
+. Make the cost superlinear once, on purpose, and check that the bench says so.

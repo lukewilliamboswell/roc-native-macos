@@ -1,0 +1,20 @@
+; A person prints from the menu, cancels, and hears when macOS could not print.
+(test "print a card"
+  (steps
+    (press "cmd+p" :heard true)
+    (await-work)
+    (cancel-print)
+    (await-work)
+    (expect-visible (text "Canceled Card"))
+    (press "cmd+p" :heard true)
+    (await-work)
+    (print-to-pdf)
+    (await-work)
+    (expect-visible (text "Printed Card"))
+    (expect-printed "Card" :pages 1)
+    (expect-page 1 "Ada Lovelace" "Mathematician." "What" "Where" "Home" "London")
+    (press "cmd+p" :heard true)
+    (await-work)
+    (fail-print)
+    (await-work)
+    (expect-visible (text "macOS could not print Card."))))

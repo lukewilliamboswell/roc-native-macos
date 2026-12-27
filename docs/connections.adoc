@@ -1,0 +1,230 @@
+= Connect to servers, databases and devices
+:form: how-to
+:audience: author
+
+A response can arrive after the user has moved on. Keep the request,
+its response and any work that reads the response together so a new
+choice can replace them.
+
+[specs="tests/apps/sqlite/tests/specs/visit.scm, tests/apps/sqlite/tests/specs/file.scm"]
+[#keep-data-in-sqlite]
+== Keep an app's data in SQLite
+
+Use a database when there is more data than a page should hold, or when an app
+searches and sorts it. A worker job opens it, so the window never waits for the
+disk.
+
+. Add `Grants.sqlite` and `Grants.workers` to the app's grants, and import
+  `pf.Sqlite`.
+. Open the database in a job and create its tables. `user_version` is 0 in a new
+  database. Set it to the version of your tables, so that a later version of the
+  app knows what it finds. Bind every value as a parameter.
++
+[source,roc]
+----
+include::../tests/apps/sqlite/src/main.roc[tag=visit]
+----
+. Answer with the rows that the page shows, and no others. `Sqlite.Rows` is the
+  cheapest answer, because the rows cross to the page in one piece. Ask for the next ones
+  by the key of the last row, `WHERE id > ?1 ORDER BY id LIMIT 100`, which costs
+  the same anywhere in the table when the key has an index.
+. Write many rows with `execute_each!`, and changes that belong together in one
+  `transaction!`. Each `execute!` outside of one commits by itself and waits for the
+  disk. Read a long result in the job with `rows`.
+. Tell the person what failed. For a full disk, a damaged file or a database that
+  stays busy, say what the app could not do and keep what they typed.
+
+To read a database that a person has, take the file from a file button or a drop,
+send it to a job and open it with `Sqlite.open_readonly_file!`.
+
+Run `roc run macos test visit file` in `tests/apps/sqlite` to see both.
+
+[specs="examples/contacts/tests/specs/search-select.scm, tests/apps/sqlite/tests/specs/kept.scm"]
+[#keep-a-database-open]
+== Keep a database open between jobs
+
+An app that searches as a person types asks its database often. Open it once and
+let the page keep it, so that no question pays for an open. Contacts keeps its
+address book this way.
+
+. Give the task the `Db` in its input and answer with it, also when a statement
+  failed.
++
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=shelf-ask]
+----
+. Keep the `Db` of each answer in a cell, and send that one with the next
+  request. One job at a time has it, so let a new question wait until the answer
+  is there, and then ask only the newest one.
+. When a request ends without an answer, open the database again. The one that it
+  took is closed. The job can have written its edits before that, so make each edit
+  one that can run twice, and send the edits again. What only that connection
+  knew, such as a temporary table, is gone, so fill it again. A `RowSet` is on the page and keeps the selection.
+. To read while a long write runs, keep two: one for the writes and one for the
+  questions. A temporary table is only on the connection that made it, so ask
+  about it there.
+
+People click and type while the database is away. Three rules keep what they did:
+
+* *Answer for the edits and the rows separately.* Each can fail
+  without the other. An edit that ran is not sent again, even when the rows
+  could not be read. A repeated Delete must take the same people as the first time, whatever
+  is selected or searched by then. So the page keeps whom each press of Delete meant: the
+  selected ids and the search at the press, and then the ids that the job found.
+* *Show the edits that wait.* Lay them over the rows and the cards of the last
+  answer. Otherwise a second edit starts from the old text and undoes the first.
+* *Let a quit wait for them.* Give the task `on_quit: Finish`, and the app ends
+  after the answer. No job is going to save what is typed in an open card, so the card's `edited` holds the quit. The
+  directory's `edited` does so for edits that failed. See xref:services.adoc#app-termination[App termination].
+
+`logic/Desk.roc` in Contacts decides what each request takes along. Run
+`roc run macos test search-select` in `examples/contacts` to see one database
+answer three searches.
+
+[specs="tests/apps/tcp/tests/specs/ask.scm, tests/apps/tcp/tests/specs/pieces.scm, tests/apps/tcp/tests/specs/lines.scm, tests/apps/tcp/tests/specs/tls.scm"]
+[#talk-over-tcp]
+== Talk to a server over TCP
+
+Use `Tcp` for a protocol that HTTP doesn't cover, such as that of a mail server or of a
+Redis server on this Mac. A worker job has the connection.
+
+. Name the server in the grants, and import `pf.Tcp`.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=grant]
+----
+. Connect, write a question and read until the answer is whole. The protocol says
+  where an answer ends: here, at the end of a line. Never expect one read to give
+  one answer.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=ask]
+----
+. Read a long answer with `chunks`, which goes on until the server ends.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=pieces]
+----
+. For a protocol of lines, such as those of mail servers and Redis, use `lines`. You
+  can leave the loop after the line you waited for and start another later. A server that
+  ends in the middle of a line gives `Unended(bytes)`. Take them as a line only if the
+  protocol lets its last line have no end.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=lines]
+----
+. For a server on another machine, use `connect_tls!`, with the port that the server has
+  for TLS. Everything after it stays the same. `roots` is only for a server whose
+  certificate comes from an authority that the Mac doesn't know, such as a company's own.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=tls]
+----
+. Tell the person what to do about a failure. `Refused` is often a server that isn't
+  running, and `NameNotFound` a mistyped name. After `LocalNetworkDenied`, point them
+  to Privacy & Security in System Settings.
+. Send what one question needs and close. A job waits for one thing at a time, so it
+  can't send while it reads. For a protocol whose server speaks on its own, set a
+  short `io_timeout` and write between two reads.
+
+A spec makes no connections, and `connect!` answers `Unavailable(NoFixture)`. To test
+against a real server on your Mac, set `(live-effects tcp)`.
+
+[specs="examples/release-explorer/tests/specs/loaded.scm, examples/release-explorer/tests/specs/superseded.scm, examples/release-explorer/tests/specs/rate-limited.scm"]
+[#fetch-web-api]
+== Fetch from a web API
+
+In `examples/release-explorer`, enter `roc-lang/roc` and press Return. Choose a
+version to see its notes and files. Load a second project while the first
+is still loading. Only the second result should appear.
+
+ifndef::backend-pdf[]
+image::images/release-explorer.png[Release Explorer listing the files for Roc 0.1.0]
+endif::[]
+ifdef::backend-pdf[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/release-explorer.png[See the Release Explorer window].
+endif::[]
+
+. Declare `Grants.http` for `https://api.github.com` and `Grants.workers`
+  for the decoder. Validate both components of `owner/name` with
+  `Repo.parse` before building the URL. GitHub's
+  https://docs.github.com/en/rest/releases/releases#list-releases[list releases endpoint]
+  returns one page of releases. A public project needs no token.
++
+[source,roc]
+----
+include::../examples/release-explorer/src/main.roc[tag=release-request]
+----
+. Use a single `watch_latest` site. Each submission increments a serial,
+  even for the same project. The new value cancels any earlier transfer
+  and prevents an older worker result from replacing the new list.
++
+[source,roc]
+----
+include::../examples/release-explorer/src/main.roc[tag=release-watch]
+----
+. On a successful response, send its body, which is a file, to the worker registered with
+  `with_workers`. The page never has the bytes, and the worker reads and parses them. The job also
+  builds a file from the project and its page. The app keeps it with
+  `Files.store`, so that the next launch opens with that list. To use a
+  different API, change the grant, the URL builder and `Release.decode`.
++
+[source,roc]
+----
+include::../examples/release-explorer/src/main.roc[tag=release-worker]
+----
+. Explain a status, a xref:services.adoc#http-requests[failure without a response] and unreadable data separately.
+  On a https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[rate limit],
+  request a fresh clock sample and compare it with the reset header.
+  Ignore expired or malformed timestamps.
++
+[source,roc]
+----
+include::../examples/release-explorer/logic/Outcome.roc[tag=release-message]
+----
+
+Run `roc run macos test loaded superseded rate-limited`. These
+xref:specs.adoc#effects-in-a-spec[simulated responses] run offline.
+The repository dropdown remembers the twenty most recent valid projects
+that returned a list. Only their names enter local storage.
+
+[specs="tests/apps/http/tests/specs/upload.scm, tests/apps/http/tests/specs/upload-failures.scm"]
+[#upload-file]
+== Upload a file
+
+`Engine.upload` sends a file as the body of an HTTP request, and the page never has its bytes. The
+file can be one that the person chose or dropped, one that a job built with `Files.build!`, or a part that
+`slice` made. Large text, such as a JSON document, goes the same way: have a job build a file of it.
+
+. Declare `Grants.http` for the server. The app needs `Grants.files` too for `Ui.file_button`.
+. Keep the file in the value that the request watches, and ask for the upload in its plan. Here the handler of
+  `Ui.file_button` puts the file there, and the server stores it under its URL, so the method is `PUT`.
++
+[source,roc]
+----
+include::../tests/apps/http/src/main.roc[tag=http-upload]
+----
+. Read the answer as that of any other request. For `FileUnreadable`, ask the person to choose the file again:
+  it has changed since the app got it, and nothing was sent.
+. To show how far it is, listen with `with_progress`, as for a download. `transfer.direction` is
+  `Sending` until the server has the file. The first report comes at once, with 0 bytes.
+. Quit doesn't wait for an upload, as for no other request. If the file must not be lost, let `Engine.guard_leave` read true until
+  the answer has come. Quit then asks xref:services.adoc#app-termination[as for an unsaved change].
+
+The host copies the file before it sends it. For a part, or a file on another disk, that takes time and room on
+the startup disk: see xref:services.adoc#http-requests[HTTP requests] before you set a `timeout`.
+
+Without a `timeout` an upload can take as long as it needs, and ends when nothing has moved for 10 minutes. A
+`timeout` is for the whole request, from the copy to the end of the answer. If a server refuses an upload early and stops reading,
+macOS can lose the answer. The request then ends with `Timeout`, at its `timeout` or after those 10 minutes. So give an
+upload a `timeout` if you know how long it may take.
+
+The method is `POST` unless you name another, and `Content-Type` is the type of the file unless `headers` has
+one. The same section has the failures. See
+xref:specs.adoc#effects-in-a-spec[Effects in a spec] to test an upload without a server.

@@ -1,0 +1,27 @@
+; Somebody types in a card while the alert about failed edits is up. Quit Anyway
+; then keeps the app open, and the card asks.
+(test "quit-typed-late"
+  (setup (worker-pool 1) (database "book" "tests/fixtures/two.db") (database-pages "book" 9))
+  (steps
+    (await-work)
+    (activate (list-row "Ada Bell"))
+    (await-work)
+    (click (toolbar-item "New Contact"))
+    (fill (within (sheet "New Contact") (text-field "Name")) "Ren Example")
+    (fill (within (sheet "New Contact") (text-area)) "The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book. The note is longer than a page of the book.")
+    (click (within (sheet "New Contact") (button "Save")))
+    (await-work)
+    (quit)
+    (expect-visible (alert "The disk is full. 1 change waits to be saved."))
+    (fill (within (window "Ada Bell") (text-field "Company")) "Analytical Engines")
+    (click (within (alert "The disk is full. 1 change waits to be saved.") (button "Quit Anyway")))
+    (expect-absent (alert "The disk is full. 1 change waits to be saved."))
+    (expect-visible (alert "Save the changes to “Ada Bell”?"))
+    (expect-text (within (window "Ada Bell") (text-field "Company")) "Analytical Engines")
+    (click (within (alert "Save the changes to “Ada Bell”?") (button "Cancel")))
+    (expect-visible (text "The disk is full. 1 change waits to be saved."))
+    (quit)
+    (click (within (alert "Save the changes to “Ada Bell”?") (button "Don’t Save")))
+    (await-work)
+    (click (within (alert "The disk is full. 1 change waits to be saved.") (button "Quit Anyway")))
+    (expect-exit)))

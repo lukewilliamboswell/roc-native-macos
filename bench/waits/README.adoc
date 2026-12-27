@@ -1,0 +1,50 @@
+= The waiting and stopped jobs bench
+
+What one more job costs when many wait at once, and when many are stopped at
+once. Each kind of spec runs at three sizes:
+
+`waits-16, waits-64, waits-256`:: That many jobs are in `System.sleep!` at once
+on a pool of four, and one turn stops them.
+`holds-16, holds-64, holds-256`:: As above, and each job has a file half
+written. The host closes and removes them all: no file handle is left.
+`stops-8, stops-32, stops-128`:: An eighth of that many jobs compute without
+end, each on a thread of its own, the rest wait, and one turn stops them all.
+The pool has a place for each job that computes and one more.
+
+`reads-16, reads-64, reads-256`:: That many jobs ask for a whole file of 4 MiB at
+once.
+`keeps-16, keeps-64, keeps-256`:: That many jobs of one task make a list of 4 MiB and
+compute without end.
+
+In all but the last two, as many jobs then wait four times each and answer, which needs the
+threads back.
+
+[source,shell]
+----
+blueprint run check -- --bench bench
+----
+
+The `bench` stage records each spec and compares the recordings:
+
+* A job that answers makes the same allocations and lets its thread go four
+  times (`alloc_calls, alloc_bytes, waits` in `worker_jobs`), at every size.
+* A stop tries to interrupt a job no more often than its time allows: once after
+  1 ms and then every 10 ms (`stop_tries` against `cancel_done_ns -
+  cancel_requested_ns`). A thread that waits for a core gets no second signal, so
+  most jobs that compute need one. On a busy machine a stop takes longer, and may
+  send more.
+* What the page allocates and sends for one more job does not rise.
+* The bytes that an answer allocates rise by at most 256 when four times as many
+  jobs wait (`alloc_bytes` in `turns`). An answer copies only the path to its own
+  request in the site's index, and that path gets two steps of 72 bytes longer.
+
+* The most memory that jobs hold at the same time (`peak_bytes` in `worker_jobs`, of
+  those between their start and their end) stays below 1.5 times that of 16 jobs when 256
+  read, and when 256 compute. No job begins while as many of its task as the pool's size
+  have begun and are not waiting, so only four files or lists are in memory.
+
+Only counts are compared. The check prints the threads that jobs ran on but does
+not judge them, because the runtime starts `2 * limit + 2` whatever the jobs do.
+It does not judge how long a stop takes either. The Zig test `stops` holds that
+a stop sends its first signal before a wait of 5 ms ends that began after it.
+`stop_ms` in the `workers` query is the time that each stop took.

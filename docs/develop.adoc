@@ -1,0 +1,344 @@
+= Build and run while you work
+:form: how-to
+:audience: author
+
+App authors can use these tasks to run a development build, reload it on
+save, share packages with the platform and recover from common mistakes.
+
+[specs="examples/stopwatch/tests/specs/reload.scm"]
+[#hot-reloading]
+== Reload as you save
+
+Try this with Stopwatch from the examples archive. Its `reload` spec
+checks what happens to the stopwatch state when the engine mounts again.
+
+On a Mac, `roc run macos dev`, run from the app's directory,
+starts the app for hot reloading. It runs `ROC_DEV=1 roc src/main.roc` (you can run
+that yourself; without `ROC_DEV=1` the app has no Reload command), which compiles the app with Roc's fast
+development backend and starts it straight from the compiler, with no
+`.app`. Roc also watches the root module and every module and local package
+it imports.
+When you save a change that compiles, Roc rebuilds the app in the background
+and loads the new code into the running program; a change that does not
+compile prints its errors and leaves the running code alone. Quit the app to
+return to the terminal. Choose View > Reload (Command-R) to remount the app.
+In a development bundle this command is View > Rebuild and Reload. If your app
+uses Command-R itself, the key runs your command. Reload stays in the menu.
+
+[source,sh]
+----
+cd examples/stopwatch
+roc run macos dev
+----
+
+Stopwatch says on standard error that notifications need an app bundle. That is expected here.
+
+`dev` runs it from the build directory, `.macos/`, because Roc's watcher
+makes a `.zig-cache/` directory in the directory it runs in, for the list of
+files it watches (https://github.com/roc-lang/roc/issues/13420[roc-lang/roc#13420]); run yourself, `roc src/main.roc` makes it where you run it,
+and the `.gitignore` `init` writes leaves it out. The bare program finds its
+images in `assets/` of the app's directory. Plain `dev` sets `ROC_ASSETS`
+to it if that variable is unset. For `macos.json`, the icon and other bundle
+features, use xref:#develop-inside-the-bundle[`dev --bundle`].
+
+Plain `dev` shows a few controls as an older macOS did, because Roc links it for the
+macOS 11 SDK. A colour well, for example, has no size of its own. `dev --bundle`
+and `run` show the app as your users get it.
+
+What reloads:: Roc swaps the code in at the next call into the app, but this
+platform's window keeps the views and the state it mounted with the old
+code, so the old code still answers its buttons. Press Command-R (*Reload*
+in the app menu) to see the change: it drops the window's engine and mounts
+a fresh one, which runs the newest code. That waits while a print panel is open, because
+only you can close it. If Command-R comes before Roc has
+finished the rebuild, which the terminal reports as `hot reload generation
+N accepted by host`, press it again.
+What survives a reload:: Local and session storage survive. A single window
+keeps its frame. A `Ui.windows` group closes and reopens the windows in
+the new store. Each uses its startup placement unless `Remember(name)`
+restores a saved frame. State, the view tree, timers, requests, file
+jobs and worker jobs start again.
+Limits:: Roc doesn't load a change to the type of a store's cell into the running
+app. It prints `hot reload changed the platform host interface` and keeps the old
+code, and Command-R starts that old code again. Quit the app and run
+`roc run macos dev` again. A change to the platform's interface needs the same. The
+type of an `Engine.state` can change while the app runs.
+Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
+src/main.roc` runs the app too, but only the default development backend hot
+reloads.
+
+[stage=bundle]
+[#develop-inside-the-bundle]
+== Develop inside the bundle
+
+Use `dev --bundle` on a Mac when you need the app's `Info.plist`, icon or
+bundle identifier. These are used by macOS features such as notifications,
+registered URL schemes and document types.
+
+[source,sh]
+----
+roc run macos dev --bundle
+----
+
+The command builds `.macos/dev/<name>.app` for this Mac with the fast
+development profile. Save your changes and press Command-R (*Rebuild and
+Reload*) in the app menu. The terminal shows the build, and the tool starts
+the new app. If a rebuild fails, the terminal reports the error and starts
+the last successful build with its original resources. The `<name>.app`
+path is a link to the current build under `.macos/dev/.generations/`.
+The tool switches the link after the new bundle is complete and retains
+the previous build until the next replacement. Name edits that leave the
+same filename on your volume reuse that bundle path.
+
+Local storage persists across restarts. macOS uses the bundle identifier
+for a bundled app's `UserDefaults` domain and the executable's name for a
+bare program. Expect separate saved values when switching between the two
+development modes. Session storage, window placement and work in flight
+start fresh on a bundled relaunch. Run `roc run macos run` to try a build of
+the app you intend to ship.
+
+[specs="tests/apps/http/tests/specs/answer.scm"]
+[#declared-environment]
+== Read declared environment variables
+
+The checkout fixture `tests/apps/http` declares `HTTP_FETCH_URL` and uses it as the initial URL.
+If the variable is missing, the field starts at `https://example.com`.
+The app's HTTP grant still controls which servers it can contact.
+
+[source,roc]
+----
+include::../tests/apps/http/src/main.roc[tag=http-env]
+----
+
+From a terminal, set the variable when you start the app.
+
+[source,sh]
+----
+cd tests/apps/http
+HTTP_FETCH_URL=http://127.0.0.1:8737/roc-releases.json roc run macos dev
+----
+
+The same assignment works with `roc run macos run` or the executable
+inside a bundle. Finder and Dock launches use the environment supplied
+by launchd. Use `open --env NAME=VALUE My.app` to supply a value when
+opening a new process from a bundle.
+
+Declare up to 64 distinct names of 1 to 256 UTF-8 bytes each. Use the
+exact spelling and case of the declaration. Names may contain neither
+`=` nor NUL, and the `ROC_` prefix belongs to the host. A value above
+32,768 UTF-8 bytes or with invalid UTF-8 is treated as missing. A value
+set to an empty string is present.
+
+For saved preferences, declare `storage_keys` and read them with
+`Engine.boot_storage`. On macOS, `defaults write` sets a value in the
+app's defaults domain.
+
+[stage=fixtures]
+[#choose-a-build-variant]
+== Choose a build variant
+
+Music imports `config/selected/build.txt` in `src/Build.roc`. The
+release file contains `off`, which hides the visualizer's frame timing
+mode. Add a staging variant that shows it.
+
+[source,sh]
+----
+mkdir -p config/staging
+cp config/release/build.txt config/staging/build.txt
+printf 'on\n' > config/staging/build.txt
+roc run macos run --config staging
+----
+
+Commit `config/staging/build.txt`. The tool copies it to
+`config/selected/build.txt` before Roc compiles the app. Treat
+`config/selected/` as generated output and keep it out of git. To build
+without the tool, supply `config/selected/` yourself before invoking
+Roc directly.
+
+[cols="1,2,2",options="header"]
+|===
+| Command | With `--config NAME` | Default when `config/` exists
+| `build`, `run`, `test` (including `--check`) | Select `NAME` | `release`
+| `dev` | | `dev` if present, otherwise `release`
+| `dev --bundle` | Select `NAME` | `dev` if present, otherwise `release`
+| `package`, `ci package` | Select `NAME` except `dev` and `dev-*` | `release`
+|===
+
+Use 1 to 64 lowercase ASCII letters, digits, hyphens or underscores for a
+variant name. The name `selected` is reserved. An app without `config/`
+can be built with the command's usual flags and no `--config`.
+
+To set up a developer's own values, commit a template such as
+`config/dev/local.example.txt` and add `/config/dev/local.txt` to
+`.gitignore`. Copy the template to `local.txt` and edit that copy.
+The tool requires a filled file beside each template and copies only
+the filled file into the selection. Restart plain `dev` after editing
+variant files, since it selects them once at startup. With `dev --bundle`,
+press Command-R to select the variant again and rebuild. Stop plain `dev`
+before another command selects a variant in the same checkout. Roc's
+watcher reads `config/selected/` on reload and can pick up the other
+command's selection. See xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds]
+before deciding what belongs in these files.
+
+[specs="tests/apps/packages/tests/specs/dates.scm"]
+[#use-a-package]
+== Use a package
+
+Name each package in the header that imports it. To put a date in a row
+of a native table, add `time` alongside your existing `pf` entry in
+`src/main.roc` and import `time.GregorianDate`.
+
+[source,roc]
+----
+include::../tests/apps/packages/src/main.roc[tag=shared-date]
+----
+
+Construct the date with `GregorianDate.parse("2024-02-29")`. Use that
+value as the row data or the query of `Ui.table_list`. Only a text
+control needs `GregorianDate.to_text`. The
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/tests/apps/packages/src/main.roc[packages fixture]
+uses dates for both the query and the rows.
+
+Copy the release link from the table when a package value crosses the platform
+boundary. A change from one `0.minor` release line to another can give
+the same name two different types. If your app pins an older patch than
+a dependency needs, use the dependency chain printed by `roc` to find
+the header to change. The build tool passes the compiler's message through.
+
+These are the platform's direct packages. Use `pf.Engine` and the other
+generated facades for the engine. A package used only by your app, such
+as the CSV writer in xref:files.adoc#export-csv[Export a table as CSV],
+belongs in the app header alone.
+
+// tag::package-pins[]
+[cols="1,4",options="header"]
+|===
+| Name | Release (copy the link address)
+| `engine` | https://github.com/lukewilliamboswell/roc-signals/releases/download/0.11.0/engine-8VU7TTHm1Q4G4MsnVS2ZKHidEghvXSqzPVj4VHMB8gCC.tar.zst[0.11.0]
+| `time` | https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst[0.6.1]
+|===
+// end::package-pins[]
+
+[stage=bundle]
+[#choose-a-build-profile]
+== Choose a build profile
+
+Use `roc run macos run` to build a `.app` and start it with the fast
+`dev` profile. `roc run macos test` uses the same profile for a quick
+spec run. To check the behavior and allocation bounds of a release build,
+run `roc run macos test --profile speed`. The `speed` profile is the default
+for `build`, `package` and `ci package`.
+
+To build a smaller executable, run `roc run macos build --profile size`.
+See xref:tool.adoc#build-profiles[Build profiles] for the compiler flags and
+measured build costs.
+
+[stage=bundle]
+[#try-another-platform-or-compiler]
+== Try another platform or compiler
+
+From the app's directory, pass a bundle URL or the path to a built
+checkout's platform. The tool reports the replacement on standard error.
+The app keeps its platform declaration in `src/main.roc`.
+
+[source,sh]
+----
+roc run macos test --platform http://localhost:8787/<hash>.tar.zst
+roc run macos build --platform ../roc-native-macos/platform/main.roc
+----
+
+For a new app, `roc run macos init my-app --platform
+../roc-native-macos/platform/main.roc` writes the replacement into its
+header. Give paths relative to the directory where you run the tool.
+`init` writes local paths relative to the new app's `src/` directory.
+
+To run the tool with one compiler and build the app with another, invoke
+the tool's compiler by path and put the app's compiler first on `PATH`:
+
+[source,sh]
+----
+PATH="$HOME/roc-nightly:$PATH" "$HOME/roc-0.1.0/roc" run macos build
+----
+
+[stage=tool]
+[#try-a-newer-release]
+== Try a newer release
+
+Install the newer tool bundle under another shorthand, such as `macos_next`.
+Copy its URL from that release's notes. Roc keeps each shorthand under
+the compiler version that installed it.
+
+[source,sh]
+----
+roc install macos_next "<new-tool-bundle-url>"
+roc run macos_next test --check
+----
+
+The app's `src/main.roc` still names its platform. To try the new platform
+too, give its bundle URL to `--platform`. To switch the app permanently,
+update the platform URL in `src/main.roc` and the tool's install URL in the
+release workflow.
+
+[stage=test]
+[#gotchas]
+== Recover from common mistakes
+// TODO(single-field-builder)
+// TODO(open-store)
+// TODO(open-top-level)
+// TODO(generic-record-write)
+
+* A store needs at least two cells. `roc check` rejects a single-field record
+  builder, `{ a: Engine.cell(0) }.Engine.Cells`.
+* Annotate `cells = store.cells()` with a record that names each cell's type,
+  such as `cells : { draft : Engine.Cell(_, Str) }` with every cell listed.
+  Without it, a build that is not specialized, such as the one the tool ships,
+  builds the whole store again at each reference to `cells`, even if every
+  cell's type is known. The annotation lets Roc build the store once, at
+  compile time.
+  Without the annotation, a list that the app does not fill yet
+  can also crash the build with `SIGSEGV` in `boxy_lowering`.
+* Group the cells of a store by feature, with a record inside the record:
+  `{ search: { text: Engine.cell(""), results: Engine.cell([]) }.Engine.Cells, … }.Engine.Cells`,
+  read as `cells.search.text`. It keeps a large store readable. From about 16
+  cells in one record it also makes writes cheaper. A write takes a step for each
+  cell or group listed before its own, and in the builds that the tool makes a
+  step is an allocation. The last of 64 cells takes 67 in one record and 18 in
+  groups of 8. List the cells that change most often first, in the store and in
+  each group: Music lists `player` and `media` first in `playback`, because every
+  playback button writes them.
+* An outbox is a field of the store that `Engine.outbox_cell({})` describes, and
+  `Store.sending` says what sends its posts. A decision can post as often as it
+  needs to, to several outboxes, and all of it is sent in that order when the turn
+  ends.
+* `Engine.watch` and `Engine.watch_changes` never cancel what they asked
+  for. Anything that must stop or restart when its value changes (an
+  interval, a timer, a file read a newer one supersedes) belongs under
+  `Engine.watch_latest`.
+* A builder's text is a signal. A literal works as one; a `Str` value needs
+  `Engine.const(value)`, and state needs `.signal()` or `.map`. A signal
+  from outside a local state or a row enters it with `.lift()`.
+* A dropdown takes a `List(Choice)`. Wrap plain titles in `Ui.choices`
+  or give each item a stable `key` and a display `label`. The choices and a
+  slider's `range` are signals, so put `Engine.const(…)` around fixed ones.
+* A slider's `on_input` receives an `I64`. Pass it directly to a numeric
+  cell and use `.to_str()` to show the value in a label.
+* Return xref:ui.adoc#empty-branches[`Ui.empty()`] from a branch of `Engine.when`
+  or `match` that shows nothing.
+* An `Engine.each` row's template builds a single element: a widget with
+  local state, an `Engine.when` or a `switch` is not one, so wrap it in a
+  stack.
+* A helper whose parameter is a signal used at two types needs a type
+  annotation; without one the compiler reports two incompatible `map`
+  methods.
+* Roc does not allow shadowing, and a type module's own functions are in
+  scope throughout it, so a local cannot reuse one's name. A type module
+  cannot hold a type of its own name (`Preset.Preset`), nor be named after
+  a builtin. `app` and `where` are keywords. A function with no arguments
+  is `() -> T` in annotations and `|| ...` in definitions.
+* A local package such as `logic/` cannot import the platform: code that
+  needs `pf.` belongs in `src/`.
+* If Command-R still shows the old code after you changed the type of a store's
+  cell, quit the app and run `roc run macos dev` again. The terminal says that
+  the host interface changed.
+* After you change the input or output type of a worker's task, press Command-R before
+  you start a job. Jobs run the new code, but the old page still sends the old type.

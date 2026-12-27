@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-22-3350b1c",
+	roc: "0.1.0",
 }
 
 import cli.OsStr
@@ -9,11 +9,11 @@ import cli.Stderr
 import cli.Stdout
 import src/Spec
 
-## Print a spec's steps as the host performs them (`ROC_SPEC`), for a
-## harness that drives a program without the `macos.roc` tool, such as the
-## bench harnesses' timed sessions:
+## Print a spec's steps as the host reads them from standard input, for a
+## check that drives a program without the app tool, such as
+## `tests/tool/host_timings.py`:
 ##
-##     ROC_SPEC="$(roc-stable scripts/lower_spec.roc -- '(test "t" (steps (wait 300) (stats)))')" ./bench/rows/rows
+##     roc-stable scripts/lower_spec.roc -- '(test "t" (steps (wait 300) (stats)))' | ./bench/app/app --spec bench/app
 ##
 ## The argument is the spec's text, so a harness can write its sizes into
 ## it. A spec that does not parse is reported at its line and column.

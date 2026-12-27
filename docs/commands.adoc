@@ -1,0 +1,255 @@
+= Give an app commands and menus
+:form: how-to
+:audience: author
+
+[specs="examples/media-player/tests/specs/menus.scm, examples/todos/tests/specs/menu.scm"]
+[#declare-a-menu-bar]
+== Declare a menu bar
+
+Mount `Ui.menu_bar` beside the views of your app. Pass the items for the
+standard menus in its first argument and the custom menus in its second.
+Music adds Show Lyrics to View and puts transport commands in Playback.
+The same signals that drive its transport controls also determine the menu
+titles, checkmark and whether the queue can move.
+
+[source,roc]
+----
+include::../examples/media-player/src/Commands.roc[tag=music-menu]
+----
+
+File > Open… posts to an outbox, whose sender opens the panel. The songs then go
+where dropped ones do, so nobody needs a mouse to add one.
+
+Pick `Ui.command_key("l")` for Command-L. A menu key takes precedence over
+`Ui.shortcut` when the focused control has no matching key handler. Keep
+the shortcut with the command so a user can discover it in the menu.
+
+Use `Ui.menu` again to create a submenu. Use `Engine.each` to populate one
+from changing data, such as recent documents. A selected action receives
+an empty payload. A toggle receives the requested state and its checkmark
+follows the app's `checked` signal.
+
+Call `(menu "Playback" "Next")` in a spec to exercise a command by title.
+Choose keys that the xref:ui.adoc#menus[standard menus] do not use. If a
+standard item comes first in the menu bar, the key runs that item and never
+your command. `roc run macos test` fails with the key and both names when an app
+asks for the key of Hide, Quit, Close Window, Minimize or full screen.
+
+To-Do tests its File command by title and tests Command-N through
+`press`. Use `expect-menu-bar :contains` to check whole menus while allowing
+the App menu's name to follow the project the user created.
+
+See xref:ui.adoc#menus[Menus] for slot placement and key equivalents, and
+xref:specs.adoc#menu-bar-dumps[Menu bars] for the specification grammar.
+
+[specs="tests/apps/menus/tests/specs/toolbar.scm"]
+[#share-a-command]
+== Share a command with the toolbar
+
+Give a frequently used command a symbol and put the shortcut on the
+command. In the Menus example, pinning a note changes the title, and
+the Enable button changes whether the command is available.
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=shared-command]
+----
+
+Pass `add` to `Ui.menu_action` in the File menu.
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=shared-menu]
+----
+
+Pass `add` to the toolbar button as well. Keep its key stable when the
+title changes. Insert `button()` in the item list for `Ui.toolbar`.
+Both controls follow the same signals and run the same handler.
+Command-N still works when the toolbar is hidden.
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=shared-button]
+----
+
+In a spec, enable the command, then use
+`(click (toolbar-item "New Note"))`. Pin the note and choose
+`(menu "File" "New Pinned Note")` to check the same command by its new
+title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.
+
+[specs="tests/apps/menus/tests/specs/edit-commands.scm, tests/apps/menus/tests/specs/delete-shortcut.scm, examples/todos/tests/specs/undo.scm"]
+[#answer-edit-commands]
+== Answer Undo and Delete
+
+People expect Command-Z to take back what they did, and the Delete key to remove what
+they selected. Mount `Ui.edit_command` for each command that your app answers. A window that
+xref:windows.adoc#open-a-window-for-each-item[`Engine.each` makes] has them in its `commands`. The examples
+here are from To-Do. Its tasks are rows of an `OrderedTable`, and a worker job saves each
+change in a database. See xref:lists.adoc#keep-a-list[Keep a list and save it between launches].
+
+*Delete* acts on the selected task. *Undo* and *Redo* are for the last step of a history,
+whose name stands in the title:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=edit-commands]
+----
+
+Keep the history yourself. For each thing that the user did, keep the changes that take it
+back and those that make it again, and not a copy of the tasks. `Todos.Change` is a write
+that `OrderedTable.apply` takes: `Put`, `Move` or `Remove`. Give the history a bound:
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=task-history]
+----
+
+Let everything that the user does go through one function, which here is `did`. It gets the name
+of the step and its changes:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=remove-task]
+----
+
+`did` works out the way back while the old task and its place are still there. *Undo* makes
+those changes and moves the step to the list for *Redo*, and a new step empties that list. The
+row that came back is selected, so that the user sees what happened:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=undo]
+----
+
+An Undo is saved like any other change, and the page shows it at once. While a save that
+failed waits for "Try Again", the Undo waits behind it, so the database gets the changes in
+the same order as the page. `save` is in xref:lists.adoc#save-each-change[Save each change].
+
+Beside a sidebar, mount `Delete`, `Cut` and `Copy` in the pane whose rows they act on. Then a user who has clicked in
+the sidebar and presses Delete doesn't delete what is selected in the other pane. For two lists in
+one pane, put them in the two sides of a `Ui.split`, or let one Delete ask what it should remove.
+
+Keep `enabled` false while there is nothing to do, so that the menu item is dimmed.
+A text field with the focus keeps its own Undo. xref:ui.adoc#edit-commands[Answer the commands of the Edit menu] lists who gets a command.
+
+In a spec, focus the list and use `(press "Backspace")`, `(press "cmd+z")` and
+`(press "cmd+shift+z")`. Add `:heard false` where the command must be dimmed.
+`expect-menu-bar` shows the titles of the moment, such as "Undo Remove Task".
+
+[specs="examples/todos/tests/specs/cut-copy.scm"]
+[#cut-and-copy]
+== Answer Cut and Copy
+
+People expect Command-C and Command-X to work on what they selected in a list. A focused text
+keeps both, so mount `Ui.edit_command` for the rest and list `Grants.clipboard`. In To-Do they
+act on the selected task:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=cut-task]
+----
+
+Remove what was cut only when the answer is `Ok`. If the clipboard did not take it, the
+task stays and the page says so. Keep what to remove in the post, beside the text, because
+the user can cut another task before the answer comes:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=copy-task]
+----
+
+For a list that selects several rows, copy a line for each, in the order that `Engine.handle_shown` gives them.
+A text can have 1 MiB.
+
+A cut goes through `did` like any other change, so *Undo* brings the task back. It leaves the
+clipboard as it is.
+
+In a spec, select the task and use `(press "cmd+x")`. `(clipboard-busy)` before it checks that
+a cut that failed keeps the task. See xref:desktop.adoc#copy-to-the-clipboard[Copy to the
+clipboard] for other things to copy.
+
+[specs="examples/todos/tests/specs/paste.scm"]
+[#paste-text]
+== Take the text that the user pastes
+
+A text field takes a paste by itself. Mount `Ui.paste_text` for a paste in the rest of the window. In To-Do each line
+of the text becomes a task:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=paste-task]
+----
+
+What was cut comes back with its title only, because the notes and the date aren't in the text. A title of several lines
+comes back as several tasks. *Undo* after a cut brings the whole task back.
+
+The handler gets at most 1 MiB, and a short line can be two bytes. So decide how much the page takes at once, and say
+so when it is more. To-Do adds all the tasks in one turn, and splitting the text in a worker job would not make that shorter. An app
+for long texts gives them to a worker job that also stores the result, as in xref:background.adoc[work in the background].
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=pasted-titles]
+----
+
+The recording of a run has the length of what was pasted and not the text. In a spec, `(copy-other-text "text")` copies a text
+as another app does. For files and pictures see xref:files.adoc#paste-files[Take files that the user pastes].
+
+[specs="examples/media-player/tests/specs/queue-context-menu.scm, examples/contacts/tests/specs/delete-context-menu.scm, examples/contacts/tests/specs/delete-question.scm"]
+[#attach-a-context-menu]
+== Attach a context menu
+
+Wrap the element that should respond to secondary click or Control-click
+in `Ui.context_menu`. Music wraps each queue entry and gives its menu and
+icon buttons the same handlers. The buttons include the track name in
+their accessible titles and tooltips. Offer each contextual action in
+a button or the app's menu bar too, because nothing shows that an element
+has a context menu.
+
+[source,roc]
+----
+include::../examples/media-player/src/Panels.roc[tag=queue-context-menu]
+----
+
+Wrap a `Ui.row` to cover all of its cells. A `Ui.paged_list` and a `Ui.table_list` take a
+xref:ui.adoc#menus-for-selected-rows[`menu` for their selected rows] instead. Contacts uses the same function for Delete in the
+menu and for Delete in the toolbar and in the Edit menu:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-menu]
+----
+
+In a spec,
+`(context-menu (list-row "Zoe Young") "Rename")` chooses
+the action by title. A scoped locator can distinguish rows in different
+lists.
+
+Contacts can't take a deletion back, so it asks first, with one alert for all of these.
+The alert names the only person, or says how many go. A worker job writes down who they are
+when the question opens, so an import that ends meanwhile adds nobody. Return chooses the
+first button, which is *Cancel* here:
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-question]
+----
+
+[specs="examples/media-player/tests/specs/add-layer-menu.scm"]
+[#add-a-pull-down-menu]
+== Add a pull-down menu button
+
+Set `items` on `Ui.menu_button`. Music uses one action per layer kind.
+Choosing Ring appends a layer and leaves Add Layer as the button's title,
+so the user can add another Ring right away.
+
+[source,roc]
+----
+include::../examples/media-player/src/Editor.roc[tag=add-layer-menu]
+----
+
+Use `(menu-button (menu-button "Add Layer") "Ring")` to exercise the
+command in a spec. For a submenu, pass each title in order before the
+action title. See xref:ui.adoc#menus[Menus] for the shared menu items and
+xref:specs.adoc#element-menu-dumps[Context menus and menu buttons] for
+their dump forms.

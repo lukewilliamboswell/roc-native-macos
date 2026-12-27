@@ -1,14 +1,23 @@
-; Record laps as the live interval advances the stopwatch.
-; Used by scripts/record_demos.roc.
-(demo "stopwatch demo"
-  (setup
-    (live-effects))
+; Record lap labels, then run a short live countdown, as in the timer how-to.
+(demo "stopwatch and timer"
+  (setup (live-effects time))
   (steps
-    (window)
-    (wait 900)
-    (click (button "Start")) (wait 1300)
-    (click (button "Lap")) (wait 1100)
-    (click (button "Lap")) (wait 1500)
-    (click (button "Lap")) (wait 700)
-    (click (button "Stop")) (wait 1500)
-    (click (button "Reset")) (wait 1200)))
+    (renderer metal)
+    (frame-clock display)
+    (wait 600)
+    (click (button "Start"))
+    (wait 1100)
+    (click (button "Lap"))
+    (wait 650)
+    (click (button "Lap"))
+    (wait 1400)
+    (click (button "Lap"))
+    (click (button "Stop"))
+    (wait 1100)
+    (choose "Timer")
+    (wait 450)
+    (click (button "1 min"))
+    (fill (text-field "Minutes") "0")
+    (fill (text-field "Seconds") "3")
+    (click (button "Start"))
+    (wait 3850)))

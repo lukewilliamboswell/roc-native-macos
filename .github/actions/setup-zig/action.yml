@@ -1,0 +1,60 @@
+name: Select the pinned Zig compiler
+description: Verify the macOS archive and install the exact Zig release the host uses.
+
+# Build.zig_pin reads this version before compiling the host.
+inputs:
+  version:
+    description: Zig release from https://ziglang.org/download/index.json
+    default: "0.17.1"
+  arm64-sha256:
+    description: SHA-256 of the aarch64-macos archive
+    default: "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d"
+  x64-sha256:
+    description: SHA-256 of the x86_64-macos archive
+    default: "9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7"
+
+runs:
+  using: composite
+  steps:
+    # Saved as soon as it is verified, so a failed job still leaves it.
+    - id: archive
+      name: Restore the Zig archive
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ runner.temp }}/zig-archive
+        key: zig-archive-${{ inputs.version }}-${{ runner.arch == 'ARM64' && inputs.arm64-sha256 || inputs.x64-sha256 }}
+    - name: Download and verify Zig
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ARM64_SHA256: ${{ inputs.arm64-sha256 }}
+        X64_SHA256: ${{ inputs.x64-sha256 }}
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          arm64) arch=aarch64; digest=$ARM64_SHA256 ;;
+          x86_64) arch=x86_64; digest=$X64_SHA256 ;;
+          *) echo "::error::Zig requires an Apple silicon or Intel Mac."; exit 1 ;;
+        esac
+        name="zig-$arch-macos-$VERSION"
+        archive="$RUNNER_TEMP/zig-archive/zig.tar.xz"
+        mkdir -p "$RUNNER_TEMP/zig-archive"
+        test -f "$archive" || curl --fail --location --retry 3 --output "$archive" "https://ziglang.org/download/$VERSION/$name.tar.xz"
+        printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
+        dir=$(mktemp -d "$RUNNER_TEMP/host-zig.XXXXXXXX")
+        cd "$dir"
+        tar -xJf "$archive"
+        test "$("$dir/$name/zig" version)" = "$VERSION"
+        echo "$dir/$name" >> "$GITHUB_PATH"
+    - if: steps.archive.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ runner.temp }}/zig-archive
+        key: ${{ steps.archive.outputs.cache-primary-key }}
+    # Cache only content-addressed package downloads. Each target compiles
+    # in its own local cache and Zig verifies the hash from build.zig.zon.
+    - name: Cache Zig package downloads
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ~/.cache/zig/p
+        key: zig-packages-${{ inputs.version }}-${{ hashFiles('host/zig/build.zig.zon') }}

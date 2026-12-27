@@ -1,0 +1,1849 @@
+= How effects, files and workers run
+:form: explanation
+:audience: contributor
+
+Contributors can read how the host runs effect jobs and worker tasks,
+and how apps get assets and files. The services share
+the dispatch and answer paths in
+xref:architecture.adoc#effects-and-threads[Effects and threads].
+
+[#assets]
+== Assets
+
+An app's assets are the files of `assets/` beside its `src/`
+(xref:files.adoc#assets[Assets and the icon]). They are delivered as files,
+not compiled into the program: `roc run macos build` copies the directory into
+`<name>.app/Contents/Resources/assets/` and to `.macos/assets/` beside the
+program `test` runs, and `scripts/build.roc` copies a repository example's
+into its `.app` (the bare `examples/<name>/<name>` finds `assets/` beside
+it). Copying files works from any system, keeps images out of the binary and
+out of the engine's attribute strings, and is how AppKit loads images anyway.
+Data an app reads as values is better compiled in with Roc's
+`import "file" as x : Str`, which needs no host support.
+
+Lookup (`Assets`, `host/elements/Assets.swift`):: The directory is decided once:
+`ROC_ASSETS` if set (the release tests run bare programs away from their
+examples), else `Contents/Resources/assets` when the program (`Bundle.main.executablePath`,
+resolved with `realpath`) is in `<x>.app/Contents/MacOS`, else `assets/`
+beside the program, or `assets/` in the working directory for a bare
+program. The host resolves symbolic links and requires a regular file
+inside that directory. Names with empty, `.` or `..` components or NUL
+fail lookup. A missing file or unreadable image stops with a diagnostic.
+Images are read synchronously on the main thread when first shown and
+kept by name for the process's life.
+Packaged fonts:: When a text first uses a font file, the host registers
+it with Core Text at process scope on `@MainActor`. The host keeps one
+registration per resolved path and caches the selected descriptor per
+path, family and face across reloads. AppKit constructs the font from
+that descriptor at the text's point size.
+`Picture`:: Its natural size is the image's size in points. With one side
+bound, the other follows the image's aspect ratio. It draws in
+`draw(_:)`, so `fill` can crop, which `NSImageView`'s scalings cannot. A
+dump prints the name, the first representation's pixel size (a PDF's is its
+size in points) and the frame. As for a symbol, a nonempty `label` names
+`Picture` in the accessibility tree. An empty one leaves it out.
+The icon:: `CFBundleIconFile` names `Contents/Resources/AppIcon.icns`.
+`cli/Icon.roc` makes it from a square PNG with no Apple tool: an `.icns` is
+`icns`, a big-endian length, then entries of an OSType, a length and data,
+and since macOS 10.7 an entry (`ic10` for 1024 pixels, `ic09` 512, …,
+`icp4` 16) may hold a PNG as it is. One entry is enough: macOS scales it,
+and `iconutil` writes the same layout for a one-image set. `scripts/build.roc`
+only copies an `assets/icon.icns`.
+Signing:: Roc's linker signs the program ad hoc; nothing seals the bundle's
+resources (`_CodeSignature/CodeResources`), as before. Gatekeeper's
+quarantine applies to a downloaded `.app` whatever it holds.
+
+[#grant-sealing]
+== How the host seals grants
+
+The app delegate owns `Grants` for the life of the process. Before
+constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
+The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
+Byte 0 introduces a `u32` count and ascending sections of `feature:u8
+length:u32 body`. `Feature` numbers them from 1, in the order of its cases. HTTP and TCP
+carry a body, a `u32` count followed by tuples of a byte, a
+length-prefixed host and a `u16` port. The byte is a scheme flag for HTTP. For TCP it
+is 0 for `Exact`, 1 for `AnyHostOn` with an empty host, and 2 for `AnyEndpoint` with
+port 0 too. For `Cmd` the body is a count and the paths, each with its length, and for `open_urls` a count and the schemes. The decoder rejects unknown
+or repeated sections, malformed fields and trailing data.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> Unsealed
+    Unsealed --> Refused : Invalid table
+    Unsealed --> Sealing : Store immutable table
+    Sealing --> Refused : Missing or unexpected registration
+    Sealing --> Sealed : Each grant registered once
+    Sealed --> Sealed : Reload with identical bytes
+    Sealed --> Refused : Changed grants or late registration
+....
+
+The immutable `GrantTable` travels by value to the host and transport.
+A single main-actor registration interval (`sealingActive`) surrounds
+`roc_engine_register_grants`. That Roc entry point runs the chosen
+builders' thunks. Each `roc_grant_register_*` callback contributes one
+handler factory to this app's `ServiceRegistry`. A call away from main
+returns 254 (`WrongContext`) without touching the registry. A duplicate,
+undeclared or late registration on main stops the app. Every app has the file
+service, the one for copies, the one that opens things in other apps and the one that prints, so `Grants.files`, `Grants.clipboard`,
+`Grants.open_urls`, `Grants.open_files` and `Grants.print` have no callback, and the seal expects none.
+
+Boot declarations are per mount. The optional empty declaration section
+15 reports a nonempty worker catalogue, so the host can require
+`Grants.workers` before showing the window. Grants live across mounts.
+Reload compares the freshly sealed bytes with the original bytes and
+requires a restart if they differ. It never repeats registration. Worker
+instances enter only their job procedures and never call either grant
+entry point.
+
+[mermaid]
+....
+flowchart TD
+    Batch["Service request or command"] --> Policy{"ServicePolicy"}
+    Policy -->|Unknown kind| Stop["Stop with a diagnostic"]
+    Policy -->|Missing grant, no error result| Stop
+    Policy -->|Missing grant, error result| Deny["Post a final frame, and record it for HTTP"]
+    Policy -->|Free or granted| Registry["Look up registered handler"]
+    Registry -->|HTTP| Origin{"Origin admitted?"}
+    Origin -->|No| Deny
+    Origin -->|Yes| Mode{"Held by this spec?"}
+    Registry -->|Other service| Mode
+    Mode -->|Yes| Hold["Number and hold"]
+    Mode -->|No| Run["Run handler"]
+    Deny --> Identity{"Still the same request?"}
+    Identity -->|Yes| Answer["Host.answer"]
+    Identity -->|No| Drop["Drop the stale frame"]
+....
+
+`ServicePolicy` names every known kind and its authority. Policy is
+independent of factories so the host can refuse a request even if no
+implementation was linked. An HTTP refusal takes its normal ledger number.
+Denials use terminal tag 253. The next main-actor task checks that the
+request is still open, so cancellation in the same batch wins.
+
+A standard capture records a short `service_requests` trace for each
+HTTP denial. Its snapshot stores a single slot, the request id and
+the preceding ledger length (−1 outside a spec). The model checks the
+number assigned by `deny`, then either `cancelEffect` or the posted
+delivery and its turn. Captures contain no URL or HTTP headers.
+
+=== Which code gets linked
+
+Roc loads `libhost.a` members lazily and the linker removes unreachable
+code with `-dead_strip`. Each optional registration entry point lives
+with its service. Keep Objective-C delegates and `NSObject` subclasses
+in those files too. Loading an object for an unrelated symbol can retain
+its `__DATA,__objc_classlist` entries.
+
+* `Runtime.swift` reaches a worker heap through nullable function
+  pointers installed only during worker registration.
+* `RocGlueCore.swift` provides the page ABI. `RocGlueWorkers.swift`
+  contains the guarded worker procedures. The `roc_task_*` callbacks
+  live in `RocGlueHosted.swift` and call the worker implementation
+  through its registered protocol type. This keeps the worker procedures,
+  pool and coroutine runtime out of an app without `Grants.workers`.
+* The drawing system knows only the `SurfaceSource` registry and timing
+  protocol. The audio service registers and removes its own sources.
+* A builder's file can outlive its job. `TempFile.swift` is independent of
+  the worker implementation, so holding a file never requires a pool.
+
+The core spec driver stays in the executable under test. Registered
+handlers interpret their own `specStep` verbs. The policy's verb table
+lets that driver name a missing grant without linking the service.
+That holds for an app as an author ships it, with `--opt=speed`. A dev
+program keeps all of the host, every service included. So the full gate
+builds Counter as it ships and checks both properties on that program, and
+every run checks that only a service's own module names its registration
+entry point.
+
+[#http]
+== HTTP
+
+`HttpService` owns the transfer table and URLSession transport.
+xref:connections.adoc#fetch-web-api[Release Explorer] uses a worker to decode
+each successful page. See `tests/apps/http` for raw requests and
+xref:specs.adoc#effects-in-a-spec[stub-http] for simulated responses.
+
+Timeout:: `timeout_ms` (0 = none) is a main-thread `Timer`. On expiry the id is untracked, the task
+cancelled and `Timeout` (tag 7) delivered. URLSession's own idle timeout is 600 s, or
+`timeout_ms` if that is longer. If it fires, the request answers `Timeout` too.
+Body:: `HttpBody` writes each piece to a temporary file on the delegate queue as it comes, so the main
+thread never has the bytes. The file is in the folder of the run, which only its user can open. When the body is
+whole, the queue opens the file, and the main thread gives the page one handle for it (tag 21). The
+file goes with the last holder of its entry. A cancel, a timeout, a failure or a teardown leaves nobody who holds
+it, so it goes at once.
+Body size:: The request's `max_bytes` is checked against `Content-Length`, except in the answer to `HEAD` and for a compressed
+body, and as bytes arrive.
+Headers:: Header names are lowercased and sorted, as Fetch's `Headers` iterates them. `HttpRequest.refusedHeader` refuses a
+request before it is held or sent. `URLSession` would send a line break in a name as a second header, and leave out a
+header with one in its value. It sends some headers of the connection as the app wrote them, so a server could read
+another request than the one that was sent, and it leaves out others.
+Failures:: `HttpFailure` maps the codes of `URLError` to the names that the app gets. A code without
+a name is `Unavailable` with its domain and code.
+URLs and redirects:: The host parses one absolute URL for admission and
+the request. It checks the original spelling too, since URL parsing can
+normalize an authority. User information and unlisted origins are
+refused before a spec holds the request or a transfer starts. On the
+delegate queue a redirect is compared with the task's original URL.
+Follow up to 20 redirects within that origin. For another granted origin,
+decline the redirect and return the 3xx response and body without
+forwarding the headers. A missing, malformed or ungranted destination
+ends the transfer with `NotGranted`.
+Plain HTTP:: App Transport Security refuses `http://` in a bundle, but not in a bare
+program. `insecure_http_hosts` in `macos.json` becomes one exception for each host, without its
+subdomains and without a change to TLS. An exception for the whole local network or for every host would allow
+more than the grants, so the tool never writes one. As the app seals its grants, the host looks for the
+exception of each granted `http://` host, once. It reads the bundle's `Info.plist`. A bare program of
+`dev` reads `ROC_INFO_PLIST` and a spec its input, so they stop where the bundle would. A spec that
+runs a program in a bundle takes the bundle's `Info.plist` and not its input. On macOS 26,
+`URLSession` lets `localhost`, `127.0.0.1`, a name of one label and a `.local` name through without one.
+macOS looks for the name exactly as the request has it, so the host asks for `example.com` when the app
+writes `example.com.`, also after a redirect.
+In doubt the host is silent, and the request fails with `Unavailable`. A redirect needs no check of its own, because its target
+is a granted origin too.
+Request body:: Sent only for a method other than `GET`/`HEAD` and a
+non-empty body, as roc-signals' runtime does.
+Upload:: A request that sends a file (kind 12) goes through all of the above. Its handle becomes a `FileEntry` as the
+batch is applied, so the page can let go of it in the same turn. A job of `HttpService.freezing` then makes a
+copy in the folder of the run with `FileWriter`, and `URLSession.uploadTask(with:fromFile:)` sends that. The session opens the
+file by its path, as often as a redirect needs it, and takes its length first, so
+it must have one that nobody else changes. A whole file is cloned, and a part, or a file on another volume, is copied once.
+The timeout runs meanwhile, and the slot of a request with progress begins with 0 bytes sent. A cancel, a timeout or a teardown stops the copy, and one that comes late finds no flight and sends nothing.
+The transfer holds the copy, which goes when it ends. A spec that holds the request reads no file.
+Cache:: `Default` → `useProtocolCachePolicy`; `NoStore` →
+`reloadIgnoringLocalCacheData`, and the response is not stored
+(`willCacheResponse` answers nil); `Reload` → `reloadIgnoringLocalCacheData`;
+`NoCache` → `reloadIgnoringLocalCacheData` too (URLSession has no
+conditional-revalidation policy, so this is stricter than Fetch's);
+`ForceCache` → `returnCacheDataElseLoad`.
+Credentials:: A native app has no page origin, so every request is
+cross-origin: `SameOrigin` sends and stores no cookies
+(`httpShouldHandleCookies = false`), `Include` uses the shared cookie store.
+Authentication challenges get URLSession's default handling.
+Progress:: Progress (tag 26) is reported only when the engine asked for it
+(`progress_ms > 0`, which it sets only for a site with a progress handler).
+The queue puts each count into the request's `ProgressSlot`, and
+<<progress-reports,`ProgressReports`>> gives the page the newest every
+`progress_ms`. The last one comes before the result or the timeout, in the same turn.
+A cancellation drops it. `Receiving` counts decoded bytes;
+its total is `Known` only for a `Content-Length` without a
+`Content-Encoding`. `Sending` reports a request body.
+`URLSession` can end a request without telling its delegate of the last bytes it sent, or of any. Over HTTP/1
+the host then takes the count from the task's metrics, unless some of the answer's body has come. Over HTTP/2 and
+later that count includes the frames, so the page may not hear that all of the body was sent. The answer says that the request is over.
+Specs:: A staged answer goes through `HttpBody` as one from the network does, so its length, its file and its name are the same.
+
+== Timers, storage and windows
+
+`TimerService` sleeps on an injected clock, a `ContinuousClock` by default.
+An interval that wakes late schedules its next deadline one period after it
+resumes. `StorageService` posts a read's result for the next main-actor turn
+and checks that the request is still open before answering. Local and session storage
+retain their own values across reloads. `WindowService` applies the title
+command through a weak window lookup.
+
+[#open-requests]
+== What macOS opens
+
+`AppDelegate` gets links and files from AppKit, often before the page exists. `OpenRequests`
+keeps them as URLs in one queue that belongs to the app, so a reload does not lose one. Its
+length is bounded only by what macOS hands over.
+
+`OpenRequestService` gives the head of the queue to the newest subscription of `App.events`. It
+opens the files off the main thread, as a drop does, and makes their handles just before the
+answer, so a request that nobody reads holds no descriptor. Each request is an answer group
+of its own. The head leaves the queue when its handler has run, and the next one follows
+then. If the subscription ends before that, the request goes to the next one. A request whose
+files stall lets later ones pass.
+
+While the queue holds a request and somebody subscribes, one claim holds Quit. After Quit
+Anyway, standard error names the files and the schemes of the links that the app never heard of. A minimized window comes back before
+the request's turn. The host never activates the app, because the turn can come long after the
+person asked, when they work in another app.
+
+== File jobs
+
+`FileService` owns the page's open and save panels and its dedicated concurrent
+file queue at user-initiated quality of service. `FileJobs` runs
+at most four digests there at once, however many the page asked for, and the
+rest wait without a thread or a buffer. Four other places, `FileService.reading`, serve URL lookups,
+audio loads and the reads of all jobs, on a queue of their own. They belong to the app and outlive a page, because a
+stuck call does. macOS cannot interrupt a
+call that waits for a volume that is gone. So a job that takes no step for one
+to two seconds gives its place to the next one, and keeps one of eight spares
+until its call returns. With twelve stuck, later jobs of that kind
+wait. Digests (`SERVICE_FX` 13) run there in 64 KiB chunks using `pread`. They check the
+host's byte limit before starting. Selections are opened one after another, and closed
+files are closed the same way, each with eight spares of its own.
+
+A request for digests names a list of files (`FileDigests`). The list waits in
+`FileJobs` as one, so a drop of thousands adds no more to the queue than one
+file, and the next request starts after its last file. The first result that is
+ready asks the main thread to take it, and others join until it does. An answer
+holds at most 256 results, and the rest come in a later pass, so input runs in
+between. The last answer ends the request. Cancel drops the files that wait at
+once and stops the others at their next step.
+
+Cancelling the main-actor request task answers it at once, even while a call
+is stuck, and sets an atomic flag the blocking loop checks between chunks. The resumed task checks cancellation and the request
+ticket before answering. The handle table stays on the main thread.
+
+== Audio
+
+`AudioService` owns the playback session, its event queue and the status
+and analysis subscriptions. During live playback the periodic feeds sleep on
+a continuous clock. Each group uses its smallest requested period. The
+manual audio clock publishes changes as the spec renders. See
+xref:architecture-media.adoc[Rendering and audio].
+
+[#files]
+== Files
+
+A file the user gives the app reaches Roc as a handle, never as bytes, as in
+roc-signals (design.md, "Files"). `Ui.file_button(label, handler)` opens an
+`NSOpenPanel` and delivers a files-kind
+`change` event; `Ui.drop_zone(label, handler)` is an `NSView` registered for
+file URLs and promised files, and delivers `drop`. `Ui.paste_files` delivers `paste`. All three take an `Engine.FilesHandler`,
+whose payload is `Received` (`{ files : List(File), folders : List(Folder), refused : U64 }`, `GivenInternal` in the platform).
+`refused` counts the folders that the element doesn't take (its attribute `folders`), the unreadable paths and the files past the
+bound, so whatever the user gives makes one event. Each window can show a
+panel of its own.
+
+Choice:: A button that differs from the defaults sends `multiple` (`true`) and `filters`, a
+line for each filter: an ending with its dot, or `audio`, `image` or `video`. `FileChoice`
+reads both when the button is pressed and makes the `UTType` of each filter. macOS
+makes one of its own for an ending that nobody registered. If there is none, the host stops,
+because a panel without that filter could take every file. The spec's `files` step
+asks the same `FileChoice` about each file. The host names the class
+`UTTypeReference`, because Swift's `UTType` would need one more library. A save panel gets the
+type of the suggested name's ending, and it adds an ending itself, so it asks about
+replacing the file that is written.
+
+Grant:: `Grants.files` is checked where files come in and go out. The host looks it up
+once when it makes a file button or a drop zone or mounts a `ui-paste-files`, and stops the app if it is
+missing. A panel, a drop and a paste deliver only to one of these, and so does a spec's step,
+which fails when the host has not drawn the control. The grants never change, so `deliverFiles` has no check of its own. `ServicePolicy` looks it up for
+each save. A read, a digest, a URL and a stored file need a handle that the app already
+holds, so they are free. A worker job gets its files from the page or builds them, and
+asks for no panel, so it needs no check either.
+
+Opening:: `deliverFiles` opens the files on their own serial queue, so a
+large selection or a slow volume never holds the main thread. They open one
+selection at a time, in the order they were made. A selection on a volume that
+has stopped answering gives up its place, so a later one can arrive first. The path of a dragged file is looked up
+there too.
+The addresses of a paste or a drop come from another process, which takes about a tenth of a millisecond for
+each. Apple does not document `NSPasteboard` as safe on other threads, so the main thread reads them. Apple promises the pasteboard of a drag only for the call
+that delivers the drop, so `DroppedThings` reads a drop whole in it. `PasteboardFiles` reads a paste 16 at a time between
+other work, the first part at once, and stops once the app has no room for more. A `NSPasteboardItem` is valid until something else is copied, so what was not read by then counts in
+`refused`. Before the first file opens, `deliverFiles` ends what the person was still typing.
+A paste of pictures (`pictures` is `take`) reads their bytes at once, as AppKit gives them only on the main thread and another copy
+can replace them. `PastedPicture` takes one form of each item: PNG or JPEG, whichever the item names first, or else TIFF. An item with the address of a
+file is that file, because its picture can be an icon. Nothing tells how large a picture is before it is read, so a paste asks for no more once it has 256 MiB,
+and the rest counts in `refused`. The queue of the given
+files writes a PNG or a JPEG as it is, and Image I/O turns a TIFF into a PNG after its header has shown that it isn't too large to decode. That can
+take longer than the queue waits for a job that doesn't move, so it runs in `FileJob.compute`, and a later paste never arrives first. The result is a
+`TempFile`.
+In the App Sandbox, macOS gives access to a pasted file as its address is read, and only once for each copy.
+It has room for about 2,000 files at a time. So `Clipboard` keeps the access of the first 1,000 files of a copy until something
+else is copied, and a second paste of that copy works. The access to a file past those ends once it is open, so
+a second paste counts it in `refused`. The look at the clipboard for the menu, and at a drag over a drop zone, is only at the
+type and gets no access. The files go to the engine's node, whether or not
+it has a view at the time, as a tile out of sight has none. Closing the window or the page stops the opening and closes what is
+open. `FileEntry.open` resolves symbolic links
+and opens the result with `O_NOFOLLOW` and `O_NONBLOCK`, so a path replaced
+in between by a link or a FIFO is refused. The page's posted work counts the
+opening, so a spec's next step sees the files.
+Promises:: An app such as Mail or Photos promises a file in a drag and writes it after the drop. An item with
+a file URL is that file, also when it promises one too. For the others `readObjects` gives an
+`NSFilePromiseReceiver`, and `IncomingPromise` asks the sender inside `performDragOperation`. It needs a folder for that, so
+`DropFolders` makes one in the folder of the run while the drag is still over the zone. If the drop comes sooner, the
+sender is asked as soon as there is one. `IncomingDrop` holds the files in the order of the pasteboard until the sender has
+answered for all, and then `openGiven` opens them as for any other drop. The sender chooses the names, so `DropFolder` takes
+or removes only what lies directly in it. A link, a package and a file that came with an error are removed. A file moves to a
+place of its own as it arrives, so that two with one name stay apart. The folder goes once the sender has answered. When the zone, the window or the page goes, so do the files, and
+a file that comes later is removed at once. The capture notes a drop that lost its zone as `input-ignored`. The claim that holds a quit begins at the drop.
+Handles:: The host keeps each file as a `FileEntry` (open descriptor, size,
+name and a media type from a short extension table, `""` when unknown) under
+a token, and mints a `Box(U64)` holding the token in the page's handle table.
+The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
+type:str)* (name:str)*` and a `List(Box(U64))` of the handles into `roc_engine_handles`. Files come first and then
+folders, whose record is the name alone. The kind of a handle says which record it has.
+Folders:: `Files.pick_folder` shares the panel queue of `Files.pick_files`. What a person drops or pastes opens as a file
+first, and as a folder when it is none and the element takes them. During the drag the zone looks only at the types, so it
+lights up for every folder. The disk could hold up the window. A `FolderEntry` holds the folder's
+descriptor. Everything that a job does with it starts from there, so a folder that was moved or replaced
+changes nothing. A path is opened one part at a time with `openat` and `O_NOFOLLOW_ANY`, never as a whole.
+The path is checked as bytes when it arrives (`FolderPath`), because Swift takes a slash and an accent after it for one character.
+A listing is a resource of its own, because two that shared a descriptor would share its position. It
+asks `getattrlistbulk` for names, kinds, sizes and flags together, so no entry costs a call. Roc numbers
+the pieces, and one that was already given answers `AlreadyRead`. The host reads nothing ahead. macOS lists a deleted
+folder as empty, so the listing checks at its first piece and at its end that the folder's path still leads to it. These calls
+run in a `FileJobs` of their own, where a disk that hangs holds up no other files. The job waits without its thread, and a
+descriptor closes only after its last call returned. The limit of 256 is counted on the descriptors
+and not on handles, because copies share one (`FoldersTests`).
+Access:: macOS begins an app's access to each URL that a panel gives it, and a sandboxed
+app has to end it. A `GivenFile` holds the very URL from the moment that it arrives, and ends
+the access when nothing holds it any more. The `FileEntry` keeps it, because audio, SQLite
+and the clipboard use the path after the file was opened. What a job opens in a folder keeps the folder's. The same file picked twice has
+two, and each ends its own. A saved file keeps the one of its save panel.
+Release:: Roc owns the boxes. When the last `File` holding one goes, Roc
+frees it with `roc_dealloc(payload - 8)`. `roc_dealloc` offers every address
+to the table first (one range check), as host.zig's `blobs.route` does, and
+the table retires the slot. The host can still resolve a file named by a
+`SERVICE_FX` or `SERVICE_CMD` in the same turn. After applying the batch
+and resolving its effects, the host drains the retired slots and makes them
+available again. <<where-close-runs,Where a resource closes>> has the rest. A request, a worker and the audio player hold the same
+immutable `FileEntry` until they finish with it. The descriptor closes when
+the last of them lets go. The main thread hands that to a queue, because
+closing a file on a network volume can wait for its server. It hands over all
+the files of a batch as one list, so that thousands cost the turn no more than
+one. Each closes in a job of its own, so one whose server is gone holds back no
+other. The files of a cancelled digest request go the same way. At shutdown the host drains any final releases after
+`roc_engine_drop` returns.
+Bound:: The page's table has 4,096 slots and a worker's has 256, including
+slots waiting to be drained. A worker drains its own before each mint, so
+only what a job holds counts. That is more than the 64 files each message
+carries, so a job can hold its input and still fill its answer. The table keeps a free list and grows with the
+slots used, so holding many files makes no operation slower. An
+event with more files than free slots delivers the ones that fit and counts
+the rest in `refused`. macOS starts an app with room for 256 open files, so
+`Main` raises that limit to 10,240 at launch. A file that finds no free
+descriptor counts as refused. See xref:#handle-kind-numbers[Handle token layout]
+for the token layout.
+Digests:: A range over the host's `maxFileBytes` (256 MiB, the browser default;
+`ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread.
+Reads:: Only a job reads a file's bytes. The hosted `File.read!` allocates the
+list and asks for the range. No Swift object may be live while it allocates, because
+running out of memory ends the job there. The job then waits in
+`roc_wait_read` (<<worker-waits,Jobs that wait>>) while a thread of `FileJobs`
+reads a piece of at most 1 MiB, and copies the piece into the list when it
+wakes. The piece has a buffer of the host's own, because macOS can take any time
+to return from a read. A stopped job goes at once with its whole heap, and the
+buffer goes when the read returns. Between two pieces the job looks for a stop.
+A read asks the system for 64 KiB at a time and counts each as a step, so a slow
+volume that still answers has not stalled. A job that reads keeps its place in the
+pool, because the whole list is in memory: otherwise every queued job of its task would
+start, and each would hold one. `PieceWait` gives the place away once `FileJobs` says that
+the read has stalled, or that it can't begin because twelve others have.
+`append_file!` copies a range into a builder in the same way. An empty range still asks for one empty
+piece, because the file can have been filled since it was opened. `contents!` compares the length with
+`max_bytes` before it asks. `chunks` is a `Stream` whose state is the position of the
+next chunk. It holds nothing in the host, so a job can leave it at any item.
+Versions:: The entry records the file's device, inode, size and modification
+time when it opens. A read or a digest compares them before its first byte and after its
+last, and a difference is `Unreadable`. A rename, a move or a file put in its
+place leaves the open file as it was, so those reads succeed. Holding a
+descriptor has two costs. A volume cannot be ejected while the app holds a
+file on it, and reading a file that iCloud Drive has yet to download takes
+a place in `FileJobs` until it arrives
+(link:https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files[TN3150]).
+Digests:: Each file is streamed through CommonCrypto (`CC_SHA256_Init`,
+`_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
+range is never held whole. CommonCrypto rather than CryptoKit: three C
+symbols in a library already linked, against a new Swift framework.
+Assets:: `Assets.open` finds and opens a file of `assets/` for `Files.asset` and
+`Files.asset!`, in the same places as other reads. `Assets.lookup` is the one rule for
+names, also for images, fonts and audio: a link may lead to another place in `assets/`, and not
+out of it. The host notes the folder when the app starts. When a file is missing it looks
+whether that folder is still there. If it is, the app has a mistake and stops. If it is not,
+the app was moved, replaced or deleted, and the answer is `Unavailable`, so that nobody
+loses open work. The entry is marked as the app's own (`isAppsOwn`), as a stored file is, so
+no other app gets a path into the bundle.
+Stored files:: `StoredFiles` owns the app's folder in Application Support.
+The page and the jobs ask in the same way. A store copies the
+range to a new file beside the old one, or clones a whole file where the volume
+can, and flushes it with `F_FULLFSYNC`. That runs in `FileJobs`, without an
+order, because its source can be on a volume that is gone. One serial queue
+then does what is left in the app's own folder: rename the copy over the old
+file, flush the folder, open a file or remove one. `StoreOrder` says which
+operation on a key is next. The older stores and removals end when a newer one
+is in place, and get its answer, so an old copy can't come back. If the rename
+fails, only that operation ends. The
+model `stored_files` checks this order and what a crash can leave at each step,
+and its traces are replayed against `StoreOrder`. A new folder is flushed into
+the folder that holds it. Volumes that have no `F_FULLFSYNC` get `fsync`, and
+any other failure to flush is an error. A key's
+bytes outside `a-z 0-9 . _ -` are escaped, so a key is never a path and case
+counts on every volume. A store holds a shared lock on
+the folder. The first one of a launch that can lock the folder alone removes
+what an interrupted store left. The object belongs to the process: a reload keeps it,
+and quitting waits for it as for a save. Once the app is certain to end, no waiting
+job starts and `StoredFiles.close` refuses new operations. The last wait is then for
+those accepted before, and it ends although a job would go on storing.
+A job waits for its operation on a `zl_event`
+(<<worker-waits,Jobs that wait>>), so it holds no thread.
+Remembered files:: `RememberedFiles` keeps one record for each key of `Files.remember`, in a second `StoredFiles`
+with a folder of its own. So a record is replaced whole, a key's operations have an order, and quitting waits. It holds the
+place of the file and a bookmark of macOS, which finds the file after it has moved. No answer, message or capture has
+either. A launch reads none of the records. `Files.remembered` reads one and resolves the bookmark in `FileJobs`, with the options
+that show nothing and mount nothing, so a server that is gone holds up neither the page nor a quit.
++
+When the file has moved, or macOS calls the bookmark stale, the host makes the record again. It is written only
+if the old one is still there and nobody has asked for anything under the key since, so a file that the app has forgotten can't come
+back. Only `Files.forget` removes a record. When the file isn't found and its disk is missing from `/Volumes`, the
+answer has the name of the disk.
++
+In the App Sandbox the same calls make a bookmark that also gives access, which begins before anything else uses the place and ends
+with the file, as for one from a panel. Nobody has run this yet.
+URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
+load directly. A range other than the whole file has no URL of its own
+natively and answers `Unavailable`, as does a file that has no path any
+more. `FileEntry.currentPath` asks the open file where it is with `F_GETPATH`
+on the file queue, and the audio player opens a loaded file in the same
+places as a read; the browser's limit of 16
+ranges per handle does not apply.
+Panels:: `PanelQueue` is one queue of the requests that ask the user: picks (59), folders (60), saves (65) and <<printing,prints>> (216),
+in the order in which they were made. After the turn, each opens as a sheet of the window that asked (for a command of the menu bar or a status item, the one that was in front, or that was main last while another app is), or waits
+for the panel there. The one that ends lets the next in from a later turn, because
+AppKit can drop a sheet that is queued while another ends. When a window closes, its panel answers
+as Cancel does and the requests that wait move to the active window. The body of a pick is
+`multiple:u8 filters:str`, the attributes of a file button. The files of a button, a drop
+and a pick open in one place, `Host.openFiles`, and `OpenedFiles.mint` makes their handles.
+Those of a pick belong to its request, not to the window, so only a cancelled request stops
+them. While a click in the window waits for its row, the answer waits behind it. The model
+`file_panels` checks the queue and that each request ends once.
+Saves:: `Files.save_file` (65) resolves its handle while the batch is applied,
+and takes a handle for the file to be saved, so a page without room for it fails
+before the user is asked. An `NSSavePanel` sheet opens after the turn, one for
+each window at a time. Then `FileWriter.save` works in a `FileJobs` of its own,
+with one place and eight spares. It writes the file into the folder that macOS
+gives for this on the same volume (`itemReplacementDirectory`), flushes it to
+the disk, opens it, renames it over the chosen place and flushes the folder. So
+the chosen folder never shows part of a file, and a failure leaves the old one, unless only
+the flush of the folder failed. A
+whole file is cloned where the volume can.
+Files dragged out:: A drag puts one `NSFilePromiseProvider` on the pasteboard, however many rows are
+selected, because the host knows only the rows that it holds and `NSTableView` asks only for those. The row that was
+pressed gives it, and the list sends the `lift` that a moved row sends. macOS
+asks for the name while the drag stands still, so the page gives it beforehand (`drag-out`).
+Once somebody has taken the drop, macOS asks `FilePromise` for the content on a queue of the host. That hands a `DropPlace`
+to the main thread, behind the input that came before, and the page gets it as a handle in a `drag-out`
+event. In a list the event carries the number of the `lift`, so rows of a later drag never go into the file of an earlier one.
+`Files.finish_drop` (202) takes the place out of its handle and
+writes the copy with `FileWriter.write`, in a `FileJobs` of its own with two places, so a large drop holds up no save.
+A place is answered once: by the write, by `NoFile`, or when it is closed because the
+page let go of it, reloaded, or lost the view. If a quit waits for the file and nobody makes it, the quit says so. The model `file_drag_out` checks this.
+A drop zone of the app takes such a file as it takes one of another app. It refuses a drag that began inside it, so a short
+slip of a press on a row of Contacts, whose zone is around the list, is no drop. The zone keeps no turn and no queue while it waits, so the page can make the
+file meanwhile, also when a quit waits for both.
+Quitting:: `InFlight` counts the files on their way in this process: those
+that the user dropped or picked, open save panels, files being stored or saved, files that somebody waits for after a drag, prints
+and jobs whose task says `on_quit: Finish`.
+`QuitWait` holds a quit until those that had begun have ended. Meanwhile the page
+takes turns, because its answers can still matter. After two seconds
+`NativeQuitAlert` tells the user, and after thirty without a step it adds
+that the disk does not respond. It never ends the app by itself. When a write or a print failed, it
+asks whether to stay or to quit without it, so an app whose disk is full can
+still quit. When the last window has closed, there is nothing to go back to, so it
+only says what failed. A save panel shows
+without an alert over it, and cancelling it takes the quit back too, also when it
+opened after the quit began. A driven run
+waits in the same way without an alert, and a failed write or print takes its quit back.
+A job that saves is counted from its request until the turn of its last answer is
+over, so a job that died lets the page decide too. `QuitWait` keeps one list of what failed while a quit was going on, also
+between two waits and while the page asks. A quit has two ends, and the user is told what is on the list before either:
+`QuitWait.begin` comes before each end of the app but a fatal error and the end of a spec, and `QuitWait.giveBack` before
+the app stays. After that the list is empty. A failure is not put on it when the page
+gave the quit back in the turn of the answer (`Host.givesQuitBack`), or asked for the same job again, which then owes
+the failure (`WorkJob.isUnsaved`). The host looks at that once every command of the turn's batch has run
+(`WorkService.batchApplied`), because the page can cancel the save before it cancels the quit. A file that such a job stores is waited for too, but its failure is not put on the list,
+because the job hears of it and can still save in another way. What the job answers says whether something is lost. A cancelled one that finishes
+counts until it has ended. When that turn began another such job, the same wait
+goes on, and so does its alert. "Quit Anyway" gives up all of them, because the
+alert names changes and not jobs. Once the end is certain, the page has no
+further turn, so a job counts until it has ended, and one without a worker never
+starts. A save that the close handler begins is waited for in the same way,
+and the handler is not asked twice in one quit: on a full disk it could go on
+for ever. The model `quit_saves` checks this order. In a spec, `DrivenQuitAlert` puts the same question into the
+page as an alert, and all behind it is the code that ships.
+
+`WindowLifecycle.answered` has the windows that the person has answered for in this quit. An answer is noted when the person gives it:
+`App.continue_quit` arrives in the batch of their press, and `Host.continueQuit` then adds the window of that event. The request to close counts as
+such an event too. Outside such a turn the command adds nothing. *Quit Anyway* adds the window that was asked, at the press, if the alert named
+changes. Each later action takes its window out again before its own turn (`Host.takesAnswerBack`), and so does an `edited` that turns
+true. The host decides the quit again after each answer, and it ends the app when no edited window with a close handler is left without one.
+It gives the quit back when the command comes later, the asked window is still edited and the person did nothing since,
+because an app that saves by itself on a full disk could be asked for ever. The model `window_ownership` holds that.
+Only a fatal error and the end of a spec go past. When the page closes its last window while a sheet
+holds typed text, `LostEdit` opens a hidden window for the sheet, so that the app goes on.
+Once the end is certain, `QuitWait` also waits for calls to the system that must
+not be cut off, such as those that start and stop the audio output. It tells the
+user nothing of them, because nothing is lost with them, and after two seconds
+the app ends without them. Every end of a spec waits in the same way, also after a
+failed step.
+
+Each read, URL request or save carries one handle in the service
+envelope, and a request for digests one for each file. The body describes each byte range and any parameters such as a
+read limit or suggested file name. `host/effects/Files.swift` validates
+the handle and range before using the resource. The service kinds and
+answer tags are listed in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers].
+
+[#notification-service]
+== Notifications
+
+`NotificationService` (`host/notifications/Notifications.swift`) serves `Notifications`. It is a
+module of its own, so an app without the grant links none of it. `Notifications` in the host
+holds what outlives a page: the queue of changes and the question that is open.
+
+Which centre:: `NotificationCentre` is the edge. An app that a person uses gets
+`SystemNotifications`, which calls Apple's `UNUserNotificationCenter`. A spec and the host tests get
+`OwnNotifications`, which shows nothing and keeps the time of the spec. The rest of the
+host can't tell, and `Settings.notifications` chooses as for the clipboard.
+Without a bundle:: macOS stops a program that asks for its centre and has no bundle. So
+`isAvailable` is read before anything else, and each request then answers `NoBundle`.
+Order:: macOS answers on a thread of its choice. Each answer comes back through `MainActorHop`,
+with only values that are safe to send. A request runs when the one before it has ended.
+Removals:: macOS removes later, without an answer and in no promised order, so a removal could take the new
+notification with the same tag. The host therefore asks for what macOS holds, once for each, and reads
+until it is gone before it posts. Removals that stand together are made together, and so are posts with
+different tags. After two seconds, as long as a quit waits for a call to the system, the host gives up and the
+app hears `NotRemoved`.
+Listing:: macOS can list a notification a moment after it took it. The host gives each post a mark of its own,
+which macOS keeps with it, and remembers those that it has not seen in a list. Before it removes, compares or answers `posted`, it reads until those are there, for two
+seconds at most, and also removes the ones that never were.
+Nothing lost in silence:: `UNUserNotificationCenter` reports no notification that it drops. After a
+change with a time, the host compares what should wait with what does. One that is due in the
+meantime isn't missing.
+Percent signs:: macOS reads the body as a printf format, so `NotificationBody` doubles each percent sign and
+undoes that in what macOS holds. Apple says nothing of the kind about a title.
+Moments:: `NotificationMoment` finds the instant with nothing but the zone's offset, because
+`Calendar` has rules of its own for a time that is skipped or comes twice. macOS gets the date and the
+clock's time without a zone, so it follows a person who travels. The moment that the app asked
+for is kept with the notification, and `posted` gives it back. Foundation keeps the zone of the first
+use, so `Settings.timeZone` asks for it to be read again each time.
+The dialog:: `requestAuthorization` says "not granted" for a No and for a dialog that was closed. The
+host reads the setting afterwards, which tells them apart. One dialog answers all that asked
+while it was open. The person can also decide in System Settings meanwhile, so one that asks while the
+dialog is open reads the setting first.
+Clicks:: `NotificationListener` is the delegate. It is set while the page is made, before launch
+ends, as Apple asks for a click that starts the app. A click goes to `OpenRequests` as a link does, so there is one queue and one subscription
+for all that comes from outside.
+Buttons:: macOS knows the buttons of a notification only as a category that the app has registered, and
+https://developer.apple.com/documentation/usernotifications/unusernotificationcenter/setnotificationcategories(_:)[each registration]
+replaces all others. `NotificationButtons` makes the name of a category from its buttons, so a notification of an
+earlier run says itself which ones it needs. Apple asks for the registration at launch and doesn't say that macOS keeps
+it for the next one. `Notifications.begin` therefore reads what macOS holds, before the first request of a run, and
+registers those groups again. Before a change with a new group, the host reads the list once more and registers the
+groups of all its posts with those still in use, so groups that nothing uses go. A post with a group that is there registers nothing.
+A press:: The identifier of a button is a name of the same kind, so none is taken for Apple's own click. The press goes through
+`OpenRequests` like a click, but takes no window out of the Dock. Apple says that macOS starts the
+app https://developer.apple.com/documentation/usernotifications/declaring-your-actionable-notification-types[in the
+background] for it, and brings it forward only for a button with the option `foreground`, which the host never sets.
+So `AppDelegate` calls `NSApp.activate()` at each launch but one that macOS made for a notification. It knows that one by
+https://developer.apple.com/documentation/appkit/nsapplication/launchusernotificationuserinfokey[`launchUserNotificationUserInfoKey`],
+or by a button that waits in `OpenRequests`. For a click on the notification itself, macOS brings the app forward.
+Quitting:: A quit waits for these requests for two seconds in all, counted from the first one that it waits for.
+Every request but the dialog is in `InFlight` until the page has had its turn for the
+answer. In that turn it can ask for the next one, so a quit right after a change still
+sees all steps through.
+
+[#workspace-service]
+== Links and files for other apps
+
+`WorkspaceService` (`host/effects/Workspace.swift`) serves `Workspace` of the platform.
+
+What opens it:: `Opener` is the edge. An app that a person uses has `SystemOpener`, which calls `NSWorkspace`. A
+spec and the host tests have `RecordedOpener`, which keeps the names for `(expect-opened …)` and
+opens nothing. `Settings` chooses, as it does for the clipboard, and the service can't tell.
+Threads:: Finding a file's path needs the disk, and `NSWorkspace` can wait for another process. AppKit
+allows both of its calls on any thread. So a job does all of this off the main thread, apart from the
+reads of files, and the main thread only gives the answer.
+Order:: One job runs at a time, so macOS hears of the requests in the order of the clicks. A job that hangs gives its
+place away, as all `FileJobs` do.
+Which file:: `FileEntry.presentPath` asks the open descriptor for its path first, which finds a file that was renamed. When nothing is
+there, it looks where the file was opened. Many Mac apps save by swapping a new file in, and
+the descriptor then names a temporary folder that has gone. A changed file will do, because the person
+wants the document as it is now. The clipboard asks `currentPath` instead, which takes no other version.
+Until when:: The job holds the file until macOS has answered, because the file can carry the app's access to its path.
+`InFlight` has the request until then too, so a quit waits for it. After `activateFileViewerSelecting` there is no answer to wait for.
+Which URL:: The platform refuses characters that a URL must encode. The host then compares the grant with the scheme
+of the `URL` that it gives to macOS, and not with the text.
+
+[#quick-look-service]
+== Quick Look
+
+`QuickLookService` (`host/effects/QuickLook.swift`) serves `Files.quick_look` of the platform. `PreviewPanel` is the edge.
+An app that a person uses has `SystemPreviewPanel`, and a spec and the host tests have `RecordedPreviewPanel`, which keeps the file and
+shows nothing.
+
+One request:: The newest request has the panel. Cancelling a request closes the panel only after the turn, because the
+same turn can ask for the next file.
+Which file:: As for other apps, `FileEntry.presentPath` finds the path off the main thread. The panel's
+item holds the entry, which can carry the app's access to the path. macOS knows a format by the name of the file, and
+a file that a job built is named by a number. So it gets a second name, a hard link in the folder of the run. It is made once, and stays as long as the app holds the file, because
+the panel can give it to another app. Nothing else takes it for the path of the file.
+In front:: A request that a status item led to brings the app forward before the panel opens, as for the other panels. No window of an app
+behind others can control it.
+Who controls the panel:: macOS has one panel for an app. It asks the windows for
+https://developer.apple.com/documentation/quicklookui/qlpreviewpanel[one that controls it], and tells that window when control
+begins and ends. Every `HostWindow` accepts while a request is open, so the panel stays when the person goes to another window of the app.
+Closing:: Apple's pages don't say what a panel sends when the person closes it. So two signs count, and the first one ends the request:
+the panel's `windowWillClose`, and the end of control when no window has taken it by the next pass of the run loop. While another app is
+in front no window can take it, so the host decides that when the app is back.
+Keys:: The panel is the key window. What it has no use for it gives to its delegate, and `Host.takeKey`
+gives it to the window that asked as if it had come there. That window gets none while another one controls the panel, or while a sheet covers it.
+
+[#printing]
+== Printing
+
+`PrintService` (`host/effects/Print.swift`) serves `Print` of the platform.
+
+[WARNING]
+====
+A print that should only save a file can reach a printer. When the folder of the file does not exist, AppKit changes the
+job from _save_ to _print_ without a word, sends it to the person's default printer, and reports success. So nothing in the host
+prints to a file by itself, no spec makes an `NSPrintOperation`, and `NSPrintOperation` stands in one place outside of the
+tests. Keep it so.
+
+The harness also starts every tested program with `CUPS_SERVER` at a path that does not exist
+(`Spec.no_printers`), so that no printer is in its reach. It must be set before the program starts, because AppKit doesn't look
+at it again after it has listed the printers. `PrintTests.noPrinterIsInReach` checks it. The one test with a real
+operation runs only on a Mac whose print system answers and has no printer.
+====
+
+What prints:: `PrintPanels` is the edge. An app that a person uses has `NativePrintPanels`, which runs an `NSPrintOperation` with its
+panel. A spec and the host tests have `ScriptedPrintPanels`. It asks the same `PrintView` for its pages and draws them
+into a PDF with Core Graphics, off the main thread. The service can't tell.
+A document from a job:: `Print.build!` is a builder of `Files` inside, so the document is a file in the folder of the run, and it goes as every such file does. The request brings its handle, and the queue that measures reads it once. Memory then holds the bytes and the place and width of each word, which is why a document has a limit.
+Measuring:: `PrintDocument` reads the bytes and measures each text once with Core Text, between the places where a line can
+break. Of a long word it keeps where each character ends, so a line that breaks inside it shapes nothing again. It never changes. This happens on a queue, one document at a time.
+Layout:: `PrintLayout` is a pure function from the document and the paper: its size, its margins and the scale. It adds up widths, so
+a change of paper in the panel measures nothing. It keeps where each page starts, and makes the lines of a page when that page is drawn.
+Threads:: AppKit prints on a thread of its own (`canSpawnSeparateThread`), while the app goes on taking turns. It may draw the preview on the main one. `PrintView` overrides only `nonisolated` methods. They read the document, and the last layout behind a lock.
+Quitting:: While a document is measured or waits for its panel, a quit has the notice that the app is still printing. Once the panel is on the screen, the quit waits for the person's answer to it.
+Order:: The panel waits in the `PanelQueue` of the page, which the panels for files share. So two panels never meet on a window, and no Command-P is lost.
+The end:: Nothing says that the person pressed Print. The end of the panel's own sheet is that moment. `OwnSheet` opens the panel once the window has no other sheet, remembers which sheet it is, and ignores the end of every other one. Then the window is free, and a quit waits for macOS
+and no longer for the person. When AppKit reports the end of the job, only the disposition `cancel` counts as a cancel. Everything else that did not succeed is a failure, which the app hears of, and a person who quits meanwhile too.
+Progress:: The end of the sheet gives the first report in the same turn, unless AppKit already says that the person cancelled. From then on `PrintView` puts the number of each page it has drawn into the `ProgressSlot` of the request, and `ProgressReports` gives the newest as it does for HTTP. Pages of the preview don't count. AppKit has no public call that stops a print under way, so `CANCEL` then only drops the answer.
+Closing:: macOS has no public call that closes a print panel. `CANCEL` drops the answer and leaves the panel. A print whose panel has not opened, or still waits for another sheet, ends, and a quit that waits goes on. A window that the app removes
+waits until its panel is gone (`PanelQueue.holds`), also when the panel is on a sheet of it, and so does a reload (`PanelQueue.holdsPage`). So no page meets a panel that it doesn't know.
+A folder that goes away:: A person can save a PDF from the panel into a folder that is gone when the pages are ready. AppKit
+then does what the warning says, and it answers `Printed`. The host leaves this alone, because the panel and the file are macOS's own.
+
+[#clipboard-service]
+== Clipboard
+
+`Clipboard` in the host holds the pasteboard of the process and the order of the copies.
+`PasteboardService` (`host/effects/Pasteboard.swift`) serves `Clipboard` of the platform
+through it, and so does the sheet that keeps a lost edit.
+
+Which pasteboard:: An app that a person uses has the general one. A spec and the host tests
+have one of their own, which the process releases at its end. Its name is random:
+`NSPasteboard.withUniqueName` names a pasteboard after the time, so two specs that start in the same
+moment can share one, and the first to end empties it for the other. The app and the service
+can't tell. `Pasteboard` is the edge: AppKit's class meets it as it is, and a spec
+puts `ScriptedPasteboard` around its own, which refuses one write after `(clipboard-busy)`.
+Writing:: A text is written while the host applies the commands of the turn that asked, so a
+*Paste* that waits behind it pastes it. A picture or files need the disk. A job reads the
+picture, or asks for the paths, off the main thread, and the main thread then writes. That
+takes about 4 ms for 32 MiB and 11 ms for 256 files, so no
+data is promised to the pasteboard, and nothing is lost with the process. The item has only the PNG,
+because macOS makes the TIFF when an app asks for one. HTML begins with a `meta` element for UTF-8,
+because AppKit reads it as Latin-1 without one.
+Order:: Each copy takes a number and the pasteboard's `changeCount` in the turn that posts it,
+also when it waits for a slot. It is written only when nothing has changed since but an older
+copy of this app. Otherwise the answer is `Replaced`. So `Ok` always means that this copy was
+written, and a *Cut* that was overtaken keeps its rows. A tool that writes to the clipboard in
+that moment, such as a clipboard manager, has the same effect.
+Answers:: What came of a text that need not wait for a request slot is known in the turn that asked. `TurnQueue.answerNext` puts
+that answer before all input and other answers that wait. So when a person presses Command-X and Command-Z while the page
+is busy, the *Cut* has removed its rows before *Undo* runs. The model `turn_queue` checks this order.
+A turn for such an answer can't give another. What it asks for answers after the input that waits, so a page
+that copies again after every failure still hears its keys and clicks.
+Cancelling:: `CANCEL` and a reload drop the answer and not the copy, as for a stored file. A later copy
+can still fail, and would otherwise take the earlier one with it.
+Quitting:: A copy is in `InFlight` from its post until the page has had its turn for the
+answer, in which a *Cut* takes the rows out. A quit waits for it, and once the end is certain
+only for what is being read.
+Refused files:: `copy_files` takes no temporary file, which goes with its last holder, and no
+stored one, whose name on the disk the person has never seen. Both are refused before anything
+is read or written.
+
+[#workers]
+== Workers
+
+`examples/mandelbrot` starts a set of streams for each view. See
+xref:background.adoc#show-a-result-while-it-is-worked-out[how the page handles a change of view].
+The `tests/apps/workers` fixture exercises the pool's crash, timeout and
+cancellation paths. Its `crash` spec also runs in the build matrix.
+
+`WorkerRuntime` builds the task catalogue and checks job names.
+`SERVICE_FX` 8 carries a task name, input, one range per attached file,
+timeout, cancellation policy and optional preparation. A job runs in a
+_worker instance_ of the app's own compiled module, entered
+through `roc_engine_work, roc_engine_prepare, roc_engine_ask` and
+`roc_engine_forget` on a coroutine (`host/workers/WorkerThread.swift`). The page's
+instance never runs a job, and a worker instance never mounts.
+The worker's own table obeys the same
+xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
+
+[mermaid]
+....
+flowchart LR
+    Page["page instance (main thread)"] -- "SERVICE_FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
+    Pool -- "JobOrder: bytes + SentHandles" --> W1["worker 1: instance, heap, handle table"]
+    Pool -- "JobOrder" --> W2["worker 2 …"]
+    W1 -- "JobOutcome: answer bytes + SentHandles, or a fault" --> Pool
+    Pool -- "result tag 10 / 11 / 7 / 12 through Host.answer" --> Page
+....
+
+[#worker-stack]
+=== Why a job is a coroutine
+
+Compiled Roc calls a hosted function as a C function that returns its answer.
+While that function waits, the frames below it stay on the machine stack:
+
+----
+roc_wait_sleep               the hosted function, in Zig
+the task's closure           compiled Roc
+the job's entry point        compiled Roc
+roc_guarded_roc_engine_work  C: the guarded call and its _setjmp
+WorkerThread.run             Swift
+----
+
+Swift's `await` frees a thread only for frames that the Swift compiler built
+to be set aside, so it cannot free one that has Roc's frames on it. A thread
+for each job works only until the system refuses more threads, at about 4,000.
+So each worker runs on a coroutine: a stack of its own, which can leave its
+thread and go on later on another. The runtime in `host/zig/`, on zio,
+supplies them.
+
+=== Instances, heaps and coroutines
+
+Each worker holds one instance at a time. It runs on one thread at a time,
+and it can wake from a wait on another thread. An instance is three things
+that only its worker touches:
+
+Its heap:: Every allocation Roc makes in it. `roc_alloc`, `roc_dealloc` and
+`roc_realloc` are process-wide symbols; each asks the runtime for the
+coroutine that runs here (`zl_current`), which gives the instance's
+`WorkerContext`. The main thread runs no coroutine and keeps the plain
+allocator. A worker
+allocation carries a 32-byte link before what Roc sees (previous, next,
+size, header size), so the instance's live allocations form one list that
+can be freed at once.
+Its handle table:: One contiguous block of 256 `Box(U64)` slots laid out as
+the glue reports. Files can fill the table, and another resource kind can
+have a lower cap. Minting takes a slot from a free list and charges that
+kind's cap until the slot is freed. Lookup and update require a live
+slot with the requested kind and matching generation. See <<job-resources,What a job opens belongs to the host>>.
+`roc_dealloc` in a worker offers an address to that worker's table,
+and a page handle reaching a worker is a fatal error. The page publishes
+its handle address range in an atomic slot for the lifetime of its table,
+including any time that callbacks retain a retired page. Workers check
+those ranges without locking or reading a page's table. A new page can
+reuse the slot once the previous page releases it.
+Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
+worker passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
+
+No Roc value crosses between instances. Only bytes, `FileEntry` values,
+unchanging resources that are shared, and resources that move cross. A
+`JobOrder` carries bytes and `SentHandles`. The worker builds Roc lists and
+mints its own handles in its own heap. Before the reply leaves it, the worker
+puts what its tokens name in the answer's `SentHandles`, copies the output
+bytes and releases the Roc list.
+The main actor checks that the job is still live and mints page handles.
+A successful answer (tag 10) carries the count, size, name and media type
+of each returned file followed by the output bytes. Another kind of handle adds
+nothing. `Host.answer` sends
+those bytes and the ordered handles through `roc_engine_collect`, and
+the answer can share its turn with others
+(xref:architecture.adoc#shared-answers[Answers that follow one another share a turn]). If the
+answer would exceed the page's available slots, the job reports
+`Lost(ResourceLimit)` and mints nothing. What moved then closes.
+
+Each worker has a 64 MiB stack, because a job recurses through the payload
+codec, up to 128 levels of the app's data. All of it can be used, and it
+takes memory only for the pages that the job touches. When the system has no
+room for another stack, the job answers `Lost(ResourceLimit)` and the next one
+tries again.
+
+[#worker-waits]
+=== Jobs that wait
+
+A job waits in a hosted function whose name begins with `roc_wait_`. Those are
+written in Zig (`host/zig/src/jobs.zig`), so the stack that is set aside holds
+Roc's frames and Zig's and no Swift frame of a hosted function. Every wait is
+one of two calls in `zl.h`: `zl_sleep`, or `zl_event_wait` for an event that
+another thread sets. An event that is set before the wait is kept. A wait
+ends for one reason, and a stop comes before the others.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> queued: submit
+    queued --> running: pump
+    running --> parked: the job waits
+    parked --> woken: the wait ends
+    woken --> parked: it waits again
+    running --> [*]: answered or stopped
+    parked --> [*]: stopped
+    woken --> [*]: answered or stopped
+....
+
+The caller:: Only a job may wait. `zl_host_wait_begins` refuses the
+page with 254 (`WrongContext`), and a preparation too, except for the bytes of a
+file, for which it waits in `roc_wait_read`.
+Stopping:: A stop ends the wait (<<stopping-a-job,Stopping a job>>). `zl_host_wait_ended` then unwinds the job on whichever thread it woke.
+The time that a job waits counts towards its timeout.
+Deadlines:: One thread keeps the deadlines of all waits. A timer of zio's
+fires only when the thread that set it is free, so a job that computes would
+delay another job's sleep.
+The clock:: Waits and timeouts read `zl_clock`, which is the Mac's own clock until
+the harness holds it (`zl_hold`). It then moves only by `zl_skip`, so a slow Mac
+ends no wait and no timeout, and an app's wait of an hour runs through the same code
+in no time. `(advance-time …)` first waits until no job can go on by itself
+(`WorkService.isAtRest`). It then moves this clock, fires the page's timers and ends the
+jobs that are overdue, in this order, so a job that such a timer asks for starts
+at the new time.
+Looks for a lock:: `zl_look_again` is no wait for time: what other work frees ends
+it. So it runs on the Mac's own clock even when the other one is held, and two jobs
+that write to one database take turns in a spec too. How long a job has looked is
+read from `zl_clock`. The timer of a wait is armed before the main thread hears that the
+job waits, so it can move the clock at once. The jobs are at rest once each of these has looked again
+after the last thing that another job did, that the page let go or that closed. A job that
+waits for a disk, a peer or a program is not at rest, because no clock ends its wait. Once
+that wait has ended and the job only lacks a thread, it counts as one that computes: others
+have the threads, and with a held clock none of them has to give way.
+Nor is a pool at rest while a worker lets go of a prepared state or leaves, because a queued job can
+wait for either.
+No lost wake-up:: Whoever ends a wait first publishes the reason, such as the
+stop flag, and then raises the job's `Signal`. The job clears the signal, looks
+for a reason, and waits if it finds none. Two orders are possible. If the raise
+comes after the clear, the signal stays set and the wait returns at once. If it
+comes before, the clear erases it, so the look must find the reason. It does
+only if the clear acquires what the raise released. A clear that only releases
+does not order the load after it: arm64 may read the stop flag first, find
+nothing, and then erase the signal that announced it. The job would sleep for
+good. zio's `Event.reset` is such a clear, so `Signal` (`host/zig/src/coro.zig`) keeps a
+flag beside the event and exchanges it with acquire and release at both ends. A
+test cannot show that the order holds. `Build.signal_order` reads it from the
+instructions of each library that is built. Only `coro.zig` can import zio, so
+no other code can wait on a zio event.
+What the main thread hears:: A job can wait thousands of times a second. The
+main thread needs to know only where each job is now, so `WaitBoard` keeps one
+change for a job, and all changes share one message. Whatever the jobs did
+meanwhile, one message makes at most two transitions for each job and then fills
+the free places once. While no job is queued and no worker is idle above the
+limit, a wait changes nothing for the main thread, so there is no message. A job
+that waits for a file still has its place, so the board hears of that wait only
+when the read stalls. The main thread
+takes the changes before it places a job, before it handles a worker's reply and
+before it says whether the pool is at rest. So a job that is queued later finds
+the place that a waiting job left, and an answer never overtakes a wait.
+Whatever makes waits matter again is followed by a pass of the pool, because nobody
+was told of a wait that came before it.
+`sleep!(0)` only yields: the job stays ready to run, keeps
+its place in the pool and sends nothing.
+What blocks a thread:: Only the effects that write a builder's file, in the <<run-folder,folder of the run>>. Neither a
+stop nor another job reaches that thread until they return, so each call
+writes at most the bytes it is given, or a piece of 1 MiB. Where a job waits for a file
+of the user's, which can be on a volume that is gone, it holds no thread.
+
+=== The pool
+
+Two types run the pool on the main thread. `WorkerSchedule`
+(`host/core/WorkerSchedule.swift`) decides: it is a value that starts no
+thread and answers no request. Each of its transitions returns commands
+(`start`, `run`, `forget`, `stop`). `WorkService` carries them out with the
+workers and jobs in `WorkPool`. `Requests` owns the lifetime of each job's
+wire request, including the pending-work claim.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> waiting: submit
+    waiting --> running: pump
+    waiting --> [*]: cancel or timedOut
+    running --> [*]: answered, delivered
+    running --> [*]: cancel (Stop) or timedOut, worker stopped
+    running --> finishing: cancel (Finish)
+    finishing --> [*]: answered, dropped
+    finishing --> [*]: overran, worker stopped
+....
+
+`models/worker_pool.qnt` has the same transitions, with the workers, their
+waits and the answers on their way. It checks that the engine gets at most one
+answer for a job and none after a cancel, that a stopped worker leaves the
+pool at once, that each job and worker is in one place, that no job waits
+in the queue while a worker could take it, and that jobs which compute never
+take the last thread.
+`WorkerPoolModelTests` replays its traces, and compares the schedule with one
+that looks through every job and worker. A lossless capture records each
+transition, and `blueprint run test-models -- validate` checks it.
+
+Cost:: The main thread pays for every transition, so its cost must not grow
+with the number of waiting jobs. The schedule finds a job, a worker or a
+preparation by its id. It keeps the waiting jobs of each preparation in a
+list, and the lists that can go next in a heap, so the most a crowd adds is a
+few steps in a heap. In a host test it counts the entries it reads, and
+`WorkerPoolModelTests.waitingJobsCostNothing` compares the count for each
+transition with 1,000 and 8,000 jobs waiting.
+
+Limit:: As many running jobs as cores but one, from 1 to 8:
+`max(1, min(8, activeProcessorCount - 1))`. A job that waits does not count,
+so far more workers than the limit can be alive. The main thread keeps a core for
+AppKit and the page's turns, so a full pool never starves the UI; 8 is
+roc-signals' default `maxWorkers`; the engine's in-flight bound (32 by
+default) bounds the queue. Workers start when a job needs one. `ROC_WORKERS=N`
+sets it, as does a spec's `(worker-pool N)` setup, up to 31: the runtime has 64
+threads at most, and a pool needs two for each place and two more.
+Order:: Jobs start in the order in which they were asked for, but for those that the limit of
+their task holds back. Below the limit a
+waiting job starts at once. At the limit one more starts only when no job is in its
+first <<slices,slice>> since its start, so a queue of short jobs starts nothing extra.
+Limit of a task:: No start takes the jobs of one task that have begun and are not waiting
+above the limit. Otherwise each job of a long queue would start in its turn and hold its
+memory until it ends, however long the queue is. A job past its slice counts, and so does one that
+reads. A job of another task passes those that wait for this, so a task whose jobs never
+end holds up only itself. Jobs that wake together can take their task above the limit, and
+then the next one starts when enough of them have ended or wait again. Nothing bounds what these
+hold but the app's `max_inflight`. A job that a <<slices,quit waits for>> counts only the others
+of its task that a quit waits for. A prepared state that such a waiting job wants stays with its
+worker meanwhile, one for each input that these jobs ask over. Each task has its own first job in line, so a start looks
+at each task of the app once and at no queue.
+Waits:: A job that waits leaves its place to a queued one. One that wakes takes a
+new place at the end of the line, so it passes nobody who came before. At most
+10,000 waiting jobs leave their places; past that number a waiting job counts,
+which slows new starts and refuses nothing. When woken jobs have finished, the pool
+lets go of workers above its limit.
+Threads:: The workers share `2 * limit + 2` threads. Of these `limit + 1` compute at
+most. Up to `limit` more take the place of one that is in a long call of the host or
+was stopped and has not ended, and one is given to nobody, so a stopped job without
+a thread can always unwind.
+Placement:: As roc-signals' pool: a job of a preparation's task runs on an
+idle worker that holds its state (`ask`), or waits for a busy one that does;
+any other job takes an idle worker holding nothing, a new worker while the
+pool has room, or the holder idle the longest, whose state it
+replaces (`prepare`). A state is keyed by the preparation's name with either the token of a
+kept input, or the input's bytes and the page tokens and ranges of its files. When the
+page releases one of those handles every state keyed on it is let go (`forget`), after the
+last job that waits for it.
+Kept inputs:: `SERVICE_FX` 185 has the encoded input, its files and the most that a
+page may keep. `WorkService.keep` puts them in a `KeptPreparationInput`, a resource of the page's
+table (`HandleKind.kept`), and answers with its handle. A question that names the
+handle has no input of its own, so neither the page nor the search for a holder
+reads the input. A job that has to prepare gets the same unchanging bytes, and a
+worker makes its Roc list from them on its own thread. The page's handle owns the input,
+and a worker's state is only a saving, so losing a worker costs time and nothing else.
+The bytes of a payload:: The engine's `WireCodec` writes an input, an answer or an
+update as CBOR into one buffer. A derived encoder of Roc 0.1.0 shares the state that it
+hands on, and an append would then copy all that is written
+(link:https://github.com/roc-lang/roc/issues/13667[roc#13667]). So `WireCodec` keeps
+the buffer in a way that stays unshared. A preparation's input has its fields and dictionary entries sorted
+(`ForLookup`), so that equal inputs have the bytes of the same state. Nothing else is compared
+by its bytes, and nothing else is sorted (`AsGiven`).
+Preparations that fail:: `roc_engine_prepare` says whether `prepare!` answered an
+error. The schedule then takes the key from the state, as if its file had been
+released. The jobs that wait for it are answered from it, and a job that comes later
+finds no state and prepares again.
+Stale answers:: The main thread decides whether an answer exists. A reply
+counts only from a worker still in the pool, for the job it was given.
+`CANCEL`, a timeout and teardown end the job first, or leave it finishing. The
+pool knows a job by its request's id, which the engine never gives twice.
+Cancellation:: `CANCEL` of a waiting job drops it. A running job with
+`on_cancel: Stop` has its worker stopped: the worker leaves the pool at once
+(a new worker takes its place when a job needs one), its stop flag is set,
+and the job unwinds (<<stopping-a-job,Stopping a job>>). `await-work` waits
+until it has. With
+`on_cancel: Finish` the job runs on and holds a pending-work claim
+until it exits, so `await-work` still waits for it. Its answer is dropped, and the worker
+and its prepared state are kept, until its timeout or ten minutes after it
+was performed, when its worker is stopped. `on_dispose` is the engine's and
+does not reach the host.
+Timeouts:: One main-thread `Timer`, set for the earliest deadline of any job
+(`timeout_ms`, 0 = none). A job that passes its deadline is dropped or
+has its worker stopped, and `Timeout` (tag 7) is delivered. A job that was
+finishing has its worker stopped and delivers nothing.
+Teardown:: `Host.stop` stops every worker and drops every job; nothing is
+delivered after it, and the temporary files builders wrote are removed.
+
+[#slices]
+==== Slices
+
+A job that computes for long does not keep a short one waiting. Each job has a slice
+of 10 ms soon after it starts or wakes. One that is not done by then has a thread
+only while it is among the oldest such jobs, as many as the limit. The others give way
+and go on when it is their turn, perhaps on another thread. `turns.zig` decides this,
+and `timers.zig` carries it out. `models/worker_turns.qnt` has the rule and what it
+promises: nobody in line is passed by a job that came later, and the oldest
+long jobs are never interrupted.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> line: asked for, and started by the pool
+    line --> first: a thread is free
+    first --> waits: the job waits
+    waits --> line: the wait ends
+    first --> past: 10 ms are over
+    past --> aside: it is asked to give way
+    aside --> past: it is among the oldest
+    past --> waits
+    first --> [*]: answered
+    past --> [*]: answered
+....
+
+How a job gives way:: The timer thread sends a signal to the thread of the job. Its
+handler looks at the next instruction. If that is Roc's own code, no function of the
+host is half done and no lock is held. The handler then copies the registers and has the
+thread go on in a function of the host, on the job's stack, which lets the thread go.
+Anywhere else the signal does nothing and is sent again after 1, 2, 4 and then
+every 8 ms. No frame of the kernel stays on the job's stack.
+A long call of the host:: Such a job cannot give way. After a whole slice it no longer
+counts, and another job gets a thread in its place.
+What others wait for:: A job in a `Sqlite.transaction!` keeps other jobs from writing. It does not
+give way until the transaction ends, because older jobs may never end, and then nobody could
+write. After its slice another job gets a thread in its place too. The same holds for a job
+that is at a row of a database without a write-ahead log. With one, a reader holds up no writer
+and gives way, but the log grows with each write until that reader goes on.
+What a quit waits for:: A job with `on_quit: Finish` goes before all others once a quit
+waits for it: in the pool, in the line and past its slice. If it waits for a prepared state on
+a busy worker, it prepares its own. Once the app is certain to end, the jobs that nobody
+waits for are stopped.
+What the pool hears:: That a slice is over, as it hears of waits: a note on the
+`WaitBoard`. Each note has the number of the job's run, which goes up at every wake, so a
+late note counts for nothing. A wake that tells the pool nothing new also leaves its note, but
+sends the main thread no message.
+What a recording has:: At standard and full detail, each step of the line and of the threads as a
+transition of `worker_turns`: who came, was given a thread, was asked to give way, did so, or
+left. `models/worker_turns.qnt` has the rule, and `blueprint run test-models -- validate`
+replays them through it. The `roc-work` spans have each stretch of a job with its thread and
+times, and `workers` how often it gave way and how long it could have run without a thread.
+The clock:: A slice ends by the clock of the waits, which a spec holds. So in a spec
+a job stays in its slice until `(advance-time …)`, however slow the Mac is.
+Where no job gives way:: On an Intel Mac, and when an app runs with the interpreter, a job keeps
+its thread until it waits or ends. The pool then counts woken jobs too, starts at most
+one job above its limit, and has `2 * limit + 1` threads for all of them.
+
+[#slice-switch]
+===== The switch
+
+`SIGUSR1` serves a stop and a slice, and the handler looks for a stop first
+(`host/zig/src/stop.zig`, `preempt.zig`). It copies the thread and vector registers of
+Roc's code into the job's `Task`, and the thread goes on in `away`, below the red zone of the job's
+stack. This function lets the thread go and comes back on one that the job was
+given. It ends with an instruction that no processor has. The handler of that trap puts
+the registers back, because ordinary code cannot set all of them and also jump. It knows the trap by
+its address, and any other stays a crash. A signal that the thread sends to itself would do
+the same, but its `pthread_kill` would never return, and no document says that this is safe. A
+breakpoint would stop lldb, which cannot be told to let one pass.
+
+* Roc's code may be anywhere when it stops, such as in the middle of a
+reference count. Nothing else touches the instance until the job goes on.
+* What Roc keeps for a thread, or below the red zone, would be lost. The check
+of the compiled code (`tests/tool/roc_code.py`) refuses a compiler that does either.
+* A signal can come at any time in a hosted function, and again every 8 ms. `SA_RESTART` has
+macOS restart most calls. A hosted function must go on after a short count or `EINTR`
+from any other.
+* No job gives way on an Intel Mac, because no test of the switch has passed on one.
+Under Rosetta it ended with `SIGILL` after 186 switches, and the cause is not known. On a
+real Intel Mac, `build/zig/switch-dev` with `anyway` as its second argument runs the switch all the same.
+`tests/tool/roc_code.py` has to learn to read Intel programs before the switch is on there.
+
+[#streams]
+==== Streams
+
+A streaming job shares a `StreamQueue` (`host/workers/StreamQueue.swift`) with the
+main thread. It holds the updates that the page has yet to read, those of the
+running turn included.
+
+[mermaid]
+....
+sequenceDiagram
+    participant Job
+    participant Queue as StreamQueue
+    participant Main as Main thread
+    Job->>Queue: offer an update
+    Job->>Main: a message, if the queue was empty and none is on its way
+    Job->>Queue: offer more, until it is full
+    Note over Job: waits for room
+    Main->>Queue: take all, in the frame's pass
+    Main->>Main: one turn of the page
+    Main->>Queue: finishReading
+    Queue->>Job: room
+    Job->>Queue: offer the same update again
+....
+
+The job's part:: `StreamHost.emit!` is written in Zig (`host/zig/src/stream.zig`),
+because it can wait. It calls `zl_host_stream_offer`, a Swift function that
+appends the update or says that it doesn't fit, and returns before any wait. An
+update that doesn't fit stays the job's, so the host never has more than the limit.
+What the main thread hears of a stream:: The first unread update of a stream goes on
+the pool's `WaitBoard`, beside the waits of the jobs, and all of it shares one
+message. While that message is on its way, or while a stream has unread updates
+already, another update sends nothing. Each reply of a worker takes what is on the
+board, so an answer brings the updates of other streams with it.
+The pace:: `StreamPace` decides when the main thread takes. The first update is
+taken at once. After a pass in which a stream had a turn, the next begins one frame
+after that pass and its layout ended. So input always runs between two passes. All
+streams share one timer, which is set only while a take is due. Each take is a job of
+`MainActorFIFO`, in the order in which the streams asked. A pass starts no more
+of them after 8 ms, so many streams spread over passes, and each has its turn.
+The frames:: The queue counts each frame that the page took until its turn has
+ended, because a run loop inside a turn can take a second one before that.
+The end:: The job's answer is an ordinary one, and so is a timeout. The page gets
+what is unread first, and both can share a turn as other answers do.
+Stopping:: A timeout closes the queue and stops the job, which unwinds from its wait.
+`CANCEL` and teardown do the same, and nobody wants what is unread then. An update
+that was on its way finds the queue closed and is dropped.
+Specs:: `(await-work)` goes on past a stream only when nothing more can come by
+itself: all is read, and the job sleeps by the clock that the spec holds. It doesn't
+go on past a job that looks again for a lock, or one that sleeps by the Mac's own
+clock. While a spec holds the answers, nothing is taken, not even what was due
+before, and a job whose queue is full counts as settled. A timeout is no held answer:
+it comes at once, after what the job sent.
+
+`models/stream_delivery.qnt` has the queue, the job and the page. It checks that no
+update is lost, repeated or late, that the end is last, and that whoever has to act
+next was told. `StreamDeliveryModelTests` replays its traces on the real queue.
+The recording counts `update-sent`, `update-given` and `update-wait` for each
+request.
+A full recording also has a transition for each frame, each wait for room and each
+close, with the updates and bytes that were queued by then. `test-models` checks
+these against the same limits.
+
+[#progress-reports]
+=== How far a request has come
+
+A job's `Worker.report_progress!` and the bytes of an HTTP transfer are values that
+change all the time, so the page gets the newest at an interval, and not each one.
+
+The slot:: `ProgressSlot` holds one report under a lock. A new one replaces it, and
+allocates nothing. The slot of a job is part of what the job and the main thread share
+already, so a job that never reports has no more than before. When the site doesn't
+listen, a report returns before the lock.
+What the main thread hears:: Only the first report after each that it took. It comes
+over the `WaitBoard`, as a stream's first unread update does, so a job that reports
+a million times sends one message in an interval.
+The interval:: `ProgressReports` takes the newest report when the interval is over.
+Requests with the same interval are due together and share that turn. Two reports of one
+request are never closer than the interval, also when the main thread was busy and gave
+one late. There is one instance for each clock: jobs go by the clock that a spec can hold, and
+HTTP by the Mac's. Each has one timer, which is set only while a report is due.
+The end:: The slot belongs to the request. An answer, a failure or a timeout takes what
+is unread and closes the slot, and both reach the page in one turn. In a spec that turn
+ends with them, so the answer of another job never joins it. A cancel and
+teardown close the slot as well, and drop what is unread, which `progress-made` still counts. A job with `on_cancel: Finish` runs on, and its
+reports do nothing.
+Specs:: `(advance-time …)` takes the reports that are due before it moves the clock, so a job
+that wakes in the step can't replace them. It also takes the last one of each request
+that times out in the step. Then it gives them, ahead of the app's timers and the
+timeouts, so there the last report has a turn before that of the timeout. The interval has no timer while a spec holds the clock.
+
+`models/job_progress.qnt` has the slot, the message, the interval and a clock that wakes the job. It
+checks that no older report follows a newer one, that none follows an answer or a
+cancel, that the page has the last one before the answer, and which answers share a
+turn. `JobProgressModelTests` replays its traces on the real slot, `ProgressReports` and
+`AnswerTurns`.
+The recording counts `progress-made` and `progress-given` for each request.
+
+[#pool-interfaces]
+==== What builds on the pool
+
+A feature for workers extends one of these places, and leaves the others as
+they are:
+
+[cols="1,2,2", options="header"]
+|===
+| Place | What it promises | What belongs there
+
+| `WorkerSchedule`
+| The one place that decides which job has a worker. Its commands are the only
+  way that a worker starts, gets a job or stops.
+| A new state of a job, as waiting is one. Add the transition to the model in the same change.
+
+| `WorkerSchedule.JobID`
+| Names one job on any thread, and is never used again by the same `Requests`.
+  A new page has a new one, which counts from the start.
+| Whatever a job sends while it runs. Look an update up in `WorkPool.jobs`, and
+  drop it if the job is gone or `isFinishing`. `WorkPool.requested` has the
+  engine's ids, which another job can have by then.
+
+| `WorkService.workerReplied`
+| Every message from a worker comes here, on the main thread, in the order
+  that its worker sent it.
+| Delivery in batches, and updates before the answer. Update the schedule
+  before delivering, because a delivery runs Roc, which can cancel or submit
+  other jobs.
+
+| `JobOrder`
+| All that a worker is told of a job. It has bytes and `SentHandles` and
+  no Roc value.
+| A limit for one job, or its seed and clock.
+
+| `WorkerThread.stop`
+| The one way to end a running job. The caller has already taken the worker
+  out of the pool, so it need not wait.
+| Another way to reach a job that does not allocate or call the host.
+
+| The worker's `HandleTable`
+| Holds every host resource of one instance and releases them when its job
+  ends, however it ends.
+| A new kind of resource, such as a connection or a database.
+|===
+
+[#worker-families]
+=== Families of hosted effects
+
+The functions that a job calls in the host come in families, such as files
+and builders. A xref:extending.adoc#add-a-hosted-family[family] has two parts:
+
+* Its hosted functions are an `extension RocHosted` in
+  `host/workers/Hosted<Family>.swift`. `RocHosted` conforms to the protocol
+  that the glue generates, so a function without an implementation is a
+  compile error. Each function starts with `WorkerContext.job`, which finds
+  the instance, stops a job that was told to stop, and refuses a call from
+  outside a job.
+* What it keeps for a job is a type of its own that `WorkerThread` owns and
+  tells when a call starts and ends. `JobFiles` in `Builders.swift` is the
+  first. It takes a `HandleTable`, so a test runs it without a thread or a Roc
+  instance.
+
+A hosted function in Swift returns without waiting. One that waits is written
+in Zig, and asks Swift functions that return for what is Swift's
+(<<worker-waits,Jobs that wait>>). A Swift function can take a lock or open an
+autorelease pool if it closes both before it returns. `WorkerThread.swift`
+holds no lock and no autorelease pool across its call into Roc, because its
+frames stay below Roc's for the whole job, and the job can wake on another
+thread. A family starts no thread of its own.
+See xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
+
+[#tcp]
+=== TCP and TLS connections
+
+`TcpConnection` is a connection of Network.framework, `TcpState` in `host/core` what a
+job may do with it, and `HostedTcp.swift` the hosted functions. The four that wait are
+loops in `host/zig/src/tcp.zig`. A read goes like this:
+
+[mermaid]
+....
+sequenceDiagram
+    participant Roc as Job
+    participant Zig as tcp.zig
+    participant Swift as TcpCall
+    participant Net as Network.framework
+    Roc->>Zig: read!(token, max)
+    Zig->>Swift: zl_host_tcp_read
+    Zig->>Swift: zl_host_call_next
+    Swift->>Net: nw_connection_receive
+    Swift-->>Zig: the event to wait for
+    Note over Zig: The job gives up its place
+    Net->>Swift: bytes, on the connection's queue
+    Swift->>Zig: sets the event
+    Zig->>Swift: zl_host_call_next
+    Swift-->>Zig: no event
+    Zig->>Swift: zl_host_call_answer
+    Swift-->>Roc: a list with the bytes
+....
+
+* *No Swift frame waits.* `next` uses what has come, asks for more and names an event.
+  `WorkerThread` keeps the call between two looks, and drops it when the job is stopped.
+* *A receive follows a read.* Nothing is asked for ahead, so what a connection holds in
+  the app is the rest of one receive, under 64 KiB. macOS's own buffers then fill, and
+  TCP holds the peer back. The list for Roc is made when the bytes are there, and they
+  are copied once.
+* *A failure comes after the last bytes.* macOS can report that a connection failed
+  while bytes from before still wait there, and again with some of them. So a read
+  asks until a receive brings none, and only then says the failure. A receive
+  of an open connection that lost its way to the peer brings what came before too, and
+  then waits for a way back. macOS doesn't say that it has nothing more. So the host cancels
+  the connection once a receive has brought no byte for half a second, and the cancel ends
+  the receive. A cancel at once would drop bytes that nobody had asked for. macOS gives
+  what it has at once, so half a second is long for that, also on a busy Mac, and short for
+  a person. It only delays the failure. The time is the connection's and goes on over
+  several reads: a job with a shorter `io_timeout` hears `TimedOut` before and loses nothing.
+* *A line read goes on until the line is whole.* What came goes into one piece of
+  memory that doubles, which is a second copy, for lines only. A peer that sends a byte
+  at a time then costs no object for each. The search goes on from where it stopped, so
+  no byte is searched twice. A line that has come needs no wait and no pin.
+* *What no line has given stays in the host.* One call gives one line. If a call gave
+  all that had come, a job that leaves its loop would lose the lines behind it, and
+  nobody could say what is unread. The time of a line read starts again when more of
+  the line comes.
+* *A write has one piece on its way.* It gives macOS 64 KiB and waits until macOS took
+  them. The connection sets no-delay, because two small writes and a read could
+  otherwise wait for the peer's delayed acknowledgement. The time of a write starts
+  again with each piece that macOS took. A failure that comes after the last piece is for
+  the next read. A peer can answer and cut the connection off before the job goes on, and
+  a write that failed would close the connection with the answer unread.
+* *A wait for a peer is a wait for something outside the app.* `ZL_PARK_PEER` gives up
+  the place at once. The job does not count as at rest, so `(advance-time …)` can't
+  pass it. Its time is the Mac's own, also under a spec's clock.
+* *A close is orderly.* `nw_connection_cancel` still delivers what macOS took. The
+  connection of a job that was stopped, and one whose write failed, ends with
+  `nw_connection_force_cancel`, so that the peer sees a reset and not a short message.
+  A job that crashed ends like one that returned. The app's
+  place is free as soon as the close is asked for, and the slot of the job's table
+  when Roc drops the box.
+* *`waiting` is no failure.* Network.framework waits there while macOS asks the person about the
+  local network, and goes on once they agree. Only a refusal and an unknown name end the
+  connect at once. At the deadline the path says whether the local network was denied.
+* *TLS is a part of the connection's stack.* `TcpTrust` adds it, and what follows works as
+  over plain TCP. The connection opens after the handshake. macOS stays in `waiting` when
+  a handshake fails, so a failure of TLS and a reset before the open end the connect at once.
+  macOS reports the reset as `ECONNRESET` or as one of several codes of TLS, and `TcpRefusal` gives them one name.
+* *The host checks the certificate itself.* macOS's own check gives one number for another
+  name and for an unknown issuer, and it accepts a server that leaves out an intermediate
+  certificate, which it can get only from elsewhere. So a verify block runs `SecTrust` for
+  the name that the app asked for, without fetching. One queue has the checks of all
+  connections, so many handshakes take one thread.
+* *Nobody can tell a cut end over TLS.* A TLS peer ends with a close_notify. macOS 26.3.1
+  reports one that leaves it out, also in the middle of a record, exactly like one that
+  sends it: the bytes, and then a last receive of 0 bytes without an error, with TLS 1.2 and
+  1.3. An OpenSSL client reports both as a broken end. Only a reset is an error. So there
+  is no `Truncated` as on Windows, and the reference says what `Closed` means.
+* *A refused connect reaches nothing.* The order is the context, the endpoint, the
+  grant, the handle's slot and then the lookup. No proxy is used, so the endpoint of
+  the grant is the one reached.
+
+The app's limit of 256 connections comes from what they cost: each has a descriptor,
+up to one receive in the app, and the buffers of macOS. On macOS an open also takes
+longer with each connection that the app already has to the same host and port. No
+option of a connection changes that, and connections to other endpoints don't
+matter. So an app opens only a few to one server, and the bench `tcp-wait` has the
+largest number. `models/tcp_connection.qnt` has the state and
+`models/tcp_policy.qnt` the order of a connect.
+
+A capture has the steps of each connection in the
+xref:captures.adoc#capture-transitions[transitions family], with counts and never a
+byte. It names what macOS reported and when, such as `received`, `fails` and `stalls`,
+which is an open connection that lost its way to the peer. The lines that a job read
+between two other steps have one step together.
+
+[#cmd]
+=== Programs
+
+`ChildProcess` is a program that a job started, `ProcessLife` in `host/core` what the host
+may do with its number, and `HostedCmd.swift` the hosted functions. A call waits as one
+of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
+`zl_host_call_next`.
+
+* *A path is compared before the disk is read.* The order is the context, the grant, the
+  settings, the arguments and then the handle's slot. `posix_spawn` gets the path as it
+  is granted, and looks in no `PATH`.
+* *The kernel's pipe is the only buffer.* A read takes what is there without a wait. When
+  there is nothing, `kqueue` tells the job of more. A program that nobody reads stops at
+  a full pipe. A line read keeps what is behind the line in a `LineBuffer`, as for TCP, and
+  takes a last line without its `\n` as a line. `output!` empties both pipes in turn, so neither can hold up the other.
+* *One thread watches every program.* `ProcessWatch` has one `kqueue` for the ends of all
+  programs and for the pipes that a job waits for. It starts with the first program.
+* *A number is used only while it is the program's.* macOS gives the number of a program to
+  another one once its end was taken. So `waitid` reads how it ended and leaves the
+  number, and the end is taken when the job lets go of the program. A signal, a look and
+  the taking hold one lock. `models/cmd_process.qnt` has the order.
+* *A program ends with what it started.* It leads a group of its own, and a close sends
+  `SIGKILL` to the group: when the job lets go, is stopped or crashes. A quit does it for
+  every program and does not wait for the jobs. It waits for a start that is under way, for
+  up to a second, and nothing starts after it. A signal misses a process that the group
+  forks at that moment. So `ProcessWatch` repeats it once the program has ended, until
+  macOS finds nobody to signal, and only then takes the end. The pauses between the
+  signals double, and after about a second it takes the end anyway: a process that waits
+  in the system then ends when it leaves it. A quit waits for all this for up to a second. A program
+  that moved itself to another group gets away, and so do all when the app itself is killed.
+* *Nobody reads the input of a killed program.* A process of the group can end a moment
+  after the program, and one in another group stays. Either can still have the reading end,
+  and a write to it would succeed. So `kill!` closes the host's end behind the signal, and
+  a write to a program that a signal ended does. One that came to its end can have left its
+  input to another on purpose, so that write goes through.
+* *The program inherits little.* `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor but
+  the standard three. Signals do what they do by default and none is blocked. The
+  environment is made anew.
+
+[#run-folder]
+=== The folder of a run
+
+Temporary databases, the files that jobs build and the files that other apps send are in `runs/.run-<random number>`, in the app's folder in
+Application Support.
+`RunFolder` makes that folder for a run when something first needs it. `TMPDIR` won't do: `man confstr`
+says that macOS may remove files there that were not accessed in 3 days, and an app can be open for
+longer. The run holds a lock on the folder. The system lets go of it when the process ends in any way,
+and programs that the app starts don't get it. After the first window is there, a start removes the
+folders whose lock is free, on a thread of its own. It can meet another start between making a folder
+and locking it, so a run that has the lock looks whether its folder is still there, and otherwise makes
+another. A folder on a volume without locks stays.
+
+A person can put files in Application Support too. So a start removes only what has the exact form of a
+name that `RunFolder` gives, and works from the open `runs` folder without following a link. If `runs`
+itself is a link, nothing is removed there and no run can make its folder. A volume that is mounted in
+the folder of a run stays with all that is on it, and so do the folders that lead to it.
+
+[#sqlite]
+=== SQLite
+
+`SqliteDatabase` is one connection, and `HostedSqlite.swift` has the three hosted
+functions. A request and an answer are bytes. The host writes a result cell by
+cell in the layout that `platform/Sqlite.roc` reads with plain functions, so rows
+do not go through the codec of worker messages.
+
+* *Only a stream's statement outlives a call.* `SqliteRows` is a handle of its
+  own, and the database knows its streams and ends them when it closes. Both
+  belong to one job, so no two threads use them at once.
+* *A database leaves its job without its streams.* Before an answer takes it away,
+  the host asks the resource (`ExclusiveResource.leaveJob`). It ends its streams, and
+  refuses when the job has not ended its transaction. A rollback that failed before is
+  tried once more. When it fails again the job is `Lost(Internal)` and the database
+  closes, because its lock would stop every other writer for as long as the page keeps it.
+  `models/sqlite_db.qnt` has this step. The moves themselves are those of every
+  handle (`models/handle_table.qnt`).
+* *A write moves the streams to files first.* SQLite leaves open what a statement
+  that is halfway sees of a write on its own connection, and a connection that
+  reads an old state cannot begin to write. So before a write, a transaction or
+  a rollback, the host reads the rest of each open stream into a temporary file,
+  a piece at a time. This happens once for a stream.
+* *Nothing runs in a transaction that SQLite undid.* Some failures, such as a full
+  disk, undo it at once, and a later statement would then commit by itself. The
+  host looks (`sqlite3_get_autocommit`) and answers `RolledBack` until the job
+  ends its transaction.
+* *A rollback can fail too.* The database then takes no request until a new try has
+  undone the transaction, and answers why (`mustUndo`). A write would otherwise be
+  accepted that nobody commits.
+* *A stop reaches a running statement.* SQLite calls a progress handler every
+  1,000 steps of its machine, and the handler reads the stop flag of the job on
+  this thread. It has no pointer to a job, because the connection can go to
+  another one. The statement then fails, its frames end, and the job unwinds in
+  Roc's code. The answer's list is made without a stop in between, because that
+  would leave Swift's array behind.
+* *Nobody sleeps in SQLite.* Its own busy timeout would hold the thread. The host
+  answers at once that the database is busy, and when, and `Sqlite.roc` waits with
+  `WaitHost.look_again!`, which holds no worker, and asks again. SQLite also reads the
+  tables' definitions as it compiles a statement, so that can find it busy too.
+* *Two jobs can open a new database together.* SQLite can refuse both of two connections
+  that give the same file its write-ahead log at once. So the host lets one open the
+  file and answers the other that the database is busy (`opening`). That job asks again
+  as above. A file that another program holds can still be busy for both.
+* *A picked file that is at rest stays alone.* A database in write-ahead mode
+  without commits in its log opens with `immutable=1`, so SQLite makes no `-shm` beside a
+  person's file. The host reads the header through the descriptor that it has, and
+  keeps that for as long as the database is open.
+  SQLite takes no lock on such a file, so after each statement the host compares
+  the file's size and time of last change with those it had when it was picked, and
+  drops the answer if they differ. It also drops it when the log beside the file has
+  something in it: another program commits there first. A new name or a Finder tag changes neither.
+* *A commit reaches the disk.* The system's build does not sync a commit in
+  write-ahead mode by default. The host sets `synchronous=FULL`, and
+  `fullfsync=ON` so that a sync passes the drive's own cache, at a checkpoint too.
+* *A spec changes the disk and not the host.* `(database …)` puts a file where the
+  database goes before the app starts, and `(database-pages …)` says how much room
+  there is for one (`AppDatabases.Room`), which SQLite holds itself
+  (`max_page_count`). A connection looks before each statement, so one that the page
+  keeps sees a change too. So a damaged file and a full disk give SQLite's own failures.
+* *Each job counts what its statements do* (xref:captures.adoc#capture-sync-work[`database-step`,
+  `database-prepare` and `database-row`]). The query `workers` has the time that jobs waited for a
+  busy database (`database-busy`) and the time of each close (`database-close`).
+* *An authorizer decides what a statement may do* as SQLite compiles it:
+  xref:security.adoc#sql-from-outside[What SQL can do]. The statements that FTS5
+  and the R-tree run for themselves pass it as well.
+
+[#containment]
+=== Containment
+
+Every call into a worker instance goes through a guarded call that
+glue/SwiftGlue.roc generates (`Roc.workForHostGuarded` and so on): a C
+function, `roc_guarded_<symbol>`, that takes a jump point with `_setjmp` and
+calls the Roc symbol directly. Anything that must end the call
+`roc_guard_unwind`s (`_longjmp`) back to it from the runtime symbol or
+hosted function that met it:
+
+* `roc_crashed` distinguishes the prefixes `contract:`, `resource_limit:`
+  and `internal:`. Other crashes are `app_crash`. It records up to 512 bytes.
+* `roc_expect_failed` (`expect_failed`), and an allocation that fails
+  (`out_of_memory`);
+* an allocation that takes the job past its task's `memory_limit`
+  (`out_of_memory`);
+* a job holding more than 256 handles (`resource_limit`), or a builder whose
+  temporary file cannot be written (`executor`);
+* a stop request (no class: the job's answer was already dropped).
+
+The limit is a comparison at the start of an allocation, where a stop is seen
+too. The context has the job's largest live size, and a block that stays under it
+passes. Only a new peak is compared with the limit, so a job without a limit runs
+the same code. A block that grows counts at its new size alone, although both
+blocks exist while the bytes are copied. A plain job can get a worker that holds
+another task's state. Its limit and its peak leave out what was live before it.
+
+Two places can't end the job on the spot:
+
+* The host copies a job's input into the instance before the call starts. It
+  compares the size first, with the state that the job uses. A job without room is
+  lost before it starts, and the worker keeps the state for other tasks.
+* A hosted function's answer is copied while a Swift array is alive. The job ends
+  at its next allocation or hosted call, before that does anything, or as it
+  returns. `File.read!` knows the size and checks before it reads.
+
+The thread then frees the instance's whole heap, drops its prepared state
+and discards its handle table. Discard calls `close()` in the worker for each resource in a live slot or a slot still waiting to be
+drained. The next job runs in a fresh instance on the same thread (a
+stopped thread ends instead). A lost job returns tag 11 and one fault
+byte. Class 8, `Internal`, identifies an internal invariant failure. The
+platform reports `Lost(Internal)` to the app and prints the fault and task
+name. Timeout uses tag 7 and refusal uses tag 12. Other workers and the
+page can continue.
+
+Why unwinding is safe::
++
+. *Only the abandoned call's own state is skipped.* The frames between the
+  jump point and the unwind are Roc's and the one runtime symbol or hosted
+  function that unwinds. Roc frames own no resources but heap allocations,
+  which are all in the instance's list and are all freed; Roc code takes no
+  locks and touches no shared mutable memory (its constants are static data,
+  never written). The host frames that unwind hold no lock and no Swift
+  access in progress; at worst a Swift temporary's release is skipped, a
+  leak, never corruption. The jump point's frame is C, never inlined into
+  Swift.
+. *Nothing outside the instance can refer to what is freed.* No Roc value
+  crosses instances, and the handle table, the only host structure Roc
+  pointers reach, is replaced with the heap. Files the instance's handles
+  named are `FileEntry` values; a builder's temporary file is removed when
+  the last entry naming it goes.
+. *An unwind happens only inside a guarded call of its own worker.* Each
+  path checks the context's `inCall` flag; outside a call (a host bug) it
+  stops the app instead. The page's instance has no context, so a crash
+  there still stops the app, as before.
+. *A stop never interrupts the host.* It unwinds a job in the host only at
+  the start or end of a hosted function, and at the start of an allocation.
+  Anywhere else it unwinds only Roc's own code, as the next section describes.
+
+[#stopping-a-job]
+=== Stopping a job
+
+`CANCEL`, a timeout and teardown stop a worker. Where its job is decides how
+the job ends:
+
+[cols="1,3",options="header"]
+|===
+| The job | How it ends
+| waits in a hosted function | The wait returns, and `zl_host_wait_ended` unwinds the job
+| allocates or calls the host | The runtime symbol or hosted function reads the stop flag first and unwinds the job
+| only computes | A signal interrupts it
+|===
+
+The timer thread sends the signal, `SIGUSR1`, to the thread that runs the job:
+1 ms after the stop, because most jobs have ended by then, and again every
+10 ms until the job ends. The handler (`host/zig/src/stop.zig`) looks at the
+instruction that was interrupted. If it is in Roc's own code and the job on
+this thread is stopped, the handler makes a jump to the guard of the call the
+job's next instruction. Otherwise it changes nothing, so a signal that arrives in the host, in
+libSystem or in another job is harmless, and the next one tries again. The timer
+thread sends no second signal to a thread that has not taken the first. It leaves
+a job without a thread alone until the job gets one.
+
+The jump is safe here for the reasons above. The handler knows the addresses of
+Roc's own code and changes the job only there. An allocation runs in the host or
+in libSystem, even when Roc asked for it, so the stop waits for its end. In Roc's
+own code no host frame is above the guard, so no lock is held and no Swift
+access is in progress, and the job owns nothing but its instance's heap. The
+handler itself takes no lock and allocates nothing.
+
+The handler runs on the stack that zio gives each executor for faults. macOS
+ends the process with SIGILL when it cannot write the frame of a signal. On the
+jobs' own stacks that happened now and then in the runtime's stress test, whose
+jobs used little of them: in 7 of 121 runs, and in none of 60 with the executor's
+signal stack. The reason is not known. It was not frames that pile up, a stack
+pointer between two stacks, a stack given back, or pages that are not committed or
+that nothing has touched. A nearly full stack would
+end the process in the same way, and the stress test holds that it no longer does.
+
+The handler always returns, and the job then jumps. A jump out of the handler
+would leave the thread marked as on the handler's stack, and the next frame
+would go on the job's.
+
+How the handler knows Roc's code:: By its address. A dev build has it in a
+segment of its own, `__ROC_TEXT`. An optimized build has it in `__TEXT,__text`
+with whatever else is linked there. So the build names the section of the host's
+own code `__TEXT,__host` (`Build.host_section`), and `__TEXT,__text` is Roc's
+alone. `roc main.roc` generates its code in memory that belongs to no image, so
+the first signal there finds that memory. A hot reload puts the new code at
+another address, which is found in the same way, and the old code stays known,
+because a job can still run it. Most refused addresses are host code, which the
+search recognises and passes over. One that nothing explains doubles the number of
+signals until the next search. With `--opt=interpreter` no compiled
+code exists, and a job ends at its next allocation.
+
+The tests that need such a jump run without Thread Sanitizer. Why, how to mark
+one, and what a debugger needs to know about the signal, is in
+xref:checking.adoc[Checking changes].
+
+=== Hosted effects
+
+The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
+`Files.roc`) run inside the job's call. None waits for another thread, but
+those that write a file block while the disk works:
+`read` asks for a range of a file the job holds, `roc_wait_read` waits for it, and
+`read_bytes` gives it as a fresh list (empty when
+the file can no longer be read). `digest` asks for a range's SHA-256 in the same way, and
+its 32 bytes also come with `read_bytes`. `size` gives a file's size, `mint` a fresh
+handle, and a builder (`open, append, append_file, finish`) writes a
+temporary file in the <<run-folder,folder of the run>>. `append` counts against the job's output bound
+(256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
+`append_file` asks for a copy of a file's range, which does not count, and
+`roc_wait_read` waits for it. `start_from` is an empty builder and an `append_file`.
+`finish` makes the builder a file the answer may hold, under the same handle.
+`store`, `stored`, `remove_stored` and `asset` only ask. `roc_wait_stored` then waits, and
+`answer_stored` gives the outcome. Every builder a call
+opened is closed when it returns (status 3 afterwards). Called outside a job
+(on the page's instance) any of them is a contract error that stops the app.
+
+=== A job's clocks and random bytes
+
+The `roc_job_*` functions (`JobInputHost.roc`, reached through `System.roc`)
+are in `host/workers/HostedSystem.swift`. None waits. Each answers a status
+byte and then its value, in one allocation.
+
+A job reads through `JobSystem`, which takes what `JobTimes` was given when the
+app started, and the system's clocks and generator when it was given nothing.
+The harness gives a clock and a seed (xref:specs.adoc#job-time[a job's
+clocks]); an app never does, and nothing below asks which of the two runs. A
+given clock is its value at the start and how far the clock of the waits has
+moved since, which the harness holds, so a wake-up and the time it wakes to
+move together. A job's `JobTime` belongs to its context, so no other running
+job can change what it reads. The main thread sets it at submission, no earlier
+than the end of every job whose answer the page has. A read takes the later of
+the job's time and the given clock, and the end of a sleep adds the sleep's
+length (`zl_host_wait_ended`), so a job whose reads have put it ahead never
+sees a sleep shorter than it asked.
+
+A job's random bytes follow from its request's key. `Requests` derives a key
+from the answers that have their turn (`answering`) and the request's place
+among what was asked for, and otherwise from the count in `JobTimes`, which a
+reload keeps. Where one request's answers have a turn, the places count on
+through all its turns, so how a stream's updates fall into them doesn't go in.
+Where several share a turn, all of them go in. The order in which other answers
+arrive doesn't, but where the app asks only once several have answered, the last
+one's turn is the cause.
+
+A mark is `zl_clock` less its value when the workers were registered.
+
+[#job-resources]
+=== What a job opens belongs to the host
+
+Roc holds a box with a token in it. The host holds the resource: a file
+today, and a connection, a process or a database later. No Roc code closes a
+resource. When Roc drops the last reference to the box, it calls
+`roc_dealloc`, and the host sees that the address belongs to its handle table.
+So a job can neither close a resource twice nor use one after it was closed.
+
+`roc_dealloc` runs in the middle of Roc's code, so it only marks the slot. The
+table closes the resource later, once:
+
+[cols="2,3",options="header"]
+|===
+| When | What closes
+| The job next calls the host | Everything dropped, except files. A long job gives a connection back while it runs
+| The job asks for a new file or builder | Dropped files too, so a job can use any number of files one after another
+| The call returns | Dropped files too. They wait, because the answer can name a file whose box is gone
+| An operation ends | What was dropped before or during it
+| The job is stopped or faults | Everything its table holds, with the instance
+|===
+
+Roc drops a box at its last use, and that is often the read of the token for a
+hosted call. The box is then gone before the call begins. So a hosted function
+names the handle that it uses as it enters, with `WorkerContext.job(_:uses:as:)`,
+or with `zl_host_wait_begins(handle)` in Zig. That keeps the resource open, and
+only then closes the others that Roc dropped. The function ends the operation
+with `unpin` or `zl_host_wait_ended(handle)`. No operation outlives the job's
+call: a missing end stops the app.
+
+No other hosted call may run between the read of a token and the call that uses
+it, not even in a later argument of that call, because it would close the
+resource. So one call can name one handle of a kind that moves.
+
+The app does not wait for the closing queue when it quits, and of its jobs only for
+those with `on_quit: Finish` and for what jobs asked `Files` to store or remove. The
+system then closes files and connections. A resource that outlives the process, such as a temporary file or
+a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
+
+`HandleKind` gives each kind its rules:
+
+* `HandleLimits` says how many one table and the app can have open. A refused mint is an
+  answer for the app, such as "too many connections". For files it is a
+  `resource_limit` fault.
+* `sending` says what a handle in a message gives the other side. A file and
+  a kept input copy access. A folder is shared as a file is. The rows of a statement and the listing of a folder stay in their job, and the place of a drop stays with the page. Every other kind moves
+  (<<handle-moves,A handle that moves changes tables>>).
+* A stale token is a contract fault. Its slot is free only after Roc dropped the
+  box, so the mistake is in the module that made the call.
+
+`HandleTableModelTests` replays two tables that share a limit for the app, and
+the messages between them. `HandleMoveTests` drives the real pool. A
+capture has one table, so its check accepts every refusal that names this limit.
+
+xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] lists the numbers.
+`handle_samples` in a capture has the open handles of each kind.
+
+[#where-close-runs]
+=== Where a resource closes
+
+Where `close()` runs depends on who had it last:
+
+[cols="2,3",options="header"]
+|===
+| Who had it | Where `close()` runs
+| A job | On the worker's coroutine, between two steps of the job or after it
+| The page | On the closing queue (`HandleClosing`), beside other resources
+| A message that no table took | On the closing queue
+|===
+
+The closing queue runs at most 32 closes at once, for all kinds together, and the
+rest wait in order (`HandleTableTests.closesTakeHalfTheThreads`). Each takes a thread
+of the system's shared pool, which has 64 of them for such work. While others wait, up to 8 that hang give their
+places to the next ones after one or two seconds.
+
+So `close()` never runs on the main thread, and no lock is held while it runs. It
+can take its time, as a database does when it writes its log back. The handle is
+gone before `close()` starts, so an app can open the same database again while
+the old connection still closes. `close()` cannot let its coroutine wait, and it
+must not use the table.
+
+`(await-work)` in a spec waits until nothing closes, so `(expect-handles …)` after
+it counts what is really open.
+
+A resource counts for the app's limit until its `close()` has ended. So slow
+closes cannot pile up beyond the limit. An open that finds no place first makes the page
+end its group of answers, because the page lets go of what Roc dropped only then.
+It waits with `WaitHost.look_again!` until the closes under way have ended, for at most
+10 seconds, and tries once more (`DatabasePlaces`). Only databases that are really in use refuse it. On the queue one that hangs holds up no
+other.
+
+Only a kind that moves, or stays in its job, has a `close()` (`ExclusiveResource`). A file is shared, so
+it closes with its last holder, in its `deinit`.
+
+[#handle-moves]
+=== A handle that moves changes tables
+
+A request takes a resource out of the page's table, and the job's table takes it
+in. An answer does the same the other way. `HandleTable.send` puts the handles of
+one message in a `SentHandles`, all or none, and `HandleTable.receive` takes them
+all or none. A request is checked first, so a refused one moves nothing
+(`NotSent`). Each move is a few steps for a
+handle, whatever the resource holds and however often it moved.
+
+The sender's slot stays, without a resource, until Roc drops the old box. Until
+then its token is known but finds nothing. `WorkerContext.job(_:uses:as:)` returns
+no resource for it, `zl_host_wait_begins` answers 48, and the function that asked
+answers `Closed`. A token of a slot that Roc dropped is still a contract fault. A
+handle with an operation in flight cannot be sent.
+
+`SentHandles` owns what moves. A message can be lost in many places: its request
+is cancelled in the queue, its job stops before it takes the order, its answer
+comes after the job was stopped, or the page has no room. None of them has to
+remember the resources, because the object closes them when its last reference
+goes. Nothing locks: one table fills the message before it is posted, and one
+empties it.
+
+The limit for each instance counts what its table holds. The limit for the app
+counts a resource once wherever it is, so a move cannot reach it.
+
+A capture has the steps of one table. A table records `send` for what left it and
+`receive` for what came, and a refusal of either.
+
+[#handle-kind-numbers]
+=== Handle token layout
+
+In a handle's `U64` token, bits 0 through 15 hold the slot index plus one,
+bits 16 through 23 hold the kind, and bits 24 through 63 hold the slot
+generation. The first generation is 1 and token 0 is invalid.
+See xref:wire-numbers.adoc#wire-handle-kinds[Handle kind numbers] for the
+allocated kinds.

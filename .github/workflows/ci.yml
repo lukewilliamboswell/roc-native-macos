@@ -1,73 +1,35 @@
 name: CI
 
-# The pull-request gate is `blueprint run check`, the same task a contributor
-# runs. It builds the Swift host and every example, so it runs on macOS: on
-# Apple silicon (arm64mac), and again on an Intel Mac (x64mac), since the
-# platform supports both and the maintainer has no Intel Mac. The examples are
-# run for real: hosted macOS runners have a logged-in GUI session, so each
-# spec (ROC_SPEC) drives real AppKit controls. A spec's run never takes
-# keyboard focus.
+# The fast check for work in flight: `blueprint run check -- --smoke` on
+# Apple silicon (arm64mac), with apps built in the dev profile. A smoke run is
+# not the gate: it ends by listing what it left out. The full gate, the Intel
+# Mac and the host's reproducibility are in deep.yml, which runs on request.
 #
-#   nightly  the latest Roc nightly, resolved once for every job
-#   host     the Swift hosts for both targets, cross-compiled on Apple silicon
-#            in their own job and keyed by their fingerprint (target, sources,
-#            glue header, recipe, swiftc, Xcode): restored from the cache when
-#            nothing they are built from changed, otherwise each built twice
-#            with identical bytes required and saved
-#   check    the whole gate on Apple silicon, with those hosts; its build
-#            stage reuses a host whose recorded fingerprint matches
-#   intel    the gate's stages that build and run, on an Intel Mac
-#            (macos-15-intel) with the same hosts: the glue the Intel `roc`
-#            generates, the stub audit of the hosts and of the Intel `roc`'s
-#            own run shims, every example built natively for Intel and its
-#            specs run (and the counter's through `roc src/main.roc`), the
-#            matrix (the tests/matrix/arith fixture and the workers example
-#            built with every --opt and
-#            --specialize and run as x64mac, arith also run as x64v1mac and
-#            linked as arm64mac),
-#            and the bundle's consumer test, whose macos.roc builds a universal app
-#            and runs its Intel half. roc-fuzz has no Intel Mac target, so the
-#            starter's fuzz targets are checked on Apple silicon only.
-#            Blueprint's environment is Apple silicon
-#            only (roc-policy and roc-docs have no x86_64-darwin build), so the
-#            job runs scripts/check_all.roc with roc-stable directly
-#            (.github/actions/setup-roc-tooling), without the pins, engine, fmt
-#            and bench stages, whose results do not depend on the CPU.
+# Pushes to integration and main run it too, which keeps their caches warm
+# for the pull requests based on them.
 
 on:
   pull_request:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [integration, main]
 
 permissions: {}
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
-  # The package compiler floats, so one run resolves it once (roc-automation's
-  # actions.adoc); only the scripts' `roc-stable` is pinned, in Blueprint.roc.
-  nightly:
-    name: Resolve the Roc nightly
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.nightly.outputs.tag }}
-    steps:
-      - id: nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
-
-  host:
-    name: Build the Swift host
-    needs: nightly
+  check:
+    name: Check
+    # A pull request from this repository's integration branch has the same
+    # head as the push that already runs this job.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.head.ref != 'integration'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -78,98 +40,38 @@ jobs:
       # and so what the stub audit accepts: select the reviewed Xcode, the
       # same one release.yml builds with.
       - uses: ./.github/actions/setup-xcode
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-      # Blueprint's dev environment expects `roc` on PATH for every task,
-      # and the host's glue is generated with the package compiler.
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: ./.github/actions/setup-zig
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.nightly.outputs.tag }}
+          sha256-aarch64-darwin: e32a3639434ef05faf5963f7b9d28ce42d9687af93c58cf11fc99b6dc60ce758
+          cache: 'true'
+          cache-workload: dev
       - id: fingerprint
         run: blueprint run build -- host --fingerprint
       # A cache is storage, not trust: the entry is this repository's own
-      # earlier build of the same fingerprint, and the gate audits it again.
-      # x64v1mac's libhost.a is a copy of x64mac's, which every build makes.
+      # earlier build of the same fingerprint, and the build audits it again.
+      # A smoke check builds a development host, so its key names one.
       - id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
-          key: libhost-${{ steps.fingerprint.outputs.fingerprint }}
+          key: libhost-development-arm64-${{ steps.fingerprint.outputs.fingerprint }}
           path: |
             platform/targets/arm64mac/libhost.a
             platform/targets/arm64mac/libhost.fingerprint
-            platform/targets/x64mac/libhost.a
-            platform/targets/x64mac/libhost.fingerprint
-            platform/targets/x64v1mac/libhost.a
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: blueprint run build -- host --reproduce
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - run: blueprint check
+      # The lock names the last published linker inputs, which a catalog change
+      # leaves stale until the next publication. Without it the build generates
+      # the stubs from host/interfaces.json. release.yml keeps the lock.
+      - run: rm -f link-inputs.lock.json
+      - run: blueprint run check -- --smoke
+      # Saved after a failed check too: the fingerprint is written only once
+      # the host has been built.
+      - if: >-
+          !cancelled() && steps.cache.outputs.cache-hit != 'true' &&
+          hashFiles('platform/targets/arm64mac/libhost.fingerprint') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
-          key: libhost-${{ steps.fingerprint.outputs.fingerprint }}
+          key: libhost-development-arm64-${{ steps.fingerprint.outputs.fingerprint }}
           path: |
             platform/targets/arm64mac/libhost.a
             platform/targets/arm64mac/libhost.fingerprint
-            platform/targets/x64mac/libhost.a
-            platform/targets/x64mac/libhost.fingerprint
-            platform/targets/x64v1mac/libhost.a
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: libhost
-          path: |
-            platform/targets/arm64mac/libhost.a
-            platform/targets/arm64mac/libhost.fingerprint
-            platform/targets/x64mac/libhost.a
-            platform/targets/x64mac/libhost.fingerprint
-            platform/targets/x64v1mac/libhost.a
-          if-no-files-found: error
-          retention-days: 7
-
-  check:
-    name: Check
-    needs: [nightly, host]
-    runs-on: macos-15
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-xcode
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-        with:
-          cache: 'true'
-          cache-workload: dev
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-        with:
-          nightly-tag: ${{ needs.nightly.outputs.tag }}
-      # The artifact's root is platform/targets/, the paths' common parent.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: libhost
-          path: platform/targets
-      - run: blueprint run release -- versions
-      - run: blueprint check
-      - run: blueprint run check
-
-  intel:
-    name: Check on an Intel Mac
-    needs: [nightly, host]
-    runs-on: macos-15-intel
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      # The same Xcode: the hosts' fingerprints then match, and the build
-      # stage reuses the bytes the host job cross-compiled.
-      - uses: ./.github/actions/setup-xcode
-      - uses: ./.github/actions/setup-roc-tooling
-        with:
-          nightly-tag: ${{ needs.nightly.outputs.tag }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: libhost
-          path: platform/targets
-      - run: roc-stable scripts/check_all.roc -- scripts tool glue build test examples matrix bundle

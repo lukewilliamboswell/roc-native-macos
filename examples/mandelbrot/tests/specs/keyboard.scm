@@ -1,0 +1,22 @@
+; Only the last view is drawn. Each key replaces the streams of the view before.
+(test "keyboard"
+  (setup (worker-pool 2) (hold-answers))
+  (expect-jobs :cancelled 56)
+  (steps
+    (expect-visible (text "Centre -0.65, 0   ·   1×"))
+    (press "ArrowRight" :heard true)
+    (expect-absent (text "Centre -0.65, 0   ·   1×"))
+    (press "ArrowDown" :heard true)
+    (press "ArrowLeft" :heard true)
+    (press "ArrowUp" :heard true)
+    (expect-visible (text "Centre -0.65, 0   ·   1×"))
+    (press "ArrowRight" :heard true)
+    (expect-absent (text "Centre -0.65, 0   ·   1×"))
+    (press "cmd+0" :heard true)
+    (expect-visible (text "Centre -0.65, 0   ·   1×"))
+    (press "shift+=" :heard true)
+    (expect-visible (text "Centre -0.65, 0   ·   2×"))
+    (press "-" :heard true)
+    (expect-visible (text "Centre -0.65, 0   ·   1×"))
+    (await-work)
+    (expect-visible (text "Drawn in 3 passes and 0 ms of work"))))

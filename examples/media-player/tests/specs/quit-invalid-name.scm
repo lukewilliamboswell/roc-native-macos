@@ -1,0 +1,20 @@
+; Save validates the name on the preset that would be stored.
+(test "quit-invalid-name"
+  (setup (audio-clock manual))
+  (steps
+    (await-work)
+    (click (button "New"))
+    (fill (text-field "Preset name") "12345678901234567890123456789012345678901")
+    (quit)
+    (click (within (alert "Save changes to “12345678901234567890123456789012345678901”?") (button "Save")))
+    (expect-absent (alert "Save changes to “12345678901234567890123456789012345678901”?"))
+    (expect-visible (text "name is longer than 40 UTF-8 bytes"))
+    (expect-text (text-field "Preset name") "12345678901234567890123456789012345678901")
+    (click (button "Save As"))
+    (expect-visible (text "name is longer than 40 UTF-8 bytes"))
+    (expect-visible (text "Using Orb Garden"))
+    (fill (text-field "Preset name") "Aurora")
+    (click (button "Save As"))
+    (expect-visible (text "Saved Aurora."))
+    (quit)
+    (expect-exit)))

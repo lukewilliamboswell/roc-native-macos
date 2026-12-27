@@ -1,0 +1,388 @@
+= Work with the desktop
+:form: how-to
+:audience: author
+
+[specs="examples/todos/tests/specs/add-toggle-filter.scm, examples/release-explorer/tests/specs/dock-progress.scm"]
+[#show-a-count-or-progress-on-the-dock-icon]
+== Show a count or progress on the Dock icon
+
+Mount `Ui.dock_tile` once. To-Do feeds the same count to the footer and
+badge, so the badge shows all open tasks regardless of the selected filter.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=dock-badge]
+----
+
+To show a download, connect its progress signal. Set it to `Indeterminate`
+until you have a total byte count, then use `Determinate({ completed, total })`.
+Set it to `Idle` when the download ends. Release Explorer samples the response
+every 100 ms and tracks its byte count separately from the request. A new
+project starts with an unknown total. The bar clears as soon as the network
+transfer ends, even while a worker is reading the page.
+
+[source,roc]
+----
+include::../examples/release-explorer/src/main.roc[tag=release-dock]
+----
+
+See xref:ui.adoc#the-dock-tile[The Dock tile].
+
+[specs="examples/stopwatch/tests/specs/status-item.scm"]
+[#show-state-in-the-menu-bar]
+== Show state in the menu bar
+
+Mount a `Ui.status_item` outside the pages that come and go, so that it stays while the
+window shows something else. In an app with several windows it goes beside them in
+`Ui.windows`. Stopwatch has its time there, with a menu of its commands:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=watch-item]
+----
+
+Give the menu the handlers and `enabled` signals of the controls in the window, so that both
+do the same. Keep the title short, because the menu bar is shared by every app. Format it so
+that it changes only when a person would want to see it change. The host hears of a title only
+when its text is another one, so a clock that ticks often costs the menu bar one change a second.
+
+Use `Press(handler)` in place of `Menu(items)` if the item does one thing.
+
+See xref:ui.adoc#status-items[Status items].
+
+[specs="tests/apps/windows/tests/specs/hide-reopen.scm"]
+[#keep-running-with-the-window-closed]
+== Keep running with the window closed
+
+Some apps still have work to do when the person closes the window: a clock that runs, a
+download, a watch on a folder. First decide how the person gets the window back, because a hidden one has no
+button for it. Offer all of these:
+
+* a click on the Dock icon, which arrives as `Reopened` of `App.events`
+* a command in a status item, if the app has one
+* a command to quit there too, since the person may think that the app has ended
+
+Then hide the window in its close handler, and quit there when there is nothing to go on with.
+<<without-a-dock-icon,Live in the menu bar without a Dock icon>> has the code for an app that always goes on.
+Timers, requests and jobs go on in a hidden window, and it is laid out only when it shows.
+
+Hide a window only if the app does something that the person wants meanwhile. Otherwise let the close button
+close it. If text can be unsaved, set the window's `edited`. The close handler then gets
+`Quit` as its reason when the app is to quit, also for a hidden window, and shows the window with its question.
+
+In a spec, `(expect-window hidden)` checks that the window has gone, and `(reopen)` clicks the Dock icon.
+
+See xref:ui.adoc#hidden-window[Hide a window].
+
+[specs="examples/stopwatch/tests/specs/close-while-running.scm, examples/stopwatch/tests/specs/close-while-counting.scm"]
+[#without-a-dock-icon]
+== Live in the menu bar without a Dock icon
+
+An app that a person uses mostly from its status item needs no place in the Dock. Add this to `macos.json`:
+
+[source,json]
+----
+"dock_icon": false
+----
+
+The app is then in neither the Dock nor the App Switcher (Command-Tab), and macOS shows no menus for it, also while its
+window is in front. So the app has to offer what those did:
+
+* A <<show-state-in-the-menu-bar,status item>> with a command that shows the window and one that quits.
+* A window for `Reopened`, which comes when the person opens the app again from Finder. macOS leaves
+the status item out when the menu bar is full, and then nothing else is left. `dev` says so when
+every window is hidden and nothing takes `Reopened`.
+* Your own commands in the window or in the status item. Those of `Ui.menu_bar` can't be seen.
+The menus are still there, so a key such as Command-C reaches its item.
+
+Hide the window when it closes, as Stopwatch does:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=hide-window]
+----
+
+A window that is `Visible` at the start comes up in front, as in any app. Begin with `Hidden` if the person needs only the
+status item then.
+
+See xref:tool.adoc#metadata[`macos.json`].
+
+[specs="examples/checksum/tests/specs/copy-digest.scm, tests/apps/files/tests/specs/clipboard.scm"]
+[#copy-to-the-clipboard]
+== Copy to the clipboard
+
+A Copy button saves people from selecting a value by hand. List `Grants.clipboard` in the
+app's xref:grants.adoc#select-grants[grants], and ask `Clipboard` from a handler. Checksum
+copies the digest of a file. The button posts the digest to an outbox, and the answer says
+what to tell the user:
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=copy-digest]
+----
+
+Say when a copy failed, because the user would otherwise paste something older. After a button,
+say also that it worked. Copy in the Edit menu needs no message. Put the messages into a
+`Ui.status_text` that stays on the page, so that
+xref:accessibility.adoc#tell-voiceover-what-changed[VoiceOver] reads them.
+
+Choose what people can paste:
+
+* `Clipboard.copy_text` for plain text.
+* `Clipboard.copy_html` for text with a format, such as a table. Give the same text without its
+format too, for apps that paste only that.
+* `Clipboard.copy_png` for a picture, from a PNG file that a worker job built or that the app holds.
+* `Clipboard.copy_files` for files that the user can paste in Finder. A file that a job
+built is not one the user has, so save it first with
+xref:files.adoc#work-with-files[`Files.save_file`] and copy the file in its answer.
+
+A text is on the clipboard at once, unless its post waits for others. A picture or files take a moment to read. When the
+user copies something else meanwhile, that stays and the answer is `Replaced`.
+
+For Copy and Cut in the Edit menu, see xref:commands.adoc#cut-and-copy[Answer Cut and Copy].
+
+A spec has a clipboard of its own, so it never touches yours. Check what the app copied with
+`(expect-clipboard "text")` and `(expect-clipboard-types text html)`, and let the next copy
+fail with `(clipboard-busy)`.
+
+See xref:services.adoc#clipboard[Clipboard] for the limits and each error.
+
+[specs="examples/todos/tests/specs/reminders.scm, examples/todos/tests/specs/reminder-permission.scm, examples/todos/tests/specs/reminder-allowed.scm, examples/todos/tests/specs/reminder-limit.scm, examples/todos/tests/specs/reminder-missed.scm, examples/todos/tests/specs/reminder-together.scm, examples/todos/tests/specs/reminder-later.scm, examples/todos/tests/specs/reminder-more.scm, examples/todos/tests/specs/reminder-click.scm, examples/todos/tests/specs/reminder-buttons.scm, examples/todos/tests/specs/reminder-button-starts.scm, examples/todos/tests/specs/reminder-button-full-disk.scm, examples/todos/tests/specs/reminder-button-unreadable.scm, examples/stopwatch/tests/specs/timer-alert.scm, examples/stopwatch/tests/specs/timer-alert-denied.scm"]
+[#remind-the-person]
+== Remind the person of something
+
+To-Do reminds people of a task at the time that they chose, also when it isn't running. List
+`Grants.notifications` in the app's xref:grants.adoc#select-grants[grants]. One notification that
+comes now takes one line: `Notifications.post({ tag: "export", title: "The export is done" })`.
+
+Stopwatch posts one when the time of its timer is up, and takes it back when the person repeats or
+resets the timer, or sets a new duration. `Notifications.change` can do both, with `Put` and `Remove`:
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=time-is-up]
+----
+
+Ask for the permission when a person does something that needs it, because macOS shows its
+dialog only once. To-Do asks when somebody turns on *Remind me*, and never at its start:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=ask-permission]
+----
+
+Then say at that place what keeps a notification from coming:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=reminder-note]
+----
+
+macOS keeps notifications apart from your data, so the two can differ: a task is done, gets
+another title, or comes back with *Undo*. Don't follow each change. To-Do lets
+the saved tasks decide. After each save, and when the person comes back to the app,
+perhaps from System Settings, it reads what macOS holds, and a
+worker job compares that with the next 64 reminders in the database:
+
+[source,roc]
+----
+include::../examples/todos/src/Shelf.roc[tag=reminder-job]
+----
+
+[source,roc]
+----
+include::../examples/todos/logic/Reminders.roc[tag=reminder-plan]
+----
+
+The page asks macOS for what differs, in one `Notifications.change`. The number of tasks doesn't
+matter for this, and a save that changes no reminder posts nothing.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=keep-reminders]
+----
+
+Only a limited number can wait, so the next ones go first and To-Do says up to which day they
+are set. Others can come due before To-Do could hand them over, while the Mac sleeps or at the
+same moment. To-Do then posts one notification that says how many and names the first. For this the
+database holds how far the person has been told. To-Do moves that on only when macOS has taken
+the change, so a crash in between or a post that macOS refuses can show a reminder twice, and never loses it.
+
+The answer names each tag for which macOS did not do what was asked, with the reason. A notification whose
+time came on the way there is posted again with `Now`.
+
+A click arrives through `App.events`, like a link, and it can start the app. See
+<<open-files-and-links-from-finder>>. The task can be gone by then.
+
+A reminder of To-Do has two buttons, *Done* and *In an Hour*. A press arrives as the same event, with the
+button's `id`:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=notification-buttons]
+----
+
+A button leaves the person in the app that they use, so answer it without a window:
+
+* The notification can be older than your data, so check that there is still something to do.
+* A press can start the app. Keep it until the data is there, and ask before a quit that would lose it.
+* Withdraw the notification yourself, because Apple doesn't say that macOS does it after a press. To-Do does so once the
+change is saved, so a failure loses nothing.
+* Give no button to what needs a window. The person clicks the notification itself for that.
+
+Nobody may see your window. If the change can't be saved, say so in a notification. A click on that one brings the
+app forward:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=press-news]
+----
+
+When a button starts the app, macOS leaves the app in the background. Its window opens there without coming in front, unless
+it starts out xref:ui.adoc#hidden-window[hidden], and the app stays open afterwards.
+
+Other people can read a notification on a locked screen. To-Do puts the title there, and not the notes.
+
+A program without a bundle has no notifications, so start the app with `roc run macos dev --bundle`
+while you work on them. A spec has notifications of its own and shows you nothing.
+`(notifications allowed)` in its setup is what the person decided earlier, `(answer-notifications denied)` answers the dialog, and
+`(expect-notification …)` and `(expect-waiting-notification …)` check what macOS holds. `(click-notification "tag")` clicks a
+notification, and `(click-notification "tag" "button")` presses a button of it. One that waits is shown
+when `(advance-time MS)` reaches its time.
+
+See xref:services.adoc#notifications[Notifications] for each function and error.
+
+[specs="examples/release-explorer/tests/specs/view-on-github.scm, tests/apps/files/tests/specs/open-in-other-apps.scm"]
+[#open-a-link-or-a-file-in-another-app]
+== Open a link or a file in another app
+
+Release Explorer opens the page of a release in the person's browser. List each scheme that the app
+opens in its xref:grants.adoc#select-grants[grants]:
+
+[source,roc]
+----
+include::../examples/release-explorer/src/main.roc[tag=release-grants]
+----
+
+Then ask `Workspace.open_url` from a handler. The browser comes forward by itself, so only a
+failure needs a message:
+
+[source,roc]
+----
+include::../examples/release-explorer/src/main.roc[tag=view-on-github]
+----
+
+The address comes from the server's answer. A URL can also start other apps and give them
+commands, so keep the list of schemes short. Release Explorer lists only `https`, and any other scheme answers
+`NotGranted`. Encode what the app puts into a URL itself, such as the subject of a mail in
+`mailto:ada@example.com?subject=Two%20words`. A space or a letter outside of ASCII answers `InvalidUrl`.
+
+To show the person a file, ask `Workspace.show_in_finder` with the files. It needs only `Grants.files`.
+Say so when some are `missing`.
+
+To open a file in its default app, list `Grants.open_files` and ask `Workspace.open_file`. That
+does what a double-click in Finder does, so it can run a program. For a file that came from the
+network, prefer `show_in_finder`, and let the person open it. See
+xref:security.adoc#what-opening-a-file-can-do[What opening a file can do].
+
+A spec opens nothing on your Mac. Check what the app opened with
+`(expect-opened "https://example.com/")` and `(expect-shown-in-finder "file.txt")`, and let the
+next one fail with `(fail-open)`.
+
+See xref:services.adoc#workspace[Workspace] for each function and its errors.
+
+[specs="examples/todos/tests/specs/link.scm, examples/checksum/tests/specs/opened.scm"]
+[#open-files-and-links-from-finder]
+== Open files and links from Finder
+
+A person opens a file with your app from Finder or the Dock, or follows a link that
+belongs to it. First say in `macos.json` what the app opens. Checksum takes any file, with
+rank `alternate`, so that it is offered in Open With and claims nothing.
+
+[source,json]
+----
+include::../examples/checksum/macos.json[]
+----
+
+For links, add `url_schemes`, as To-Do does for `roc-todos`. See
+xref:tool.adoc#url-schemes-and-document-types[URL schemes and document types].
+
+Then subscribe to `App.events` once, at the root of the app. An app that takes files needs
+`Grants.files`. Checksum gives the files to the function that takes those of its button and
+its drop zone.
+
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=receive-files]
+----
+
+A request can start the app, and then it comes right after the first turn, before a database
+has been read. To-Do keeps such a link in a cell and follows it when its tasks are there.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=follow-link]
+----
+
+Three things make a link do what the person expects:
+
+* Show what it names. If a filter hides the task, To-Do shows all tasks.
+* Say so when it leads nowhere.
+* Trust nothing in it. Any website can send a link. Parse it strictly, as
+`examples/todos/logic/Link.roc` does, and ask the person before a link deletes, sends or
+changes something.
+
+macOS brings the app to the front, unless the request asks it not to, as `open -g` does. If all
+windows of the app are in the Dock, the one that was minimized last comes back first. With a window on the screen, the others stay as they are.
+
+macOS learns what an app opens from its bundle. Build it with `roc run macos build` and open
+it once, and then try a link or Open With. In a spec, `(open-url …)` and `(open-files …)` make
+the request (xref:specs.adoc#steps[Steps]), and nothing is registered on your Mac.
+
+[specs="tests/apps/print/tests/specs/card.scm, tests/apps/print/tests/specs/pages.scm, examples/contacts/tests/specs/print.scm, examples/contacts/tests/specs/print-card.scm, examples/contacts/tests/specs/print-behind.scm"]
+[#print-a-document]
+== Print a document
+
+List `Grants.print`, and describe what goes on paper with `Print.of`:
+
+[source,roc]
+----
+include::../tests/apps/print/src/main.roc[tag=print-card]
+----
+
+Then ask `Print.show`, which opens the print panel of macOS. There the person chooses the printer,
+the pages and the paper, or saves a PDF. Ask from a sender of the store, so that the answer has
+somewhere to go when the view changes under the panel:
+
+[source,roc]
+----
+include::../tests/apps/print/src/main.roc[tag=print-sender]
+----
+
+Post to that sender from a menu item with `key: Key(Ui.command_key("p"))`, because a person expects
+Command-P. `Canceled` needs no message. `NotPrinted` does.
+
+A list can be long, so describe it in a worker job. Contacts exports and prints with the same one, which
+appends the rows of its database piece by piece:
+
+[source,roc]
+----
+include::../examples/contacts/src/Shelf.roc[tag=contact-export]
+----
+
+Give the job what the person sees at the press, such as the search and the order, because they can type on
+before the panel opens. Show that the pages are being prepared until `Print.show` answers, with a way to stop it that
+cancels the job or the request, as `Engine.watch_latest` does. Once the person has pressed Print
+nobody can take the pages back. `with_progress` says when that is, and Contacts then shows the page instead of the
+Stop button (xref:services.adoc#print[Print]). Contacts prints the
+card in front, or else the list:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-print]
+----
+
+A spec has no printer. `(print-to-pdf)`, `(cancel-print)` and `(fail-print)` answer the panel, and
+`(expect-page 1 "Ada Lovelace")` checks what a page says.
+
+See xref:services.adoc#print[Print] for each block and its limits.

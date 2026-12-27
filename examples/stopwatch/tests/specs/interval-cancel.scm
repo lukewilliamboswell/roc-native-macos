@@ -1,0 +1,16 @@
+(test "interval-cancel"
+  (steps
+    (click (button "Start"))
+    (advance-time 0)
+    (expect-interval 47 1)
+    (tick-interval 47)
+    (advance-time 1000)
+    (tick-interval 47)
+    (expect-visible (text "0:01.00"))
+    (advance-time 1000)
+    (tick-interval 47)
+    (expect-visible (text "0:02.00"))
+    (click (button "Stop"))
+    (expect-interval 47 0)
+    (advance-time 1000)
+    (expect-visible (text "0:02.00"))))

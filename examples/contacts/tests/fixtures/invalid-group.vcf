@@ -1,0 +1,9 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:Would Be Imported
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+.FN:Fake Person
+N:Person;Fake;;;
+END:VCARD

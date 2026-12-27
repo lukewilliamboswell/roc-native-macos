@@ -1,0 +1,51 @@
+; Every row is a mounted view. The screen is shorter than the smallest page, so
+; the page scrolls at each size.
+(test "breadth"
+  (setup
+    (screen-size 900 500)
+    (local-storage "bench-scenario" "breadth")
+    (sizes "bench-size" 48 192 640))
+  (limits
+    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+  (steps
+    (expect-growth linear)
+    (scroll-to (text "Item 47"))
+    (expect-visible (text "Item 47"))
+    (click (button "Change one"))
+    (expect-growth constant)
+    (scroll-to (text "Item 0 is 1"))
+    (expect-visible (text "Item 0 is 1"))
+    (click (button "Change tenth"))
+    (expect-growth linear)
+    (scroll-to (text "Item 0 is 2"))
+    (expect-visible (text "Item 0 is 2"))
+    (scroll-to (text "Item 40 is 1"))
+    (expect-visible (text "Item 40 is 1"))
+    (click (button "Change all"))
+    (expect-growth linear)
+    (scroll-to (text "Item 1 is 1"))
+    (expect-visible (text "Item 1 is 1"))
+    (scroll-to (text "Item 40 is 2"))
+    (expect-visible (text "Item 40 is 2"))
+    (mark-metrics)
+    (click (button "Reorder"))
+    (expect-growth linear)
+    ; Every row but one takes another place.
+    (expect-work (arrange >= 1))
+    (scroll-to (text "Item 1 is 1"))
+    (expect-visible (text "Item 1 is 1"))
+    (click (button "Filter"))
+    (expect-growth linear)
+    (expect-absent (text "Item 1 is 1"))
+    (scroll-to (text "Item 40 is 2"))
+    (expect-visible (text "Item 40 is 2"))
+    (click (button "Filter"))
+    (expect-growth linear)
+    (scroll-to (text "Item 1 is 1"))
+    (expect-visible (text "Item 1 is 1"))
+    ; AppKit lays every text out again for its new color. The host sends one
+    ; command and sets no text.
+    (click (button "Switch appearance"))
+    (expect-growth linear)
+    (expect-work (command-bytes <= 30) (attr-apply = 0))
+    (expect-tree (window "Bench") (window :width _ :height _ :scheme dark :content-height _ :title "Bench" _))))

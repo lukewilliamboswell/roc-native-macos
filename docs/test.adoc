@@ -1,0 +1,508 @@
+[#test-an-app]
+= Test an app
+:form: how-to
+:audience: author
+
+This chapter shows app authors how to run behaviour specs and `expect`
+tests, check pure Roc logic with roc-star and measure audio/visual timing.
+
+[specs="examples/release-explorer/tests/specs/loaded.scm, examples/stopwatch/tests/specs/timer.scm"]
+[#a-spec-runs-your-app]
+== A spec runs the app you ship
+
+Your app needs no test mode, no hooks and no code for tests. A spec runs the
+same `src/main.roc` that you ship, and the platform has no way for the app to
+ask whether a spec is running. Leave out any switch of your own, because a
+spec then checks the switch and not the app.
+
+A spec supplies only what comes from outside:
+
+[cols="1,3",options="header"]
+|===
+| What | What your app sees in a spec
+
+| Input | Clicks, keys, text and dropped files come from the steps.
+| Time | A clock that only `advance-time` moves. It starts at 1 January 1970
+  in UTC. Timers and intervals fire when a step says so.
+| HTTP | Each request waits for the answer that a step gives.
+| Storage | Local and session storage start empty and end with the run.
+| Settings | The screen has a fixed size. Media queries start false, and only
+  the environment variables that the spec sets exist.
+|===
+
+If your app reads one of these at launch, give it an ordinary value in
+xref:specs.adoc#setup[setup], such as `(initial-time MS)` for an app that
+shows dates. Languages still come from the Mac that runs the spec.
+
+Everything else is real. Your Roc code, workers, file reading, layout and
+the AppKit controls are the ones your users get.
+
+Some native parts are not shown during a spec yet. The app receives the same
+events, but AppKit does not present popovers, sheets, alerts, colour pickers
+or file panels, and does not minimize or zoom windows. Saved column widths and split
+positions are not restored. Try these once by hand before you ship. A step such as
+`(save-file-at "Report.csv")` answers a save panel for the user.
+
+[specs="examples/counter/tests/specs/increment.scm"]
+[#run-app-tests]
+== Run an app's tests
+
+Try these steps from the Counter example's directory.
+
+`roc test src/main.roc` runs the app's `expect` tests: those of every
+module of the app, and of the packages its header names by path, such as
+`logic/`. It works on any system. See the `expect` tests in
+`examples/todos` for an app that exercises its logic this way. Keep decisions
+(functions that return a store's writes) and logic pure, and test them there: `Store.store.after(writes).read(cell)` is the
+state after the writes, with no window.
+
+`roc run macos test` runs those `expect` tests, then the app's specs: each
+`tests/specs/<name>.scm` holds one behaviour spec, steps a person could take
+and what the app should then show. Files a spec opens or drops live in
+`tests/fixtures/`, and its steps name them relative to the app's directory,
+as `(files "tests/fixtures/song.wav")`. A spec written `(demo "name" …)` in
+place of `(test "name" …)` is a demo, usually with `(live-effects)` and real
+`wait`s to show the app or make a recording. The recorder captures its own
+frames. Use `screenshot` steps in tests. `test --check` parses demos, and
+ordinary `test` runs only the tests.
+
+A step runs as soon as the host has delivered the previous step's posted
+callbacks and updated the layout. After choosing a file or starting a job,
+put `(await-work)` before the first step that needs its answer. You can
+exercise cancellation by acting before that point. To move the virtual
+clock use `(advance-time MS)`. A real `(wait MS)` is useful when measuring
+a duration, such as the six seconds of playback in the sync test.
+
+[source,scheme]
+----
+; Each click is one engine turn: three up and one down leave 2.
+(test "increment"
+  (steps
+    (expect-visible (text "0"))
+    (click (button "Increase"))
+    (click (button "Increase"))
+    (click (button "Increase"))
+    (click (button "Decrease"))
+    (expect-visible (text "2"))
+    (expect-absent (text "0"))
+    (expect-dump (window :width 360 :height 261
+                   (vstack :views 1
+                     (vstack :views 6
+                       (text "Counter" :color secondary-label :text-style headline)
+                       (box :border line:1:separator
+                         (status-text "2" :design monospaced-digits :font-size 72 :weight medium))
+                       (hstack :views 3
+                         (tooltip "Decrease count"
+                           (button "Decrease"))
+                         (button "Reset")
+                         (tooltip "Increase count"
+                           (button "Increase")))
+                       (shortcut)
+                       (shortcut)
+                       (shortcut)))))))
+----
+
+The platform performs each step on the app's real controls, through the same
+action methods AppKit calls, without taking keyboard focus, opening a panel
+or showing the crash alert, and prints what each expectation looks at; the
+tool compares, and a failure names the spec's file, line and column:
+
+----
+FAIL tests/specs/increment.scm
+  tests/specs/increment.scm:9:5: expected one (text "3"), saw none; the nearest are "2"
+----
+
+A spec is one `(test "name" …)` form: an optional `(setup …)`, then
+`(steps …)` with at least one step, run in order from a fresh window. `;`
+starts a comment. Strings know the escapes `\n`, `\t`, `\"` and `\\`.
+Run `roc run macos test --check` on macOS, Linux or Windows. It needs
+Roc and the app's files. Each stage prints a line, and a failure stops the
+command at that stage. Roc 0.1.0 uses exit code 2 when it reports only
+warnings. The command shows those warnings and continues.
+
+. Type-check the source with `roc check src/main.roc`.
+. Run `roc test src/main.roc` unless you pass `--skip-expects`.
+. Validate `macos.json`, the assets directory and the icon using the same
+  rules as `build`.
+. Parse the selected specs. Checking a directory includes demos. A
+  spec's mistakes are reported at their location in the file.
+
+The command exits successfully when all requested checks pass.
+
+To run one spec, give its file name without `.scm`. For example, from
+Counter run `roc run macos test increment`. Give several names to run
+those specs in order. Rename a spec whose file name starts with `-`
+before selecting it by name. From Music (`examples/media-player` or the app
+created by `init`), refresh the dumps in `tests/specs/presets.scm` with
+`roc run macos test --update presets`.
+
+Keep specs that need a real service in a separate directory, such as
+`tests/live/`, and opt in with `roc run macos test --specs tests/live`.
+The app still runs from its own directory, so file paths in a spec
+are relative to the app. If an earlier job ran the app's `expect` tests,
+add `--skip-expects` to skip that stage.
+
+See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
+
+[specs="examples/counter/tests/specs/increment.scm"]
+[#record-a-spec-run]
+== Record a spec run
+
+From the Counter example's directory, run the increment spec with recording.
+
+[source,shell]
+----
+roc run macos test --observe increment
+sqlite3 .macos/specs/increment/observatory.db '.tables'
+----
+
+The tool prints the capture path beneath the spec result when a file was
+created. After a spec parses, its next recorded run replaces the earlier
+capture. If that capture is still recording, wait for its run to finish
+before starting another. If an interrupted run leaves an empty
+`.observe.lock` directory beside the database, remove that directory
+only after the tool and its app have both stopped. The directories under
+`.macos` used for captures must be real directories.
+`test` always records with `lossless` and `sentry`, and the spec fails when its
+recording does. See xref:specs.adoc#judge-a-recording[Judge a recording].
+You can combine recording with `--metrics`. An incomplete recording fails
+the spec in either mode.
+See xref:observatory.adoc#check-a-capture[Check that a capture is complete]
+for queries to inspect the file.
+
+[specs="examples/contacts/tests/specs/search-select.scm"]
+[#assert-native-work]
+== Assert native work
+
+From `examples/contacts`, record the search and selection and open the
+xref:observatory.adoc#read-the-work-report[work report].
+
+[source,shell]
+----
+roc run macos test --observe search-select
+roc run macos observe .macos/specs/search-select/observatory.db spec_steps
+----
+
+Find the `select` action and look for `view-create` in its work. The
+selection in this recording created 27 views. The budget allows 40 and
+stays fixed as the address book grows.
+
+[source,scheme]
+----
+(select (list-row "Alma Ruiz"))
+(expect-work (view-create <= 40))
+----
+
+For another list, put `(expect-work (view-create >= 0))` after the action
+and read its count from a capture. Use the visible range and the number
+of views per row to choose the bound. In a capture, a counter omitted from an action's
+work report has count zero. To print the counts while tuning a bound,
+run the spec with `--metrics`. Run it again without `--metrics` to enforce
+the bound.
+
+[specs="examples/media-player/tests/specs/demo.scm"]
+[#record-a-demo]
+== Record a demo
+
+Open Music's `tests/specs/demo.scm` in a new app. A `(demo "Music" …)`
+uses the same steps as a test. Give the viewer time to follow each
+action with `(wait MS)`. Music plays its first song with the manual
+audio clock. `(render 500)` advances the song by half a second,
+`(frame 100)` draws a frame and `(wait 500)` keeps it visible. The
+next steps switch presets.
+
+Run the demo on a Mac from the app directory.
+
+[source,sh]
+----
+roc run macos record tests/specs/demo.scm
+----
+
+Open `.macos/specs/demo/demo.gif`. The tool prints the output path,
+size, frame count and duration. It captures only the app's content view
+and needs no Screen Recording permission or video tools. A frame is
+sampled every 100 ms. Repeated images extend the last frame's duration.
+Keep a demo under two minutes and 1,200 samples.
+
+For individual images, save the GIF elsewhere first. A new recording
+clears the previous recording for this spec.
+The tool publishes the files after the demo finishes successfully.
+
+[source,sh]
+----
+roc run macos record tests/specs/demo.scm --format png --width 640
+----
+
+Open `.macos/specs/demo/frame-0001.png`. Each line in `frames.txt`
+pairs a filename with the number of milliseconds to display it, separated
+by a tab. The images keep the content view's proportions.
+
+[specs="examples/stopwatch/tests/specs/timer.scm"]
+[#test-something-that-waits]
+== Test something that waits
+
+The Stopwatch example's
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/stopwatch/tests/specs/timer.scm[`timer.scm`]
+spec starts a one-minute countdown. Advance zero milliseconds to deliver
+the starting sample. Then advance the virtual clock and tick the 47 ms
+interval to deliver a sample at that time. Check both sides of
+the deadline and verify that finishing cancels the interval.
+
+[source,scheme]
+----
+(choose "Timer")
+(click (button "1 min"))
+(click (button "Start"))
+(advance-time 0)
+(expect-interval 47 1)
+(advance-time 59990)
+(tick-interval 47)
+(expect-visible (text "0:00.01"))
+(expect-absent (text "Time's up"))
+(advance-time 10)
+(tick-interval 47)
+(expect-interval 47 0)
+(expect-visible (text "Time's up"))
+----
+
+A slow search can end after a newer one. To test that your app keeps the newer results,
+hold the answers of the jobs and give the second one first with `(await-work 2)`. See
+xref:specs.adoc#give-one-held-answer[Give one held answer].
+
+For a spec that calls a loopback server, set `(live-effects http)` to use
+real HTTP while keeping timers on the virtual clock.
+
+[specs="examples/media-player/tests/specs/default.scm"]
+[#take-a-screenshot]
+== Take a screenshot
+
+Add a screenshot step after the actions you want to see in the window.
+
+[source,scheme]
+----
+(test "add a todo"
+  (steps
+    (fill (text-field) "Buy milk")
+    (submit (text-field))
+    (screenshot "after-add")))
+----
+
+Run the spec with `roc run macos test`. The tool prints the PNG's path,
+such as `.macos/specs/add-a-todo/after-add.png` for `add-a-todo.scm`.
+Each run clears the previous screenshots for that spec and keeps any
+demo frames listed in `frames.txt`. A run without `--observe` keeps its
+last `observatory.db`. A demo and a test with the same filename stem
+share this directory, even when their specs live in different folders.
+Choose a different screenshot name or a different spec stem if a
+screenshot and a demo frame would use the same filename.
+Wait for an active run in the directory to finish before starting another.
+
+The picture shows the whole window as in front of the others, with its title bar, toolbar,
+sheet and popovers, at the window's backing scale. A 400-point window is 800 pixels wide at 2×.
+Add `:inactive` after the name to see the window behind another app's. The app can draw both
+without focus or Screen Recording permission. xref:specs.adoc#what-a-screenshot-shows[What a screenshot shows]
+lists what looks different on a screen.
+
+Pass `--screenshot-on-failure` to keep `failure.png` for a failed spec.
+When a step cannot run, it shows the window at that step. When an
+expectation fails, it shows the window at the end of the spec.
+
+Use these images to inspect a run by eye. Fonts and native rendering
+vary between Macs, so use xref:specs.adoc#dumps[dumps] or surface probes
+for assertions.
+
+[specs="examples/counter/tests/specs/increment.scm"]
+[#run-one-spec-without-the-tool]
+== Run one spec without the tool
+
+A built app can perform lowered spec steps read from standard input. From
+Counter's directory in a built checkout, lower its increment spec and run it.
+
+[source,sh]
+----
+roc-stable ../../scripts/lower_spec.roc -- "$(cat tests/specs/increment.scm)" > /tmp/counter.steps
+./counter --spec . < /tmp/counter.steps
+(cd src && ../counter --spec .. < /tmp/counter.steps)
+----
+
+Both launches print the same observations. The path after `--spec` is where
+the app looks for relative fixtures and, for a bare binary, its assets.
+The xref:specs.adoc#the-spec-protocol[spec protocol] describes the output and
+exit status.
+
+[stage=star]
+[#fuzz-the-logic]
+== Check the logic with roc-star
+
+Run these commands from Music's directory, `examples/media-player` in a checkout
+or the app directory created by `roc run macos init`. The app and both suites
+import the same pure package, `logic/main.roc`. Put parsers and decisions
+there so a suite can call them without an AppKit window. Use a spec to
+check what the window shows or what happens when a control is used.
+
+[source,sh]
+----
+roc run macos star
+roc run macos star --check
+roc run macos star --time 60 lrc-parse
+roc run macos star --growth
+----
+
+The first command builds `tests/star/correctness.roc` with coverage
+instrumentation and runs each Fuzz property with seed 1 and 10,000 runs.
+The second runs only the declared examples, as the scaffold's release
+workflow does. The third explores one property for 60 seconds. The fourth
+builds `tests/star/perf.roc` with debug information and runs its growth
+checks with coverage instrumentation disabled.
+
+Campaigns and benches run on Apple silicon Macs, Linux x64 and Windows
+x64. On Intel Macs, every form runs `roc check` and `roc test` on both files
+and exits successfully if those checks pass.
+
+The correctness suite declares six properties in `Star.suite`. For your
+own parser, give `Fuzz.target_with` a name and a generator, then check a
+property of the result. For example, every JSON value that decodes should
+survive encoding and decoding again.
+
+[source,roc]
+----
+include::../examples/media-player/tests/star/correctness.roc[tag=json-round-trip]
+----
+
+roc-star generates and mutates inputs using coverage feedback. The
+coverage here is of the pure Roc code the target calls. Saved and
+mutated inputs can bypass a generator's bounds, so restate any
+preconditions in the property and return `Fuzz.reject` outside them.
+
+To see a failure, temporarily swap `Before` and `After` in the timestamp
+comparison in `Lyrics.grouped` in `logic/Lyrics.roc`. Run
+`roc run macos star --check lrc-parse`. The `timed` example failed with a
+`roc_crash` and saved a 136-byte `example-0.bin`. The report showed the
+input, including the offset and the line that shares two timestamps.
+
+----
+[ti:Clicks]
+[ar:Luke Boswell]
+[al:Roc]
+[length:02:59]
+[offset:+120]
+[00:05.00]First
+[00:12.00][00:30.00]Second
+[00:20.00]
+----
+
+The parser must return the cues in ascending timestamp order even when
+a lyric line has several stamps. Copy the input path from your report and
+replay it with the built runner. The path below is from this example run.
+Use `campaign.exe` on Windows.
+
+[source,sh]
+----
+input=.roc-star/reports/24797-233485918/example-0.bin
+.macos/star/campaign --target=lrc-parse replay "$input" --agent
+.macos/star/campaign --target=lrc-parse retain "$input" \
+  --name reversed-cues --output retained
+----
+
+Replay reports the same crash. For a new input found during a campaign,
+`retain` copies the witness and prints a `Fuzz.saved` declaration to add
+to the target's `examples`. This witness is already covered by the
+`timed` example. Restore the comparator and rerun
+`roc run macos star --check lrc-parse` to confirm it passes. The built
+runner also offers `minimize` to shrink a witness.
+
+Run `roc run macos star --growth` to see how the cost of
+`Lyrics.from_lrc` changes as its input grows. In `perf.roc`, the workload's
+`setup` builds input before measurement, `run` calls the parser, and
+`max_growth: Linear` declares the ceiling. The `expect` tests verify that
+the smallest and largest inputs have the stated sizes and produce the
+expected cues. One Apple silicon run measured the following.
+
+[cols="1,1,1",options="header"]
+|===
+| LRC bytes | Median time (µs) | Median retired instructions
+| 1,024 | 21.0 | 260,968
+| 2,048 | 39.8 | 516,530
+| 4,096 | 80.2 | 1,028,517
+| 8,192 | 157.9 | 2,053,163
+| 16,384 | 335.3 | 4,250,176
+|===
+
+The instruction count roughly doubles with each doubling of input. The
+gate judges retired instructions where available and wall time elsewhere.
+It fails when the growth clearly exceeds the declared ceiling. An
+inconclusive fit is reported as not judged.
+
+For an SQLite report, call the built suite directly. For example, after
+`--growth` builds `measure` on Apple silicon or Linux x64, run these
+commands to write a report and open its browser view.
+
+[source,sh]
+----
+.macos/star/measure suite --db=results.sqlite
+.macos/star/measure serve results.sqlite
+----
+
+See the https://lukewilliamboswell.github.io/roc-star/[roc-star manual]
+for reporting, replay and profiling options.
+
+[specs="tests/apps/surface/tests/specs/av-sync.scm"]
+[#av-sync]
+== Measure audio/visual sync
+
+A visualization should move with what the listener hears. The platform
+measures it end to end. Music's Sync Test plays
+`assets/sync-test.wav`, a 5 ms burst every 500 ms, through a preset that
+flashes with the level. The host times each click as it is heard and each
+flash as it reaches the screen.
+
+* *Heard*: the render time stamp of the buffer that holds the click's first
+  sample (its host time, from the measuring tap's render notification), plus
+  the click's place in that buffer at the source's rate, plus the output's
+  latency (`latency_ms`: Core Audio's device and stream latency).
+* *Seen*: the presented time (`CAMetalDrawable.addPresentedHandler`) of the
+  first frame presented at or after the first frame whose `audio.level`
+  reaches 0.5. Core Graphics has no presented time, so its frames count as
+  seen at their display-link target.
+
+The offset is seen less heard. The platform's `tests/apps/surface` fixture
+uses the same track in `tests/fixtures/sync-clicks.wav`. Its spec measures
+the offset on the real clock, so it
+runs only with `ROC_AV_TIMING=1`, and is not run beyond `(require-av-timing)`
+otherwise:
+
+[source,scheme]
+----
+(test "av-sync"
+  (steps
+    (require-av-timing)
+    (require-metal)
+    (renderer metal)
+    (frame-clock display)
+    (choose "Gallery")
+    (choose "Sync Test")
+    (files "tests/fixtures/sync-clicks.wav")
+    (await-work)
+    (mark-av-timing)
+    (wait 6000)
+    (expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15 :matched-at-least 10)
+    (expect-frame-pacing :dropped-at-most 6 :p99-at-most 25)))
+----
+
+To inspect the same run in a capture, add `--observe` and read
+`roc run macos observe CAPTURE frames`. The
+xref:observatory.adoc#check-frame-pacing[frame pacing report] shows draw,
+GPU and presentation timings. The xref:captures.adoc#capture-frames[audio
+clicks] table gives each timed onset and the latency used to estimate when
+it was heard.
+
+An app run with `ROC_AV_TIMING=1` (no spec) prints the same report on
+standard error every five seconds: the clicks and flashes matched, the
+offsets' mean, 95th percentile and extremes, every offset, the output
+(its name and each part of its latency), how far behind its window's
+centre each frame was seen, how far behind its display-link target each
+frame was presented, and the frame pacing and GPU time. `ROC_AUDIO_DEVICE`
+plays to another output, to measure it there. A measurement says what the
+system reports; only a camera and a speaker can say what a person sees and
+hears, so a release is also checked by eye
+(xref:releasing.adoc#av-sync-by-hand[Audio/visual sync by hand]).

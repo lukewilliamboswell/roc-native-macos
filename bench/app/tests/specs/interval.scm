@@ -1,0 +1,31 @@
+; Each interval writes three rows of a windowed list.
+(test "interval"
+  (setup
+    (local-storage "bench-scenario" "list")
+    (sizes "bench-size" 1000 8000 64000))
+  (limits
+    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+  (steps
+    (toggle (checkbox "Tick"))
+    (expect-growth constant)
+    (expect-interval 100 1)
+    (mark-metrics)
+    (tick-interval 100)
+    (tick-interval 100)
+    (tick-interval 100)
+    (tick-interval 100)
+    (tick-interval 100)
+    (expect-growth constant)
+    (expect-visible (text "Item 0 is 5"))
+    (expect-visible (text "Item 2 is 5"))
+    (expect-visible (text "Item 3"))
+    (expect-metric-delta turns 5)
+    (expect-metric-delta rows_created 0)
+    (expect-metric-delta-at-most rows_updated 15)
+    (expect-metric-delta-at-most derived_calls_into_roc 80)
+    (expect-metric-delta-at-most patches_emitted 30)
+    ; TODO(slow-lambda-sets)
+    (expect-allocations-at-most :dev 342)
+    (toggle (checkbox "Tick"))
+    (expect-growth constant)
+    (expect-interval 100 0)))

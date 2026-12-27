@@ -1,0 +1,30 @@
+; Unmount and mount every row again.
+(test "churn"
+  (setup
+    (local-storage "bench-scenario" "churn")
+    (sizes "bench-size" 24 72 192))
+  (limits
+    (event 2 :whole-turn 11 :fix "UPSTREAM_COMPILER_BUGS.md#appkit-measures-a-new-control-before-its-app-can-ask")
+    (event 4 :whole-turn 11 :fix "UPSTREAM_COMPILER_BUGS.md#appkit-measures-a-new-control-before-its-app-can-ask")
+    (growth 6 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+  (steps
+    (expect-growth linear)
+    (expect-visible (text "Item 11"))
+    (click (button "Toggle"))
+    (expect-growth linear)
+    (expect-visible (text "Rows hidden"))
+    (expect-absent (text "Item 11"))
+    (click (button "Toggle"))
+    (expect-growth linear)
+    (expect-visible (text "Item 11"))
+    (expect-absent (text "Rows hidden"))
+    (click (button "Toggle"))
+    (expect-growth linear)
+    (expect-visible (text "Rows hidden"))
+    (click (button "Toggle"))
+    (expect-growth linear)
+    (expect-visible (text "Item 11"))
+    (click (button "Change one"))
+    (expect-growth constant)
+    (expect-visible (text "Item 0 is 1"))
+    (expect-checked (checkbox "Keep" 1) true)))

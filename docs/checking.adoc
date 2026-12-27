@@ -1,0 +1,703 @@
+= Test and check a change
+:form: how-to
+:audience: contributor
+
+Contributors can follow these steps to drive an app unattended, write
+its specs and demos, check pure Roc and test the Swift host.
+
+[stage=models]
+[#check-a-pull-request]
+== Check a pull request
+
+Run the full gate from the checkout. CI runs it when the pull request has
+the `deep` label (xref:conventions.adoc#the-check-gate[The check gate]).
+
+[source,sh]
+----
+blueprint run check
+----
+
+While you are still working, run the smoke tier for quick feedback. Name
+stages after `--smoke` to run just those.
+
+[source,sh]
+----
+blueprint run check -- --smoke
+blueprint run check -- --smoke host-tests fixtures
+----
+
+The expensive checks have their own flag. Use it when you change how work
+grows, or how threads share state.
+
+[source,sh]
+----
+blueprint run check -- --bench
+blueprint run check -- --bench star
+----
+
+A stage that runs apps also runs `build` first, and is skipped if that
+fails. A smoke run is not the gate. Read the list at its end to see what it left
+out. The table above that list shows where the time went.
+
+For an individual check, pass its name after `--`. See
+xref:conventions.adoc#the-check-gate[The check gate] for the full list.
+The driven Counter capture checks run loop passes.
+Follow xref:releasing.adoc#input-latency-by-hand[Input latency] to
+check the path that starts with a live AppKit event.
+
+[stage=examples]
+[#read-a-failed-capture-check]
+== Read a failed capture check
+
+Read the app, the spec and what failed. For example,
+a regression can produce a line like this one.
+
+[source,text]
+----
+examples: examples/counter/tests/specs/increment.scm: work at event 3: attr-apply 320 of 256, mostly per-node (1 changed nodes)
+----
+
+Its recording is `build/observatory/<app>+<spec>.db`, with `+` for each `/`.
+Open the file before rerunning a spec stage. The next run clears
+`build/observatory/`. From the checkout, inspect the capture's health
+first, then list the failing rules and the work at each sync.
+
+// cli: observe
+[source,sh]
+----
+db=build/observatory/examples+counter+increment.db
+roc run macos observe "$db" health
+roc run macos observe --judge "$db" examples/counter/tests/specs/increment.scm
+roc run macos observe "$db" syncs
+----
+
+For a `work` finding, find its turn in `syncs` and compare the named
+operation with the number of changed nodes. When worker jobs ended in another
+way than expected, check their outcomes against the spec's xref:specs.adoc#expect-jobs[`expect-jobs`].
+
+A failure that names a freeze, a new miss, a slower turn or more work comes
+from the `findings` query and from `compare`, which an app author uses too.
+What other programs took from the processor is not counted, so running the spec
+again on a quiet Mac gives the same answer.
+
+// cli: observe
+[source,sh]
+----
+roc run macos observe "$db" findings
+roc run macos observe EARLIER compare "$db"
+----
+
+`EARLIER` is the recording of the same name in the directory the run printed.
+The rows whose `verdict` is `fails` are the ones to look at. Find the cause and
+fix it.
+
+* When a freeze waits for work that is already planned, or for a fix in another
+  project, accept it with a xref:specs.adoc#limits[limit] that names the fix.
+  "It is a stress test" is no reason: find what makes it slow and plan that.
+* When you meant a count to rise,
+  xref:conventions.adoc#one-system-for-recordings[keep the set] of your commit.
+* When a query failed or its evidence is not complete, the recording says
+  nothing. Look at `health` and record it again.
+
+To repeat just the Counter checks after a fix, run this from the checkout.
+
+[source,sh]
+----
+EXAMPLES=counter blueprint run check -- examples
+----
+
+[specs="examples/todos/tests/specs/add-toggle-filter.scm, tests/apps/http/tests/specs/answer.scm"]
+[#driving-an-app]
+== Drive an app
+
+A spec drives the real controls through the same action methods AppKit
+calls. Its steps and the `ROC_*` variables are app-author material, listed
+in xref:specs.adoc#steps[Steps] and
+xref:tool.adoc#environment-variables[Environment variables]; when the host's
+steps or variables change, update the corresponding reference. To drive an example built in
+a checkout by hand, pipe the output of `scripts/lower_spec.roc` into the
+built app with `--spec DIR`. Use `(live-effects)` to run requests and timers
+for real.
+
+[source,sh]
+----
+roc-stable scripts/lower_spec.roc -- '(test "t" (steps (fill (text-field) "Buy milk") (submit (text-field)) (expect-dump _)))' |
+  ./examples/todos/todos --spec examples/todos
+roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (fill (text-field) "https://example.com") (submit (text-field)) (wait 3000) (expect-dump _)))' |
+  ROC_TRACE=1 ./tests/apps/http/http --spec tests/apps/http
+----
+
+The run prints each expectation's observation on standard output (`@3 obs`,
+then its lines).
+
+The `pins` stage checks the host, tool and scripts for extra recorder
+switches and wall-clock duration measurements. The `bench` stage records
+a short sweep over the bench's grid and compares each operation's printed median, 95th
+percentile and maximum against the capture's ticks. It also compares the
+trace's turn times and byte counts with the turn rows.
+
+To verify a development bundle's reload by hand, start the To-Do app
+with `roc run macos dev --bundle`, add a distinctive to-do, and press
+Command-R. The terminal should report a new native build and the new
+window should still list your to-do. Remove that to-do when done.
+
+[specs="examples/counter/tests/specs/increment.scm"]
+[#specs]
+== Write and check specs
+
+Every example, fixture app and bench keeps its tests as an app does, under
+`tests/`: its specs in `tests/specs/<name>.scm`
+(xref:test.adoc#test-an-app[Test an app]), the files they open or drop in
+`tests/fixtures/`, named relative to the example, and its
+roc-star suites in `tests/star/`. Every example has at least one
+test spec that `Spec.portable` accepts. `blueprint run examples` runs each spec from the example's
+directory against the app, which it builds first (`EXAMPLES="todos mandelbrot"`
+runs only those examples'), with a 120-second deadline. A new example needs a spec:
+write it with `(expect-dump _)` where a dump helps, run
+`blueprint run examples -- --update`, and review the dumps it wrote before
+committing them. The `specs` stage of `check` parses every spec, on any
+system. The examples' specs and an app's (`roc run macos test`) are run by the
+same modules, `cli/Spec.roc` and `cli/SpecRun.roc`, which the scripts copy
+byte for byte, so `roc run macos test` in an example's directory runs the
+same specs.
+
+Use `Spec.portable` before lowering a spec for a runner that compares
+each captured byte. It keeps actions and equality checks, such as finds,
+dumps and pending requests. It drops heap and work metrics, audio/visual
+timing bounds and probes with a positive tolerance. It rejects a Metal
+prerequisite, renderer selection based on the Mac, the display clock,
+live effects and steps that need `ROC_AV_TIMING` or `ROC_BENCH`. It also
+rejects steps that print machine-specific diagnostics.
+
+The examples ZIP carries `spec.json`. It lists the release's bundle URLs
+and a case for every portable test spec, with arguments, lowered steps on
+standard input, expected stdout and stderr, and the exit code. When recording,
+`Spec.judge` checks the observations against the spec before the release script
+saves the output. Each example needs at least one portable test so the
+suite exercises every app. The workflow writes the ZIP once after recording,
+then replays those same bytes on Apple silicon and Intel with `release-package`.
+The shared nightly runner can replay the same archive with a newer compiler.
+Fixtures stay in their workflow artifact and exercise platform features
+through the separate release tests on the pinned compiler.
+
+An app that exists only for the checks is a fixture. Put it in
+`tests/apps/<name>/` with the same layout and at least one test spec.
+The ordinary build builds these apps alongside the examples. Their root
+modules name `../../../../platform/main.roc`. For the assets fixture,
+the executable is `tests/apps/assets/assets-fixture` because `assets/`
+already holds its images. Fixtures have no demos or README tiles.
+
+Run `blueprint run check -- fixtures` for all their specs. Set
+`FIXTURES="audio surface"` to select just those apps. An unknown name or
+an app with no test specs fails the stage. Record changes with
+`blueprint run check -- fixtures --update` and review the dumps.
+
+A spec with `(live-effects tcp)` talks to `tests/tool/tcp_server.zig` on
+`127.0.0.1`, at the ports 47017 to 47032. The first line of a connection says what the server does. The
+stages build and start it when they run such a spec. If another process has one of the
+ports, such as the same stage in another checkout, they name it, wait for up to five
+minutes and then fail. To run one by hand, start `build/tcp-server` in
+another terminal. It ends when its input does.
+
+Over TLS it talks to `tests/tool/tls_server.py`, at port 47033, which sends back what
+comes. The stages start both servers for each of these specs, so all of them need
+`python3`. The certificates are in `tests/apps/tcp/tests/fixtures`, and
+`tests/tool/tls_certificates.sh` makes them again. They are valid until June 2049, except
+the one that has to be expired. `server-key.pem` there is a private key on purpose. It is
+for these checks alone: its certificate is for `localhost`, and only the test root vouches
+for that, which no Mac trusts. The keys of the test root and its intermediate were not kept.
+
+A fixture used only to test build options belongs under `tests/matrix/`.
+Only the `matrix` stage builds and runs `tests/matrix/arith`.
+Use `blueprint run check -- matrix --update` to record its dumps.
+
+[stage=star]
+[#check-pure-roc]
+== Check pure Roc with roc-star
+
+Put a repository suite in `tests/star/<family>/`, with `correctness.roc`
+for properties, `perf.roc` for workloads and `fixed.roc` for a property whose
+work is the same whatever its input is, such as a check of what each builder
+costs. The package header reader in
+`scripts`, the release suite validator in `release`, the date type check in `packages`,
+and the window and split word checks in `collections` have no performance workloads.
+The `controls` family checks choice keys and whole numbers and measures the
+cost of encoding labels and looking up the last key. The date type check passes
+dates made by an app to `DateProbe`, which only the staged test package
+exposes. Its argument and return types use the platform's roc-time pin. Start with the existing
+`spec` and `tool` families. An example's suites belong in its
+`tests/star/` and import its pure `logic/` package. See Music's
+xref:test.adoc#fuzz-the-logic[correctness and growth walkthrough].
+
+Import pure tool and script modules through `cli/test.roc` and
+`scripts/src/test.roc`. For a pure platform module, run
+`blueprint run prepare-star` and import from the staged
+`build/star/platform/test.roc`. The task copies the platform modules
+and substitutes `tests/star/host/Hosted.roc`, whose calls crash if the
+suite reaches a macOS effect. Use app specs for behaviour that needs
+AppKit. The runner finds each family and example by its folder, and a folder
+without `correctness.roc` is an error. Use the roc-star release pinned in
+`Blueprint.roc`.
+
+[source,sh]
+----
+blueprint run test-star
+blueprint run check -- star
+blueprint run bench-star
+----
+
+The first two commands run the same suite gate. It checks and tests
+every suite, then on a supported architecture runs seed 1 with 10,000
+inputs per property and checks each workload with
+`bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent`.
+Intel Macs run only `roc check` and `roc test`. Give each workload
+`expect` tests that verify its input scale and result on every system.
+
+A smoke run has no random inputs. It checks and tests every suite, replays
+each property's fixed cases, its `examples`, and explores each model. For that
+it builds the suites with `--opt=dev`, in a fraction of the time that a program
+with coverage instrumentation takes. So every property needs at least one fixed
+case, and the run names one that has none. When a campaign finds a fault, add
+its input to `examples` with the fix, and every later smoke run replays it.
+A property in `fixed.roc` runs only there, once, in the smoke run and the full
+gate, and no campaign repeats it. The third command runs longer CPU and
+allocation profiles.
+
+Each suite's corpus and reports are in `build/star/<suite>/.roc-star/`. A
+property that passed keeps its `report.json`, `summary.md` and `run.log`, and a
+model search keeps its database. A property that failed also keeps the inputs
+and recordings that replay it, and the failure names the folder. The next
+campaign of the suite removes the reports of the last one. The fixed cases of a
+smoke run report to `build/star/<suite>/cases/` in the same way. Only one run
+uses these folders at a time, and a second one waits for it.
+
+[stage=scripts]
+[#demos]
+== Record a demo
+
+The README's tiles, `docs/images/<example>.gif`, are recorded from the
+built examples. An example's demo is its one spec written `(demo "name" …)`
+in place of `(test "name" …)`, conventionally `tests/specs/demo.scm`.
+Use the usual steps except `screenshot`, which is for tests only. Use
+`(live-effects)` to let timers tick and requests go
+out in real time, paced with `wait` so a person can follow it.
+`roc run macos test`, `blueprint run examples` and the release's tests skip
+every `(demo …)` (`SpecRun.is_demo!`), the `specs` stage parses it with the
+rest, and `scripts/record_demos.roc` finds it by the same rule and runs it
+from the example's directory, as a spec runs.
+Follow the example’s manual walkthrough when recording its demo. Use
+local fixtures for the inputs and avoid showing the recorder’s paths.
+Build the examples with `blueprint run build` before recording.
+
+[source,sh]
+----
+roc-stable scripts/record_demos.roc                   # every example with a demo
+roc-stable scripts/record_demos.roc -- counter todos  # the named ones
+----
+
+The host captures its content view every 100 ms,
+so windows in front of it stay out of the recording. No Screen Recording
+permission is needed. A window has the scheme that its app gives it. The others
+look as the Mac does, so the script refuses to run while the Mac is dark. The script reads the PNGs and their durations from
+`build/demos/<example>/`. It uses ffmpeg to scale the frames to 400
+pixels wide, pad shorter frames and write a looping GIF with one palette.
+For the host's own GIF without ffmpeg, add `--native` after `--`. Either
+way, the script replaces a tile only if it is below 400 KB.
+
+For Release Explorer the script serves only `examples/release-explorer/tests/fixtures/`
+at `http://127.0.0.1:8737/`. A separate build in `build/record-release-explorer/`
+uses the recording configuration and can reach only that local server.
+Leave port 8737 free while recording. Checksum compares
+its own sample downloads with a sum list. Music renders its song offline so the
+machine stays silent. Review each GIF before committing it. To record
+an app outside the checkout, follow
+xref:test.adoc#record-a-demo[Record a demo].
+
+[stage=bench]
+[#watch-a-budget]
+== Watch a running app's budget
+
+Start the app with `roc run macos dev`. A pass after mount gets at
+least 256 operations of each judged kind, or 16 for each node that the
+update changes or removes if that is larger. The host judges view creation and
+removal, attribute writes, refresh, arrangement, fitting measurements, the
+views that those measure, window resizes, list and row reloads, and row
+materialization. It judges only work. `findings` judges time.
+
+Attribute writes get 8 for each node, not 16. The healthy update that
+writes most for each node, in this repository's specs, needs about 4. So
+twice the usual work passes, and an update that writes every attribute
+three times does not.
+
+A list builds the nodes of a row when it first shows the row. They count as
+changed then, once in the life of the row, in the update that builds them.
+A list that gives its rows new views again and again gets nothing more for
+it. Rows built between updates, as while the user scrolls, count in the next
+update, because their attribute writes are charged there too.
+
+The menu of an element or a button makes its items each time it opens. They count
+as changed in the next update, which `menu-item-insert` is charged to.
+
+One change can lay out a whole window, so AppKit's own work has an
+allowance that follows the window. `constraint-pass` gets 256, plus 1 for
+each view the window holds or that the update removes, because the host places
+its views without constraints. `size-request` gets
+16 for each changed or removed node, at least 256, plus 4 for each of those
+views, because views ask for a size when they change and when they leave.
+Toolbar items count as views. The 16 is what every other judged counter
+except attribute writes gets for a changed or removed node. The 4 is what a
+new toolbar needs, whose items AppKit lays out. A control that never settles
+repeats this work thousands of times and goes far past both.
+
+The closest healthy update is a new toolbar, in
+`tests/apps/menus/tests/specs/toolbar.scm`, with 285 of 304 size
+requests. If a check reports it on another macOS version, look at AppKit
+first: AppKit lays out the toolbar's items, and its own count can differ.
+
+Run `blueprint run check -- bench` to exercise the bench's
+`wasteful` scenario. To inspect its warning, run these commands
+from the repository root.
+
+[source,shell]
+----
+cd bench/app
+roc run macos test --skip-expects --specs tests/specs/sentry --observe=sentry wasteful
+roc run macos observe .macos/specs/wasteful/observatory.db syncs
+----
+
+Find the `attr-apply` row with a value of 320. The benchmark repeats
+a paint-only write without forcing another layout. The `examples`
+stage checks that Counter's ordinary increments stay within the work
+allowance. This is a count of operations per changed node, so a slow
+machine gets the same result. See
+xref:captures.adoc#capture-findings[Budget findings].
+
+[stage=examples]
+[#check-instruments]
+== Check the Instruments timeline
+
+The `examples` stage drives Counter with a paired capture and with
+`signposts,to=none`. The host tests check the interval pairs, including
+a worker fault. Only a listening instrument can verify the trace.
+
+. Follow xref:observatory.adoc#profile-with-instruments[Profile with Instruments]
+  in Music with Instruments recording before you press *Play*.
+. Check that `turn`, `sync` and `frame` intervals close on the main
+  thread and that *Export…* produces a complete `job` on a worker.
+  Check that the messages contain only numbers with fixed field names.
+. Match the `id` of a `turn` interval to its row in the capture. Compare
+  the node and handler as well. Repeat with `signposts,to=none` and
+  check that intervals still appear and the tool prints no capture path.
+
+[stage=host-tests]
+[#testing-the-host]
+== Testing the host
+
+A change to host behaviour that an app spec cannot reach needs a unit
+test. Run the same stage as the gate without a window or a Roc app.
+The Blueprint task also lists cases and selects them by substring.
+Listing, filtering and model replay use the plain build by default.
+
+[source,sh]
+----
+blueprint run check -- host-tests
+blueprint run test-host -- --list
+blueprint run test-host -- --filter HandleTable
+blueprint run test-host -- --sanitize thread
+blueprint run test-host -- --bench
+----
+
+Put the cases for a subject in `host/tests/<Subject>Tests.swift`.
+Give the file an enum of the same name with `static let cases: [Case]`
+and name each case `Suite.case`. Use `try check` for assertions. Keep
+recorded bytes under `host/tests/corpus/` with their origin. The script
+discovers suites in the flat test directory, generates
+`Cases.swift` in each build's directory, and compiles the host's modules
+and the tests with the pinned Xcode and Zig. Import the module a test needs
+with `@testable import`, which also opens its internal declarations.
+List a suite that needs only `HostCore` in `HostModules.core_suites`, and one
+that also needs only `HostObserve` in `HostModules.observe_suites`. Each list
+is a test module of its own. The other suites are in `HostTests`.
+
+Give a case `process: .own` when it changes what lasts as long as the process,
+such as an environment variable or a class's methods, or when it waits for
+AppKit to open or close a native sheet or a file panel, which nothing can make
+quicker. A case with a `fatalMessage` gets such a process too. The runner runs
+several of them at once, beside a few processes that divide the other cases, so
+a case can't rely on an earlier one. The limits apply to each case alone. To
+debug a case in one process, start the runner with `--case Suite.case`.
+
+A test that walks through random steps names what it reached in a `Coverage`,
+and requires every action and refusal of its model. Then a shorter walk that
+misses one fails. A run ends with its ten slowest cases.
+
+Join commands into one batch with `commandBatch` instead of a long chain of
+`+`, which the compiler takes seconds to check. The full plain run also
+runs `zig build test` against the C interface for the current architecture.
+One of its tests stops jobs while they wake, and sends stop signals to code that
+none may end. On arm64 the run also builds the jobs in `tests/switch`, which are
+Roc code, and has them give way in the middle of their instructions. Their answers
+and allocations must stay the same.
+
+`--bench` runs only the longer of these. It stops jobs in 500 rounds of races in
+place of 100, with 20,000 signals in place of 500. It counts the signals that the
+jobs' threads take, not those that it sends. It has C jobs give way
+200,000 times in place of 500, and Roc jobs 20,000 times in place of 500. It builds
+the Roc jobs as an app ships too, and also with Roc's interpreter, where no job may give way.
+
+The test runner replaces the app's
+`Main.swift` and a C stub provides the engine entry points. Sanitizer
+instrumentation and runtimes are confined to these test executables.
+
+The tests compile file by file. After an edit the Swift driver compiles
+only the files that the change reaches, from its records in each build's
+`objects/` directory. A change to a type's members also compiles the files
+of other modules that use the type. A new top-level declaration or extension
+compiles every file that imports its module. A new compiler, option, header or source file starts
+the records of its module again. The records hold the checkout's path, so a
+checkout that was copied or moved with its `build/` starts them all again. Every run of the whole suite also
+checks that each module can import the modules that `HostModules.roc` lists
+for it and no others. The full gate always compiles from clean, or uses a
+runner that was compiled from clean with the same inputs, so older records
+cannot decide it.
+
+The gate runs three executables under `build/host-tests/`. The `plain`
+build checks ordinary behaviour and includes every case. The `tsan`
+build finds inconsistent synchronization, such as two threads racing
+to update a list's reference count. The `asan` build detects invalid
+memory access, such as a buffer overrun or use after free. Both
+sanitizers use the runtimes supplied with the pinned Xcode and stop on
+the first report. To run one build, use `--sanitize none`, `--sanitize thread`
+or `--sanitize address` with `test-host` or `scripts/host_tests.roc --`.
+
+Mark a case using a signal-handler `_longjmp` (including SIGUSR1 or
+SIGUSR2 preemption) with `sanitizerSkip: .signalHandlerLongJump`. The Thread
+Sanitizer build skips it, because that sanitizer holds a signal until the
+program's next call that it intercepts, and a loop in Roc's code makes none. So
+no sanitizer checks for data races the jump out of such a loop, or what the
+handler reads before it: the table of the threads that run jobs, and the list of
+the code that `roc main.roc` generated. zio registers each coroutine stack with
+Thread Sanitizer. It does not tell Address Sanitizer, which checks the
+memory that a coroutine uses all the same. A jump out of a guarded call
+leaves the marks of the frames that it skipped, so `WorkerThread` clears them
+in that build. The worker tests run in all three builds.
+
+Mark a case that needs a new object at the address of a freed one with
+`sanitizerSkip: .reusedAddress`. Only the Address Sanitizer build skips it.
+
+lldb stops at every signal. Before you continue an app that stops worker jobs, or
+whose jobs give way after a slice, run
+`process handle SIGUSR1 SIGILL -s false -n false -p true`. A job that goes on after
+a slice also executes an instruction that no processor has. To let that pass, run
+`settings set platform.plugin.darwin.ignored-exceptions EXC_BAD_INSTRUCTION` before you
+start the app. A real fault of that kind then ends the app with the host's report and does not
+stop in lldb.
+
+In a Thread Sanitizer report, compare the first host frame in each
+access stack to find the two operations on the same address, then use
+the thread creation stacks to see who owns them and where to synchronize.
+In an Address Sanitizer report, compare the access stack to the
+allocation and deallocation stacks to find the object's intended bounds
+or lifetime.
+
+A case, or a replayed trace, that runs for more than two minutes ends the
+run as a failure. The runner names it and prints a stack sample of every
+thread, so the log shows where the case is stuck. A thread of its own keeps
+the time, so this also works when the main thread never returns.
+
+AppKit follows a mouse press until the release. A case that calls `mouseDown`
+posts the `.leftMouseUp` first, because nothing can post it while AppKit waits.
+If AppKit has followed a press for a second, the runner sends the release itself
+and fails the case.
+
+For a call that must stop the host, give the case a `fatalMessage`.
+The runner starts itself with `--case Suite.case` and disables alerts in
+both processes. The child must exit 1 within ten seconds and write a
+`roc-native-macos:` diagnostic containing that message to standard error.
+A crash, timeout, normal return or sanitizer report fails the test. Run
+`build/host-tests/plain/runner --case Suite.case` from the checkout root
+to inspect that child directly.
+
+[stage=models]
+[#model-the-hosts-state-machines]
+== Model the host's state machines
+
+When a change lets actions happen in different orders, write down which
+orders are safe before changing the host. For example, Roc can release a
+file handle while the host still needs it for the rest of the turn.
+`models/handle_table.qnt` checks when its slot can be reused.
+
+. Name the Swift type and source file at the top of `models/<name>.qnt`.
+  Put the types, size constants, state, helpers and initial state in
+  `<name>_rules`. Make a second module `<name>` that imports the rules
+  with small bounds. The handle model uses three slots to make full
+  tables and stale tokens easy to reach. If a capture projects just
+  part of a machine, put the common state and actions in a separate
+  module. For example, `service_requests_rules` maps a denied request
+  to one slot of `service_requests_machine` with room for one posted
+  frame. A native request trace checks the same id at
+  delivery, including producer rows that can arrive after cancellation.
+  `SITES` and `POSTED_BOUND` start both snapshot shapes. The denial snapshot keeps the
+  request id and the number of effects issued before it.
+  Each transition checks the original id. A terminal
+  response or a cancellation must end the trace.
+. Give each transition the name of the method it drives. Within
+  `step`, call one action per branch of `any` and bind its inputs with
+  `nondet` choices named after its parameters. Quint's `--mbt` records
+  the action in `mbt::actionTaken` and the choices in
+  `mbt::nondetPicks`. Keep the state small enough to compare to Swift
+  after each step. When an action is disabled, Quint retries every
+  combination of its choices. With several choices or a large set, test
+  the part of the action's guard that needs none of them first, as in
+  `all { guard, { nondet … } }`.
+. Combine the safety rules in `allInvariants`. Add deterministic
+  witnesses as `run …Test` and repeat those sequences in Swift. The
+  witnesses exercise specific cases even when a random run misses them.
+. Add the replay driver in `host/tests/<Name>ModelTests.swift`. Use
+  `ItfTrace` to read the Informal Trace Format (ITF), apply the choices to
+  the Swift type and compare its state and response to each model state.
+  Register the driver with the trace runner. Add a seeded walk at the
+  host's real bounds. If the type cannot be driven in isolation yet,
+  register it as `.witnessOnly` in `host/tests/ItfTrace.swift`. Quint
+  still tests its witnesses and invariants. Replace that registration
+  before adding saved traces.
+
+. Parse the model with `blueprint run test-models -- parse <name>` and
+  commit `models/parsed/<name>.txt` with it. Do this after every edit of
+  the model. See <<parse-a-model>>.
+
+[mermaid]
+....
+flowchart LR
+    Rules["Quint model"] --> Gen["Generated ITF traces"]
+    Gen --> Replay["Compare with Swift"]
+    Host["Host run"] --> Capture["Recorded actions"]
+    Capture --> Validate["Check against Quint rules"]
+....
+
+The gate follows the first path. Reverse validation requires a capture
+of the actual order of a host run. Replaying a generated sequence on
+one thread cannot establish how the scheduler interleaves real threads.
+xref:conventions.adoc#the-models[The models] lists the coverage for each type.
+
+[source,sh]
+----
+blueprint run check -- models
+blueprint run test-models -- handle_table --seed 1
+blueprint run test-models -- --max-steps 40 --max-samples 20000 --n-traces 1000
+----
+
+The gate uses seed 1, 2,000 simulations of up to 40 steps and 100 saved
+outputs per model. It searches several models at once and replays their
+traces in several processes. For a quick look, give smaller counts, such as
+`--max-samples 20 --n-traces 10 --max-steps 20`.
+Each invocation replaces `build/quint-traces/`.
+
+A smoke run uses those counts. A run that has just built the Swift test runner
+for its host tests also replays in it, with `--built`. Every other run brings
+the runner up to date first. A run without a seed chooses one and prints it.
+
+The test scripts use macOS `lockf` to keep another run in this checkout
+from replacing traces or the Swift executable during replay.
+The *Deep check* workflow prints its seed so you can repeat its larger search.
+Quint's native evaluator runs the witnesses and the simulations. The first
+run downloads it to `quint-evaluator` under the Git directory and checks it
+against `models/evaluator.sha256`. Witnesses always use seed 1, so they
+repeat exactly. Use `--evaluator PATH` to select another
+one. A failure names the model, the witness or invariant, the step, the
+action and the line in the `.qnt` file.
+
+On a mismatch, read the model, trace file, step number and both states
+in the failure. Step zero is initialization. Save the failing
+`.itf.json` under `models/traces/<name>/` before rerunning. Commit it
+with the fix. Each replay checks these saved cases alongside new traces.
+
+[#parse-a-model]
+=== Parse a model
+
+Quint's parser needs Node.js, so the parsed form of each model is checked
+in under `models/parsed/`, and no check needs the parser. Each file holds the
+digest of the sources it was made from. A check fails when a source has
+changed since. Only someone who edits a model needs Node.js 18 or later and
+npm.
+
+[source,sh]
+----
+blueprint run test-models -- parse handle_table
+blueprint run test-models -- parse
+blueprint run test-models -- parse --check
+----
+
+The first command writes one model and the second writes all of them. The
+last compares them with a new parse and changes nothing. CI runs that
+comparison (`models.yml`) when something under `models/` changes, so a parsed
+form edited by hand cannot pass.
+
+[#validate-a-model-from-real-runs]
+=== Validate a model from real runs
+
+Keep the generated trace replay and witnesses for every model. Add capture
+validation when its state can change on a worker, queue or callback.
+Register the snapshot shape and action arguments in
+`scripts/src/CaptureModels.roc`. List each Quint constant by name in
+the order encoded at the front of a snapshot. The bindings stay fixed
+throughout an instance. Write `models/captures/<model>.qnt`, which maps each
+recorded action to its `capture_` action, and parse it with the model. Define `restore(state)` to initialise a window
+and `matches(state)` to compare the next host snapshot with the resulting
+Quint state.
+
+Record on the thread that makes the change, while holding the lock if the
+state has one. Record a crossing on both sides. The producer records its
+posted action before handing it over and the receiver records its delivered
+action when it takes effect. An audio render callback hands data to a
+draining thread through its ring. The draining thread records the post.
+Use integer arguments, with 0 and 1 for Boolean results. Take a snapshot
+before the first action and after every 200 steps. A checkpoint at the end
+of an instance can compare its shorter final window.
+
+For an observation of a file or socket, record the finding at the
+observing action. Keep the `env…` actions in simulation. Use a pure
+`observed` function to align the model's environment with the finding,
+limited to changes its environment actions can make. Write paired witnesses
+for the explicit environment step and the observed finding. For
+reference-counted resources, record each owner's release on its owner
+thread and derive the final close from the empty owner set.
+
+Build the host and apps first. Capture a real run with
+`ROC_HOST_OBSERVE=lossless,to=/path/to/run.db`, then check it from the
+repository root.
+
+[source,sh]
+----
+blueprint run test-models -- validate /path/to/run.db
+blueprint run test-models -- validate --from-seq 10000 --windows 3 /path/to/run.db
+----
+
+The validator reads the xref:captures.adoc#capture-transitions[transitions
+family] through system SQLite and runs each model instance with the
+pinned evaluator. The first command validates all windows.
+The second selects windows that contain a step at or after the given
+sequence. It orders them by their opening snapshot sequence across
+instances and validates up to three whole windows. Either recorder
+pressure mode can produce a complete transitions family. The reported
+drop count must agree with every transitions gap. Only gaps that start
+strictly after shutdown can be ignored.
+
+Use `--truncated` for an app crash with no transition losses before
+shutdown. This checks only windows with both snapshots and discards the
+open tail of each instance before decoding its actions.
+
+A refusal identifies the sequence, action or snapshot, thread and turn.
+The report gives the turn kind, node and handler when recorded. On the
+worker it gives the table instance, thread name and any job id.
+If the capture has a worker job row it also gives the task and outcome. Read
+the preceding ten transitions and inspect the evaluator's input
+at the path that ends the report under `build/model-validation/`. The action
+counts show the paths the run exercised. See
+xref:conventions.adoc#the-models[The models] for the machines that
+currently produce capture traces.
+
+The `models` gate validates at most 2,000 transitions per model, taking
+whole windows and reporting how many steps it skipped. The *Deep check* workflow
+validates the full spec and threaded captures. The bench's recordings reach
+the models through the gate, under the same limit.

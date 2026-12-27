@@ -1,0 +1,28 @@
+; Delete is for the people selected in the window in front. A card or a sheet in
+; front leaves the selected person alone.
+(test "delete-front"
+  (setup (database "book" "tests/fixtures/two.db"))
+  (steps
+    (await-work)
+    (activate (within (window "Contacts") (list-row "Zoe Young")))
+    (await-work)
+    (activate-window (window "Contacts"))
+    (select (within (window "Contacts") (list-row "Ada Bell")))
+    (await-work)
+    (activate-window (window "Zoe Young"))
+    (focus (within (window "Zoe Young") (button "Cancel")))
+    (press "Backspace" :heard false)
+    (activate-window (window "Contacts"))
+    (press "cmd+n" :heard true)
+    (focus (within (sheet "New Contact") (button "Cancel")))
+    (press "Backspace" :heard false)
+    (press "Escape")
+    (await-work)
+    (expect-visible (within (status-bar) (text "2 of 2")))
+    (focus (within (window "Contacts") (list "Contacts")))
+    (press "Backspace" :heard true)
+    (await-work)
+    (click (within (alert "Delete “Ada Bell”?") (button "Delete")))
+    (await-work)
+    (expect-visible (within (status-bar) (text "1 of 1")))
+    (expect-absent (within (window "Contacts") (list-row "Ada Bell")))))

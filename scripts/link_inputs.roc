@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-22-3350b1c",
+	roc: "0.1.0",
 }
 
 import cli.Cmd
@@ -11,6 +11,7 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/LinkInputs
+import src/Files
 import src/Tar
 
 ## The `link-inputs` task: the producer of the platform's external linker
@@ -130,9 +131,10 @@ stubs! = |dir| {
 fingerprint! : () => Try(Str, Str)
 fingerprint! = || {
 	compiler = LinkInputs.tooling_compiler(read!("Blueprint.roc")?) ? |_| "Blueprint.roc names no tooling compiler"
+	digests = Files.digests!(LinkInputs.inputs)?
 	var $files = []
 	for path in LinkInputs.inputs {
-		$files = $files.append({ path, sha256: sha256!(path)? })
+		$files = $files.append({ path, sha256: digests.get(path) ? |_| "${path} has no digest" })
 	}
 	text_path = "build/link-inputs-fingerprint.txt"
 	write!(text_path, LinkInputs.fingerprint_text(compiler, $files))?

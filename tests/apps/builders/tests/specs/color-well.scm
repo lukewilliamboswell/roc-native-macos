@@ -1,0 +1,55 @@
+(test "color-well"
+  (setup (local-storage "gallery-page" "color-wells"))
+  (steps
+    (expect-text (color-well 1) "34c759")
+    (expect-text (color-well "Minimal ink") "34c759")
+    (expect-dump (window :width 360 :height 168
+                   (vstack :views 1
+                     (vstack :views 5
+                       (wrap :lines 1
+                         (color-well "Standard ink" :value 34c759 :frame (0 0 38 24))
+                         (color-well "Minimal ink" :value 34c759 :frame (46 0 38 20)))
+                       (color-well "Disabled ink" :value 34c759 :enabled #f)
+                       (checkbox "Show expanded well" :checked #f)
+                       (text "RGB: 4281648985")
+                       (shortcut)))))
+    (expect-accessible (color-well "Standard ink") :role color-well :label "Standard ink" :enabled true)
+    (expect-accessible (color-well "Disabled ink") :role color-well :label "Disabled ink" :enabled false)
+    (expect-disabled (color-well "Disabled ink") true)
+    ; The expanded well adds a native Tab stop for its second picker control.
+    (expect-tab-order (color-well 1) (color-well 2) (checkbox "Show expanded well"))
+    (focus (color-well "Minimal ink"))
+    (press "Space")
+    (expect-text (color-well "Minimal ink") "34c759")
+    (pick (color-well "Standard ink") "FF9500")
+    (expect-focused (color-well "Minimal ink"))
+    (expect-text (color-well 2) "ff9500")
+    (expect-text (color-well "Disabled ink") "ff9500")
+    (expect-visible (text "RGB: 16749824"))
+    (pick (color-well 2) "0000ff")
+    (expect-accessible (color-well "Minimal ink") :value "rgb 0 0 1 1")
+    (toggle (checkbox "Show expanded well"))
+    (expect-text (color-well "Expanded ink") "0000ff")
+    (focus (color-well "Standard ink"))
+    (press "Tab")
+    (expect-focused (color-well "Minimal ink"))
+    (press "Tab")
+    (expect-focused (checkbox "Show expanded well"))
+    (press "Tab")
+    (expect-focused (color-well "Expanded ink"))
+    (press "Tab")
+    (expect-accessibility (window "builders" :enabled #f
+                            (scroll-area :enabled #f
+                              (color-well "Standard ink" :value "rgb 0 0 1 1")
+                              (color-well "Minimal ink" :value "rgb 0 0 1 1")
+                              (color-well "Disabled ink" :value "rgb 0 0 1 1" :enabled #f)
+                              (check-box "Show expanded well" :value 1)
+                              (color-well "Expanded ink" :value "rgb 0 0 1 1"
+                                (button "color picker" :focused #t))
+                              (static-text :value "RGB: 255"))))
+    (press "Tab")
+    (expect-focused (color-well "Standard ink"))
+    (focus (color-well "Expanded ink"))
+    (pick (color-well "Expanded ink") "112233")
+    (expect-focused (color-well "Expanded ink"))
+    (expect-text (color-well 1) "112233")))

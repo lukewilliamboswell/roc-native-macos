@@ -1,0 +1,114 @@
+= Declare what an app may do
+:form: how-to
+:audience: author
+
+App authors choose the optional services their app and its dependencies
+can use. Start with the smallest declaration that supports your app.
+
+[specs="tests/apps/http/tests/specs/denied.scm, tests/apps/http/tests/specs/after-denial.scm"]
+[#select-grants]
+== Select grants
+
+. Export `grants` beside `main` in your app header, keeping your platform
+  URL. Import `pf.Grants`. For an app like Counter, set
+  `grants = Grants.none`.
+. For HTTP, list each server the app contacts. Use a scheme, host and
+  optional port. Leave the path in the request. The HTTP fixture in `tests/apps/http` uses one
+  public origin, two local ones for tests and recordings, and one with plain HTTP.
++
+[source,roc]
+----
+include::../tests/apps/http/src/main.roc[tag=http-grants]
+----
+. Keep the `expect` with the declaration and run `roc test src/main.roc`.
+  You can check the list on any system. If the first origin has a trailing
+  slash, the app also stops at launch and identifies the entry.
++
+[listing]
+----
+grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an exact origin; write a scheme, a host and an optional port, such as "https://api.github.com"
+----
+. In the HTTP fixture enter `https://example.org/` and press Fetch. The app
+  displays the refusal through `Err(NotGranted)`. The host opens
+  no connection. Run `roc run macos test denied after-denial` in the
+  fixture to check this behavior and the next permitted request.
+. If your app declares background tasks, plays sound or opens a database, add
+  `Grants.workers`, `Grants.audio` or `Grants.sqlite` to the same `Grants.use` list.
+  For a server that speaks another protocol than HTTP, add `Grants.tcp` with its host
+  and port, `Exact("imap.example.com", 993)`. Admit every host at a port with
+  `AnyHostOn(993)` only when the person types the name of the server, and avoid
+  `AnyEndpoint`.
+  For another program of the Mac, add `Grants.cmd` with its whole path, such as
+  `/usr/sbin/spctl`, and never a shell.
+. If your app takes files from the user or saves one, with `Ui.file_button`,
+  `Ui.drop_zone`, `Ui.paste_files`, `Files.pick_files`, `Files.pick_folder` or `Files.save_file`, add `Grants.files`. Checksum lists it with the one
+  program that it starts:
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=signature-grant]
+----
+. If your app copies something itself, with `Clipboard`, add `Grants.clipboard`. Text fields
+  need no grant for Cut, Copy and Paste.
+. If your app posts notifications, add `Grants.notifications`. The person still decides in the dialog
+  of macOS. See xref:desktop.adoc#remind-the-person[Remind the person of something].
+. If your app opens links in other apps, add `Grants.open_urls` with their schemes, such as
+  `Grants.open_urls({ schemes: ["https"] })`. Add `Grants.open_files` only if it opens files in
+  other apps, because
+  xref:security.adoc#what-opening-a-file-can-do[opening a file can run it].
+. If your app prints, add `Grants.print`. The person still chooses in the print panel. See
+  xref:desktop.adoc#print-a-document[Print a document].
+. Restart the app after changing the list.
+
+See xref:security.adoc#what-a-grant-hands-over[What each grant hands over] before you add one,
+xref:services.adoc#grants[Grants] for the rules and
+xref:architecture-services.adoc#grant-sealing[How the host seals grants]
+for the launch sequence and how it affects the executable.
+
+[specs="tests/apps/http/tests/specs/denied.scm"]
+[#plain-http]
+== Reach a server over plain HTTP
+
+Prefer `https://`. Some devices, such as printers, have only `http://`. macOS refuses that from an
+app bundle unless the bundle names the host.
+
+. List the origin in `Grants.http`, such as `http://printer.example.com`.
+. List its host in `macos.json`, without the scheme and port:
++
+[source,json]
+----
+{ "insecure_http_hosts": ["printer.example.com", "192.168.1.20"] }
+----
+. Run `roc run macos dev` or `roc run macos test`. If a host is missing, the app stops as a bundle
+  would, and says which line to add:
++
+[source,text]
+----
+Grants.http lists http://printer.example.com, which macOS refuses in an app bundle. Add "printer.example.com" to insecure_http_hosts in macos.json.
+----
+
+These hosts need no entry: `localhost`, addresses that begin with `127.`, names without a dot such as `printer`, and names
+that end in `.local`. A host in the list that the app has no grant for changes nothing, because the
+grant still decides. Requests to a listed host can be read and changed on the way, so send no secrets.
+
+App Store review asks for a reason for each such host.
+
+[specs="tests/apps/http/tests/specs/denied.scm"]
+[#local-network]
+== Reach a device on the local network
+
+macOS asks the person before a packaged app may use the local network.
+
+. Say what for, in `macos.json`:
++
+[source,json]
+----
+{ "local_network": "Finds the label printer on your network." }
+----
+. Package the app, start it from Finder and connect to the device. `dev` can't show the question,
+  because macOS lets a program that starts from Terminal use the local network without asking.
+  `dev` prints a line when the grants name an address of a local network, or a `.local` name, and the text is missing. With
+  `AnyHostOn` or `AnyEndpoint` it can't know, so add the text yourself if the app may reach such a device.
+
+macOS remembers the answer by the app's signature. An ad hoc signature is new with each build, so
+macOS may ask again or mix up the answers. Sign with a xref:ship.adoc[Developer ID] for an answer that stays.

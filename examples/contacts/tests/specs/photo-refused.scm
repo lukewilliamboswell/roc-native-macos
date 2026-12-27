@@ -1,0 +1,25 @@
+; A file that is no picture leaves the photo that was there, also one that is not saved yet.
+(test "photo-refused"
+  (setup (worker-pool 1) (database "book" "tests/fixtures/one.db"))
+  (steps
+    (await-work)
+    (select (list-row "Ada A. Liskov"))
+    (await-work)
+    (click (button "Edit"))
+    (files (file-button "Choose Photo…") "tests/fixtures/photo.jpg")
+    (await-work)
+    (files (file-button "Choose Photo…") "tests/fixtures/words.png")
+    (await-work)
+    (expect-visible (text "The file has no picture that macOS can show. Choose another one."))
+    (expect-visible (image "Photo of Ada A. Liskov"))
+    (click (button "Save"))
+    (await-work)
+    (click (button "Edit"))
+    (files (file-button "Choose Photo…") "tests/fixtures/words.png")
+    (await-work)
+    (expect-visible (text "The file has no picture that macOS can show. Choose another one."))
+    (expect-visible (image "Photo of Ada A. Liskov"))
+    ; Nothing is changed, so the card closes without a question.
+    (close-window (window "Ada A. Liskov"))
+    (expect-absent (file-button "Choose Photo…"))
+    (expect-tree (image 1) (file-image :pixels 32x64 :width 64 :height 64 :scaling fill))))

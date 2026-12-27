@@ -1,0 +1,111 @@
+[#the-examples]
+= The examples
+:form: reference
+:audience: author
+
+Use this table to choose an app to try or to find code that uses a platform feature.
+
+[#browse-examples]
+== Browse the examples
+
+A dash in the Keys column means the app lists no dedicated shortcuts.
+
+// tag::example-apps[]
+[cols="1,2,2,2",options="header"]
+|===
+| App | Purpose | Keys | Manual
+
+| `examples/checksum` | Compare downloads, or a whole folder of them, with a published SHA-256 digest or list, also files opened from Finder, look at a file in Quick Look, check signatures and copy a digest. | Command-O opens files, and Shift-Command-O a folder. Command-L selects Expected. Return saves a report. | xref:files.adoc#work-with-files[Work with files the user gives the app], xref:files.adoc#check-a-folder[Check every file in a folder], xref:files.adoc#preview-a-file[Show a file in Quick Look], xref:desktop.adoc#copy-to-the-clipboard[Copy to the clipboard], xref:background.adoc#run-other-programs[Run other programs], xref:accessibility.adoc#check-with-voiceover[Check with VoiceOver], xref:desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder]
+| `examples/contacts` | Browse contacts kept in a database by company, search them, rearrange the columns, give a person a photo, import or export the address book, and print the list or a card. | Command-P prints. Command-F goes to the search field. Command-N starts a new contact. Return saves a form. | xref:lists.adoc#long-list-beside-detail[Show a long list beside a detail], xref:connections.adoc#keep-a-database-open[Keep a database open between jobs], xref:files.adoc#show-a-picture[Show a picture that the user gave], xref:files.adoc#export-csv[Export a table as CSV], xref:desktop.adoc#print-a-document[Print a document], xref:observatory.adoc#record-a-session[Record a session], xref:observatory.adoc#see-native-work[See native work], xref:observatory.adoc#read-budget-findings[Read budget findings]
+| `examples/counter` | Keep a tally of people, laps or stitches. | Up or `=` adds one. Down or `-` subtracts one. Cmd-0 resets. | xref:first-app.adoc#write-an-app[Write an app with local state, grants and shortcuts], xref:controls.adoc#say-what-an-icon-button-does[Say what an icon button does]
+| `examples/design-system` | Choose a Mac control, try it in light, dark, four sizes and six themes, and keep a palette of your own colours. | Command-1 to Command-8 choose a category. Command-F searches the controls. In the palette, Command-Z takes back what you did and Delete removes a colour. Command-C copies the selected colour or token. | xref:controls.adoc#let-the-user-choose-a-colour[Let the user choose a colour], xref:lists.adoc#show-a-grid-of-tiles[Show a grid of tiles], xref:lists.adoc#show-a-tree[Show a tree]
+| `examples/mandelbrot` | Explore a fractal that sharpens while you look. | Drag, scroll or press an arrow to pan. Pinch, turn a wheel or press `+` and `-` to zoom. Click a place to centre it. Command-0 returns home. | xref:background.adoc#show-a-result-while-it-is-worked-out[Show a result while it is worked out]
+| `examples/media-player` | Play local songs with reactive visuals, a signal level meter and timed lyrics. | Space plays or pauses. Left and Right skip five seconds when the focused control leaves the arrows available. Command-O adds songs, Command-L toggles lyrics and Command-T starts the picture sync test. | xref:get-started.adoc#create-and-run-starter[Create and run Music], xref:get-started.adoc#work-on-the-starter[State and effects], xref:controls.adoc#show-a-measured-level[Show a measured level], xref:get-started.adoc#edit-a-preset[Edit a visualizer preset], xref:get-started.adoc#export-a-preset[Follow a worker job], xref:observatory.adoc#profile-with-instruments[Profile with Instruments]
+| `examples/release-explorer` | Browse GitHub releases, open one in the browser and follow the download on the Dock icon. | Return loads the repository. | xref:connections.adoc#fetch-web-api[Fetch from a web API], xref:desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app], xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon]
+| `examples/stopwatch` | Compare lap times in a list and a chart, record them also from the menu bar, or run a countdown from a preset or a duration you can type or step by the minute. Folds of light behind the window flow while a clock runs. It has no Dock icon and goes on after you close the window. A notification says when the time is up. | Space activates a focused control or operates the selected clock when no control uses it. L records a lap, Esc resets a stopped clock, and Return activates the default button. | xref:background.adoc#run-on-a-timer[Run intervals only while needed and model countdown states], xref:ui.adoc#charts[Draw bars with Charts], xref:desktop.adoc#show-state-in-the-menu-bar[Show state in the menu bar], xref:desktop.adoc#without-a-dock-icon[Live in the menu bar without a Dock icon], xref:desktop.adoc#remind-the-person[Post a notification], xref:windows.adoc#animated-background[An animated background]
+| `examples/todos` | Save and filter a task list on a ruled card, edit task notes and schedules, be reminded of tasks, follow links to a task and see the open count on the Dock icon. | Return, Command-N or File > New To-Do adds the typed task. Delete removes the selected one, and Command-C and Command-X copy and cut it. Command-V adds a task for each line of a copied text. Command-Z takes back what you did. | xref:commands.adoc#declare-a-menu-bar[Declare a menu bar], xref:commands.adoc#answer-edit-commands[Answer Undo and Delete], xref:commands.adoc#cut-and-copy[Answer Cut and Copy], xref:commands.adoc#paste-text[Take the text that the user pastes], xref:lists.adoc#keep-a-list[Keep a list and save it between launches], xref:windows.adoc#show-details-in-a-popover[Show details in a popover], xref:controls.adoc#ask-for-a-date-or-a-time[Ask for a date or a time], xref:controls.adoc#write-dates-and-numbers[Write dates and numbers as the user does], xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon], xref:desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder]
+|===
+// end::example-apps[]
+
+Each app's README shows a PNG captured by one of its specs. See
+xref:extending.adoc#refresh-example-screenshots[Refresh the example screenshots].
+
+[#api-uses]
+== Platform features in each example
+
+The Uses column comes from the platform features referenced in each app’s source.
+
+// tag::example-uses[]
+[cols="1,4",options="header"]
+|===
+| App | Uses
+
+| `examples/checksum` | Cmd.new, Files.build!, Files.pick_files, Files.pick_folder, Files.quick_look, Files.save_file, Ui.box, Ui.button, Ui.checkbox, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.empty, Ui.file_button, Ui.form, Ui.hstack, Ui.image, Ui.menu_action, Ui.menu_bar, Ui.menu_button, Ui.paged_list, Ui.paste_files, Ui.progress_bar, Ui.progress_spinner, Ui.scroll, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.table_row, Ui.text, Ui.text_field, Ui.tooltip, Ui.vstack, Worker.report_progress!, Worker.task
+| `examples/contacts` | Files.asset!, Files.build!, Files.finish_drop, Files.pick_files, Files.save_file, Ui.alert, Ui.announce, Ui.box, Ui.button, Ui.combo_box, Ui.command_key, Ui.divider, Ui.drop_zone, Ui.edit_command, Ui.empty, Ui.file_button, Ui.file_image, Ui.form, Ui.form_grid, Ui.form_row, Ui.hstack, Ui.image, Ui.list, Ui.menu_action, Ui.menu_bar, Ui.menu_separator, Ui.overlay, Ui.paged_list, Ui.panes, Ui.paste_files, Ui.progress_bar, Ui.row, Ui.sheet, Ui.spacer, Ui.split, Ui.submit_button, Ui.table_row, Ui.text, Ui.text_area, Ui.text_field, Ui.token_field, Ui.toolbar, Ui.toolbar_button, Ui.toolbar_flexible_space, Ui.toolbar_search, Ui.toolbar_sidebar_separator, Ui.toolbar_toggle_sidebar, Ui.tooltip, Ui.vstack, Ui.window, Ui.windows, Ui.wrap, Worker.report_progress!, Worker.task
+| `examples/counter` | Ui.box, Ui.button, Ui.command_key, Ui.hstack, Ui.plain_key, Ui.shortcut, Ui.status_text, Ui.text, Ui.tooltip, Ui.vstack
+| `examples/design-system` | Ui.aggregate_checkbox, Ui.alert, Ui.box, Ui.box_s, Ui.button, Ui.check_state, Ui.checkbox, Ui.choices, Ui.color_well, Ui.combo_box, Ui.command_key, Ui.context_menu, Ui.date_picker, Ui.decode_window_background, Ui.decode_window_scheme, Ui.decode_window_title_bar, Ui.disclosure, Ui.divider, Ui.dropdown, Ui.edit_command, Ui.editable_text, Ui.empty, Ui.encode_window_background, Ui.encode_window_scheme, Ui.encode_window_title_bar, Ui.font, Ui.form, Ui.form_grid, Ui.form_row, Ui.grid, Ui.group_box, Ui.hstack, Ui.image, Ui.image_s, Ui.level_indicator, Ui.link, Ui.list, Ui.menu, Ui.menu_action, Ui.menu_bar, Ui.menu_button, Ui.menu_separator, Ui.menu_toggle, Ui.ordered_list, Ui.outline, Ui.outline_row, Ui.overlay, Ui.panes, Ui.popover, Ui.progress_bar, Ui.progress_spinner, Ui.radio_group, Ui.row, Ui.scroll, Ui.search_field, Ui.secure_field, Ui.segmented, Ui.sheet, Ui.slider, Ui.spacer, Ui.split, Ui.status_text, Ui.stepper, Ui.submit_button, Ui.surface, Ui.table_list, Ui.table_row, Ui.tabs, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tile, Ui.tiles, Ui.time_picker, Ui.toggle_switch, Ui.token_field, Ui.toolbar, Ui.toolbar_flexible_space, Ui.toolbar_inspector_separator, Ui.toolbar_menu, Ui.toolbar_search, Ui.toolbar_sidebar_separator, Ui.toolbar_toggle_inspector, Ui.toolbar_toggle_sidebar, Ui.tooltip, Ui.vstack, Ui.vstack_s, Ui.window, Ui.windows, Ui.wrap
+| `examples/mandelbrot` | Ui.announce, Ui.button, Ui.choices, Ui.command_key, Ui.dropdown, Ui.empty, Ui.hstack, Ui.menu_action, Ui.menu_bar, Ui.menu_separator, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.segmented, Ui.shortcut, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.vstack, Ui.window, Worker.stream
+| `examples/media-player` | Audio.analysis, Audio.events, Audio.send, Audio.status, Files.build!, Files.forget, Files.pick_files, Files.remember, Files.remembered, Files.save_file, Ui.alert, Ui.asset_image, Ui.box, Ui.box_s, Ui.button, Ui.checkbox, Ui.choices, Ui.color_well, Ui.command_key, Ui.context_menu, Ui.disclosure, Ui.drop_zone, Ui.dropdown, Ui.empty, Ui.file_button, Ui.group_box, Ui.hstack, Ui.hstack_s, Ui.image, Ui.level_indicator, Ui.list, Ui.menu, Ui.menu_action, Ui.menu_bar, Ui.menu_button, Ui.menu_separator, Ui.menu_toggle, Ui.overlay, Ui.plain_key, Ui.row, Ui.scroll, Ui.segmented, Ui.shortcut, Ui.slider, Ui.spacer, Ui.status_text, Ui.surface, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.tooltip, Ui.validate_alert_buttons, Ui.vstack, Ui.vstack_s, Ui.window, Worker.task
+| `examples/release-explorer` | Files.build!, Files.store, Files.stored!, Ui.box, Ui.box_s, Ui.button, Ui.combo_box, Ui.dock_tile, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.progress_spinner, Ui.scroll, Ui.secure_field, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.text, Ui.vstack, Worker.task
+| `examples/stopwatch` | Ui.announce, Ui.box, Ui.button, Ui.choices, Ui.empty, Ui.hstack, Ui.menu_action, Ui.menu_separator, Ui.overlay, Ui.plain_key, Ui.progress_bar, Ui.shortcut, Ui.spacer, Ui.status_item, Ui.stepper, Ui.surface, Ui.tabs, Ui.text, Ui.text_field, Ui.vstack, Ui.window
+| `examples/todos` | Ui.aggregate_checkbox, Ui.alert, Ui.box, Ui.button, Ui.checkbox, Ui.command_key, Ui.date_picker, Ui.dock_tile, Ui.edit_command, Ui.editable_text, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.menu, Ui.menu_action, Ui.menu_bar, Ui.ordered_list, Ui.paste_text, Ui.popover, Ui.segmented, Ui.spacer, Ui.status_text, Ui.submit_button, Ui.table_row, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.time_picker, Ui.tooltip, Ui.vstack, Ui.window, Worker.task
+|===
+// end::example-uses[]
+
+[#fixture-only]
+== Features covered in fixtures
+
+These source paths belong to the platform’s checkout tests.
+
+// tag::fixture-only[]
+
+[cols="1,1,3",options="header"]
+|===
+| Feature | Fixture | Reason
+
+| `Audio.band_centres_hz` | `tests/apps/audio` | The equalizer fixture labels its gain controls with the equalizer’s centre frequencies.
+| `Audio.band_edges_hz` | `tests/apps/audio` | The signal analysis fixture labels the loudest band with its frequency bounds.
+| `Files.asset` | `tests/apps/stored-files` | The page opens a shipped file and sends it to a job, and no other app gets it.
+| `Files.remove` | `tests/apps/stored-files` | The page removes a stored file and checks that nothing is left.
+| `Files.remove!` | `tests/apps/stored-files` | A job removes a stored file.
+| `Files.store!` | `tests/apps/stored-files` | A job stores a file and reports a full disk.
+| `Files.stored` | `tests/apps/stored-files` | The page opens a stored file after a reload.
+| `Ui.accessible_label` | `tests/apps/builders` | The account fixture checks which Unicode labels leave a field unnamed.
+| `Ui.asset_image_s` | `tests/apps/assets` | The asset fixture varies image layout while changing formats.
+| `Ui.caret_at` | `tests/apps/builders` | The phone field counts digits before the caret while grouping them.
+| `Ui.caret_field` | `tests/apps/builders` | The phone field updates its displayed text and selection together.
+| `Ui.control` | `tests/apps/builders` | The keyboard fixture checks that a field keeps its Control bindings while a focused button leaves them available.
+| `Ui.decode_packaged_font` | `tests/apps/windows` | The windows fixture recovers the face, path and family of its packaged font.
+| `Ui.decode_toolbar_display` | `tests/apps/menus` | The menus fixture recovers the icon-only display mode from its native word.
+| `Ui.decode_toolbar_style` | `tests/apps/menus` | The menus fixture reads the compact unified style back from its native word.
+| `Ui.decode_window_bounds` | `tests/apps/windows` | The windows fixture reads its axis limits back from the native attribute grammar.
+| `Ui.decode_window_startup_pos` | `tests/apps/windows` | The windows fixture reads its signed startup coordinates back from the native attribute grammar.
+| `Ui.decode_window_startup_size` | `tests/apps/windows` | The windows fixture reads its requested opening size back from the native attribute grammar.
+| `Ui.decode_window_state` | `tests/apps/windows` | The windows fixture opens in the presentation state named by a test.
+| `Ui.decode_window_title` | `tests/apps/windows` | The windows fixture checks that a literal title remains distinct from AppTitle.
+| `Ui.drag_source` | `tests/apps/files` | The files fixture drags a file that it holds out of the app, with every answer that an app can give.
+| `Ui.encode_frame_name` | `tests/apps/windows` | The windows fixture checks the name used to restore its frame and rejects an embedded NUL.
+| `Ui.encode_packaged_font` | `tests/apps/windows` | The windows fixture checks the native word for its bold italic font.
+| `Ui.encode_toolbar_display` | `tests/apps/menus` | The menus fixture checks the display word for items showing only their icons.
+| `Ui.encode_toolbar_style` | `tests/apps/menus` | The menus fixture checks the style word for its compact toolbar.
+| `Ui.encode_window_bounds` | `tests/apps/windows` | The windows fixture checks the encoding of its one-axis size limit.
+| `Ui.encode_window_startup_pos` | `tests/apps/windows` | The windows fixture checks the encoding of its signed startup coordinates.
+| `Ui.encode_window_startup_size` | `tests/apps/windows` | The windows fixture checks the encoding of its requested opening size.
+| `Ui.encode_window_state` | `tests/apps/windows` | The windows fixture records the order of presentation changes reported by the host.
+| `Ui.encode_window_title` | `tests/apps/windows` | The windows fixture checks the encoding of a literal title.
+| `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
+| `Ui.label_attr_word` | `tests/apps/builders` | The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces.
+| `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
+| `Ui.table_tiles` | `tests/apps/builders` | The large tile grid checks that scrolling materialises only the visible window of rows.
+| `Ui.toolbar_space` | `tests/apps/menus` | The menus fixture checks that two adjacent fixed spaces keep distinct positions.
+| `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
+| `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.
+| `Worker.explain_not_kept` | `tests/apps/workers` | The file job shows why its text was not kept. No example asks a worker again about one large input yet.
+| `Worker.explain_not_sent` | `tests/apps/workers` | The Lab shows why a job was not sent. No example gives a job an input that can be refused.
+| `Worker.gather` | `tests/apps/worker-resources` | The resource fixture checks the order of results from multiple jobs.
+| `Worker.preparation` | `tests/apps/workers` | The file job prepares the original lines once for repeated searches.
+| `Worker.resource` | `tests/apps/worker-resources` | The resource fixture checks that changes to input start a new job.
+| `Worker.resource_when` | `tests/apps/worker-resources` | The resource fixture checks that empty input clears a job’s answer.
+| `Worker.status` | `tests/apps/worker-resources` | The resource fixture checks the statuses of a completed and a skipped job.
+|===
+// end::fixture-only[]

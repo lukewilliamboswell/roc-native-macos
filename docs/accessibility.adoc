@@ -1,0 +1,235 @@
+[#accessibility]
+= Make an app accessible
+:form: how-to
+:audience: author
+
+Give each control a clear name, make the app's tasks possible from the
+keyboard, and check the result with VoiceOver.
+
+[specs="tests/apps/builders/tests/specs/locators.scm"]
+[#name-every-control]
+== Name every control
+
+Give buttons and checkboxes titles that make sense on their own, such as
+“Save Copy” or “Show completed tasks”. For an icon-only button, give the
+button a title that says what it does, as “Increase” does in Counter, and set `title_display: Hidden` to keep the name while hiding
+the visible title. The same holds for a menu button that shows only its icon.
+See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
+
+[specs="tests/apps/assets/tests/specs/switch.scm, examples/contacts/tests/specs/search-select.scm"]
+If you removed the image, what would a reader miss? Give that information
+in `description: Described("Email")`, for example, on the envelope beside
+an address. Use `description: Decorative` for a portrait beside the person's
+name. `Ui.image` defaults to `Decorative`. `Ui.asset_image` and `Ui.file_image`
+require the choice. The description of `Ui.file_image` is a signal, so it can name the person whose photo is shown. Check the name with `(expect-accessible (image "Email") :role image
+:label "Email")` and check that decorative graphics are absent with
+`expect-accessibility`.
+
+[specs="tests/apps/builders/tests/specs/accessibility.scm, examples/media-player/tests/specs/default.scm, examples/media-player/tests/specs/transport.scm"]
+Give controls without a title a `label` signal that names their purpose.
+Music names the seek and volume sliders “Position” and “Volume”.
+The position is in milliseconds, so its `spoken` text says “21 seconds” instead of 21000. Its equalizer sliders count tenths of a decibel, so they
+say the “+3.0 dB” that is shown beside them. Use a
+placeholder to suggest a format or give an example. A label that evaluates
+to empty or whitespace leaves the control unnamed. Check a field's name
+both before and after entering text.
+
+[specs="tests/apps/builders/tests/specs/visible-labels.scm, examples/media-player/tests/specs/eq.scm"]
+Use `label_placement: Leading` for a caption beside a control or `Above`
+for one over it. Leave `Hidden`, the default, when the purpose is clear
+on screen. A separate `Ui.text` would give VoiceOver a second stop.
+Music gives each equalizer slider a single title.
+
+[source,roc]
+----
+include::../examples/media-player/src/Widgets.roc[tag=band-title]
+----
+
+Find the slider with `(slider "250 Hz")` and check that the recorded
+accessibility tree includes the frequency only once.
+See xref:ui.adoc#ui-looks[Label placement].
+
+[specs="examples/media-player/tests/specs/lyrics.scm"]
+[#describe-a-picture]
+== Describe a picture
+
+Give a drawing a short name and put the changing part of the story in
+`details`. Music names the picture after the preset and supplies the
+track title while it plays. Switch to `NoDetails` when playback pauses.
+
+[specs="tests/apps/surface/tests/specs/regions.scm"]
+For a chart, build the marks and the `regions` from the same rows.
+Give each bar a key that survives a change in its value. Order the
+regions the way you want someone to read them. The Surface fixture uses
+the daily counts for the total, and the bar rectangles for both the
+marks and their accessibility frames.
+`day_name` draws the name of a day in its bar. VoiceOver reads the label of the region instead.
+
+[source,roc]
+----
+include::../tests/apps/surface/src/main.roc[tag=accessible-bars]
+----
+
+Check the total with `(expect-accessible (surface "Library visits")
+:role group :help "180 visits in total")`. Record `expect-accessibility`
+to check each day and its value. For a dense series, summarise the trend
+in `details` and group points into meaningful intervals, such as weeks.
+Keep the number of xref:ui.adoc#drawing[regions] at or below 1,024.
+
+[specs="tests/apps/audio/tests/specs/meter-cg.scm"]
+Use `description: Decorative` for effects like the glow behind a meter
+that already reports its level. Check that the glow is absent from the
+accessibility tree.
+
+[specs="tests/apps/builders/tests/specs/primary.scm, examples/checksum/tests/specs/keyboard.scm"]
+[#make-every-action-work-from-the-keyboard]
+== Make every action work from the keyboard
+
+Set `role: Default` on the button that should respond to Return, and
+`role: Cancel` on a button that should respond to Escape. Use `Ui.shortcut`
+for actions people repeat. Keep those actions reachable through visible
+controls as well. See xref:ui.adoc#ui-looks[Looks] for button roles and
+xref:ui.adoc#keyboard-shortcuts[Keys] for shortcuts.
+
+Choose Command for a shortcut that works while people type. Choose Control
+for one that can yield to text editing. Use a plain key for an action
+that can yield to any focused control that uses that key.
+
+Give any action triggered by `Ui.hover` or `Ui.drop_zone` a keyboard route.
+The same holds for a drag, a scroll or a pinch on a xref:ui.adoc#drawing[drawing surface]:
+Mandelbrot pans and zooms from its View menu too.
+In Checksum, press Command-O or choose File > Open… for the files that a mouse can drop.
+Both ways call the same handler. See the
+xref:files.adoc#work-with-files[shared file handler in Checksum].
+A xref:ui.adoc#menus[context menu] opens with Control-Return for the element that has
+the focus or for the selected row. In a list VoiceOver opens it from a row's text, or from
+the list for the selected row, so a row without text has only the second way. Offer its commands in a button or the menu bar too,
+because nothing shows that the menu is there.
+
+Tab order follows the layout and the platform determines that order.
+When a focused control is removed, hidden or disabled, focus advances
+to the next available control. A control that is xref:ui.adoc#keep-focus[built again in another look] keeps it. Try completing your app's main task
+with the keyboard and check that the focus indicator is visible.
+
+[specs="examples/todos/tests/specs/keyboard.scm"]
+In To-Do, with Keyboard navigation enabled in macOS, use Tab to reach
+the new-item field. Type a task and press Return to add it. Tab to the
+list, where the arrow keys choose a task and Return opens its title for editing. Tab to the
+task's checkbox and press Space to complete it. Tab to its Remove
+button and press Space again. Focus moves to the next task's checkbox
+or wraps to the new-item field after the last task. The `keyboard`
+spec drives those same controls.
+
+[#move-focus-for-the-user]
+=== Move focus for the user
+
+Move focus after an action the user took, to the control they are likely to
+use next. After adding a task in To-Do, the caret returns to the draft field
+so the next task can be typed immediately. With `Ui.toolbar_search`, Command-F goes to
+the search field without any code of yours. A timer or background
+response should leave the user's focus where it is.
+
+Use `focus_name` to name the target and `Focus` or `SelectText` to move focus
+from an effect site. See xref:ui.adoc#focus[Move focus].
+
+[specs="examples/release-explorer/tests/specs/not-found.scm"]
+[#tell-voiceover-what-changed]
+== Tell VoiceOver what changed
+
+Keep a `Ui.status_text` mounted where people can find the latest result.
+Its initial hint is silent and subsequent messages speak while focus
+stays where the user left it. In Release Explorer, the repository field keeps
+focus while the result is announced. Routine loading stays quiet.
+
+Use `Ui.announce` for an event without a visible message, or one that
+must speak each time even when its wording repeats. Give each event a
+fresh `seq`. In Mandelbrot, the progress display stays quiet while the
+pieces arrive, and VoiceOver announces the completed drawing once.
+
+Keep ordinary results `Polite` so VoiceOver finishes its current speech.
+Reserve `Assertive` for urgent errors that need the user's immediate
+attention. A native progress indicator already exposes its value to
+VoiceOver when the user navigates to it.
+
+[specs="tests/apps/builders/tests/specs/styles-text.scm"]
+[#follow-system-settings]
+== Follow the user's settings
+
+Use semantic colours such as `Label` for text, `WindowBackground` for a
+window background and `Accent` for emphasis. AppKit resolves them for the
+active appearance and settings.
+
+Use `Adaptive` when the app needs its own colours and check the contrast
+of both the light and dark values against the surrounding content. Pair
+colour with a second cue, such as a text label for an error. This holds for the
+xref:ui.adoc#tints[tint of a control] too, which VoiceOver does not say. See
+xref:ui.adoc#ui-looks[Looks] for the available colours.
+
+A surface with `pacing: Ambient` follows Reduce Motion without code of yours. For other motion, ask for the setting:
+
+[specs="examples/media-player/tests/specs/reduced-motion.scm"]
+Declare `media: SystemFacts.queries` when you call `Engine.program_store`.
+In the store initializer, set the initial value of a cell from
+`SystemFacts.at_boot(boot) ?? SystemFacts.usual`. Put an `Engine.watch`
+in a part of the view that stays mounted. Return `SystemFacts.changes()`
+from its plan. For each `Ok(change)` update the cell with
+`|facts| facts.apply(change)`. This preserves the other settings even
+when one changes between launch and subscription.
+
+Music starts its visualizer with `OnDemand` pacing when `facts.motion`
+is `Reduced`. The surface then shows a still picture of the preset: its shaders run, and nothing leaves a trail. The listener can choose *Show motion* until the system
+motion setting changes. Test both paths with
+`(initial-media "(prefers-reduced-motion: reduce)" true)` in setup
+and `(set-media "(prefers-reduced-motion: reduce)" false)` during playback.
+
+[specs="examples/media-player/tests/specs/lyric-contrast.scm"]
+When `facts.contrast` is `Increased` or `facts.transparency` is `Reduced`,
+Music puts a solid `WindowBackground` behind lyrics and uses `Label`
+for the words. Both colours already follow the light or dark appearance.
+Use `facts.scheme` for artwork that needs a different drawing in each
+appearance. See xref:services.adoc#system-facts[Display settings].
+
+[specs="examples/todos/tests/specs/add-toggle-filter.scm"]
+[#assert-what-voiceover-is-given]
+== Assert what VoiceOver is given
+
+Add `(expect-accessibility _)` to a spec after it opens the screen you want
+to check. Run `roc run macos test --update` and read the resulting tree.
+If an icon-only button appears as `(button)`, AppKit is offering no name
+for it. Give `Ui.button` a title that describes its action and set
+`title_display: Hidden` to keep the icon-only appearance. Record the tree
+again and check that the button carries the new name.
+
+For a control whose title already supplies a name, check that name in the
+app's task spec. The To-do app checks that AppKit exposes Add as a button
+named “Add.” See xref:specs.adoc#expectations[Expectations] for the step's
+syntax.
+
+The tree is AppKit's answer inside the running app. Check the screen in
+Accessibility Inspector or VoiceOver too, since attaching an assistive
+app can change which elements AppKit supplies.
+
+[specs="examples/checksum/tests/specs/sums-file.scm"]
+[#check-with-voiceover]
+== Check an app with VoiceOver
+
+Try this walkthrough in Checksum. Its `sums-file` spec checks the
+visible verdicts. Listen to the spoken names and values by hand.
+
+. Open Checksum and press Command-F5 to turn on VoiceOver. In these
+  steps, VO means the VoiceOver modifier, normally Control-Option or Caps Lock.
+. Move through the window with VO-Right Arrow and VO-Left Arrow. Enter a
+  group with VO-Shift-Down Arrow and leave it with VO-Shift-Up Arrow.
+  Listen for meaningful names and for the role, value and state of each
+  control where they apply.
+. Use VO-Space to activate Choose Files. Select `Guide.txt` and
+  `SHA256SUMS` from `examples/checksum/tests/fixtures`. Enter the Results
+  list and find the name, size and digest of its row. Listen for the verdict,
+  then leave the list and find the summary.
+. Choose `revised/Guide.txt` as well. Check that both results are
+  distinguishable and the changed file's mismatch is clear without colour.
+. Press Command-F5 again when you are done.
+
+Use xref:ui.adoc#builders[Builders] to look up the controls you encounter.
+See https://support.apple.com/guide/voiceover/vo4be8816d70/mac[Get started with VoiceOver on Mac]
+for Apple's instructions.

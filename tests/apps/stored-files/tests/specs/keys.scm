@@ -1,0 +1,25 @@
+; A key can be any text of up to 85 bytes. It is never a path, and case
+; counts, whatever the volume does.
+(test "keys"
+  (steps
+    (files "tests/fixtures/one.txt")
+    (fill (text-field "Key") "../Note A.txt")
+    (click (button "Store"))
+    (await-work)
+    (expect-stored-file "../Note A.txt" "tests/fixtures/one.txt")
+    (expect-no-stored-file "../note a.txt")
+    (fill (text-field "Key") "")
+    (click (button "Store"))
+    (await-work)
+    (expect-stored-file "" "tests/fixtures/one.txt")
+    (fill (text-field "Key") "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")
+    (click (button "Store"))
+    (await-work)
+    (expect-stored-file "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk" "tests/fixtures/one.txt")
+    (fill (text-field "Key") "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")
+    (click (button "Store"))
+    (await-work)
+    (expect-visible (text "KeyTooLong"))
+    (click (button "Open in job"))
+    (await-work)
+    (expect-visible (text "Job: KeyTooLong"))))

@@ -1,0 +1,145 @@
+[#write-an-app]
+= Write an app
+:form: tutorial
+:audience: author
+
+This tutorial is for app authors writing a first program. Follow Counter,
+a one-module tally counter, through state, buttons and keyboard shortcuts.
+
+[specs="examples/counter/tests/specs/increment.scm"]
+[#build-the-counter]
+== Build the counter
+
+Install the tool as shown in
+xref:get-started.adoc#create-and-run-starter[Create and run the starter].
+Create a Counter project and start it on your Mac.
+
+[source,sh]
+----
+roc run macos init --simple my-counter
+cd my-counter
+roc run macos run
+----
+
+Click the plus button twice, then click Reset to return to zero. Open `src/main.roc`
+to see the whole app. The xref:get-started.adoc#try-an-example[examples
+archive] also includes Counter.
+
+ifndef::backend-pdf[]
+image::images/counter-guide.png[Counter showing zero with its minus button disabled]
+endif::[]
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/counter.png[See Counter at zero with its minus button disabled].
+
+Grants:: The counter exports `grants = Grants.none` beside `main`. Its
+controls need no optional service. See xref:grants.adoc#select-grants[Select
+grants] before adding HTTP, files, workers or audio.
+
+// TODO(open-top-level)
+// TODO(single-field-builder)
+
+Programs and state:: `Engine.program` starts the app. `Engine.state`
+starts the unsigned count at zero and builds the view once.
++
+[source,roc]
+----
+include::../examples/counter/src/main.roc[tag=counter-main]
+----
++
+The number follows `count.signal()`. A button's `on_press` calls
+`count.update` to make an action that changes the count. The minus button
+is disabled at zero, and `decrement` stops the tally there for keyboard
+actions too.
++
+Change `n + 1` to `n + 2` in `increment`, then run the app and click the plus
+button to count by twos. Restore the original increment and run
+`roc run macos test` to exercise the original behaviour.
++
+An app with shared state declares a store of cells and builds its view
+from their signals. For instance, `examples/stopwatch/src/main.roc` declares
+`running` and `elapsed_ms` with `Engine.store`, reads through `store.cells()`,
+and starts the program with `Engine.program_store`. The annotation on `cells`
+lets Roc 0.1.0 build the store once
+(xref:develop.adoc#gotchas[Recover from common mistakes]). Give the store at least two
+cells, because `roc check` rejects a record builder with a single field.
+
+The view:: Every builder in `Ui` is a native control: stacks, forms, scroll
+areas, lists backed by `NSTableView`, labels, buttons, text fields,
+checkboxes, sliders, pop-up menus, segmented controls and tabs, SF Symbols,
+progress bars, keyboard shortcuts, file pickers and drop zones, and `box`
+surfaces. Each takes its subject first and a props record of defaulted fields
+beside it (containers take their children last); name only what differs:
+`Ui.text("Saved", { style: Caption1, color: SecondaryLabel })`,
+`Ui.vstack({ spacing: 12, align: Fill }, kids)`. Looks are AppKit's own: text
+styles, semantic colours that follow dark mode, control sizes, bezels and SF
+Symbols. State is a signal and looks are values: a literal text is a constant
+and `"${count} left"` follows `count`; when a look must follow state too, the
+`_s` form takes the props as a signal,
+`Ui.text_s(total, over.map(|o| if (o) { color: Red } else {}))`. An app
+shares a look as a plain annotated value, `theme : Theme`, not a stylesheet.
+
+Events:: Handlers are props fields that return writes to state. The counter's
+Reset button writes zero. A stopwatch with shared state can return
+`[cells.elapsed_ms.set(0)]` through `Engine.handle`.
+A text field's `on_input` receives the text, a checkbox's `on_change` its new
+state.
+
+[specs="examples/counter/tests/specs/keyboard.scm"]
+[#add-a-keyboard-shortcut]
+== Add a keyboard shortcut
+
+Press Up and then `=` to count to two. Press Down and then `-` to return to
+zero. Press Up again and use Command-0 to reset. The shortcut elements go
+in the view's child list and listen for keys in the window. Their
+`on_key` handlers share the buttons' actions.
+
+[source,roc]
+----
+include::../examples/counter/src/main.roc[tag=counter-keys]
+----
+
+Add `Ui.plain_key("i")` to the first shortcut's list, after
+`Ui.plain_key("=")`. Run the app and press `i` to check that it increments
+the tally. Remove the extra key and run `roc run macos test keyboard`
+to check the original shortcuts and the zero floor.
+
+[specs="tests/apps/http/tests/specs/answer.scm"]
+[#explore-other-app-patterns]
+== Explore other app patterns
+
+Effects:: HTTP requests, timers and intervals, file reads and digests are
+asks that a watch site issues when a signal changes, and whose answers come
+back as writes. `Engine.watch_latest` cancels what it issued when the signal
+changes again. The raw HTTP fixture in `tests/apps/http` watches its request and
+observes transfer progress. It reads `cells.request.signal()`, and its
+`plan` starts an `Engine.http` request with `NoStore` when active, with
+a two-second timeout if enabled. An inactive request plans no effects:
++
+[source,roc]
+----
+include::../tests/apps/http/src/main.roc[tag=http-watch]
+----
+
+Files and storage:: Files, and the bodies of HTTP answers, reach the app as handles, never bytes:
+with `Grants.files`, `Ui.file_button` and `Ui.drop_zone` deliver `File`s, which `Engine.sha256` and
+`Files.save_file` act on and a worker job reads. Local storage is
+`UserDefaults`: declare the keys in
+`Engine.program_store({ storage_keys: ["theme"] }, ...)`, read them at boot
+with `Engine.boot_storage` and write them with
+`Engine.command(Engine.storage_set(Local, { key, value: text }))`.
+
+Images:: `Ui.image("star.fill", {})` draws an SF Symbol;
+`Ui.asset_image("logo.png", { width: Fixed(64), description: Described("Logo") })` draws an
+image the app ships in `assets/` (xref:files.adoc#assets[Assets and the icon]).
+
+xref:ui.adoc#builders[The Ui reference] lists every builder with its
+signature, what it draws and the events it sends. The engine itself
+(`Engine`: signals, stores, tables, watches) is documented in
+https://github.com/lukewilliamboswell/roc-signals[roc-signals].
+
+Small screens:: The window never grows past its screen, and what does not
+fit scrolls with the whole window (xref:ui.adoc#the-window[The window]),
+which is a last resort. Give anything tall a scroll area of its own
+(`Ui.scroll`), so the controls around it stay in sight: the starter wraps
+each panel in one (`Player.scrolled`), its preset list scrolls by itself, and its
+`small-screen` spec runs it on a 760 by 560 screen with
+`(screen-size W H)`.

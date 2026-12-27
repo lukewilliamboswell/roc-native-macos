@@ -1,0 +1,338 @@
+= Extend the platform
+:form: how-to
+:audience: contributor
+
+Contributors can follow these steps to change the Swift host, add a
+control, service or look to the platform.
+
+[stage=build]
+[#change-the-host]
+== Change the host
+
+Find the owner of the code in xref:architecture.adoc#host-directories[The
+directories] and follow the xref:architecture.adoc#host-standing-rules[standing
+rules]. Keep a move in its own commit. To review it, run the reproducible
+host build on the parent commit and on the move, with the pinned toolchain
+in each checkout. Save the object hashes outside the checkouts so both
+lists are available for comparison.
+
+Put decoding, encoding and bookkeeping that can run without AppKit in
+`host/core/`. Use `Wire` to write little-endian fields and pass any
+inputs from the app as values. The build reports the file and module
+when a core import falls outside Foundation and Synchronization. Its
+standalone Swift typecheck reports any reference to a declaration
+outside the core, generated Roc ABI or test shim.
+
+[source,sh]
+----
+# From the checkout of the parent commit
+blueprint run build -- host --reproduce
+shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o > /tmp/host-parent.sha256
+
+# From the checkout of the move commit
+blueprint run build -- host --reproduce
+shasum -a 256 build/host-arm64mac/*.o build/host-x64mac/*.o > /tmp/host-move.sha256
+
+diff -u /tmp/host-parent.sha256 /tmp/host-move.sha256
+----
+
+Every hash should match on each target except `Drawing.o`, whose
+source-path length can change. Check the differing bytes and undefined
+symbol set for any changed object and report the comparison in the pull
+request. Keep the specs and dumps intact.
+
+To add a host setting, add a field and parse it in `host/core/Settings.swift`.
+Add a case in `host/tests/SettingsTests.swift` that constructs settings from
+a literal environment and checks the default and override. Read the field
+from `Settings.current` in the subsystem that uses it.
+
+For an independent deferral or a result from another thread, use
+`Task { @MainActor [weak self] in … }`. Keep the body synchronous. Check
+`host.canTurn()` and the identity of the originating view before sending
+an event. Pass values that are safe to transfer from a completion handler.
+If arrivals must stay in order, use `MainActorFIFO.shared.post { … }`.
+It schedules one main-actor task to drain a batch, 8 ms of it at a time so
+that input gets in between. Separate tasks may run
+in a different order when priorities differ. Keep the audio render
+notification free of tasks and allocation.
+
+[stage=host-tests]
+[#add-a-control]
+== Add a control
+
+Use `Ui.slider` and `host/elements/SliderKind.swift` as a worked example.
+The slider can receive its range and value in any order and sends an
+input event when the user moves it.
+
+. In `platform/Ui.roc`, define the props, builder and wire name. Give
+  each prop a native default. Test the encoded words and any limits
+  with `expect`.
+. Add `host/elements/<Name>Kind.swift`. Pick a basename unique across
+  the host. Declare a final `@MainActor` class inheriting `ElementHandler`
+  and conforming to `ElementKind`. List its wire names in `names`.
+  Build its view in `make` and handle attributes in `set`. Read related
+  values from the node so a template can supply them in any order.
+. Reuse `ControlLook.swift` for shared control attributes. List only
+  attributes that cannot affect geometry in `isPaintOnly`. Use a
+  `switch` on literal words to avoid allocating a set on every update.
+. Set the kind as the AppKit target or delegate. In the callback, unwrap
+  the weak `host` and look up the sender in `host.byView` before calling
+  `host.dispatch`. Disconnect callbacks and observers in `detach`.
+. Register the kind once in `ElementRegistry.install(on:)`. Extend
+  `host/tests/ElementKindTests.swift` with the control's attributes,
+  layout expectations and cleanup. Exercise a real user action in an
+  example or fixture spec and check the dump. Run `blueprint run check`.
+. Add the builder and its props to `docs/ui.adoc` and a search entry to
+  `docs/search-config.tsv`. Run `blueprint run docs` and check that the
+  search result takes you to the control.
+
+[stage=host-tests]
+[#add-a-service]
+== Add a service
+
+. Consult xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers] before choosing a
+  service kind, answer tag, handle kind or hosted function prefix. Record
+  the allocation there in the same pull request.
+. Implement a main-actor `ServiceHandler` in its own file under
+  `host/effects/`. Give it the kinds it owns, declare their authorities
+  in `ServicePolicy` and decode the request's operands in `start`.
+. Register the factory in `ServiceRegistry`. The factory receives the
+  request starter, answer callback and page handle table in
+  `ServiceContext`. Use its weak window lookup if the service needs a sheet.
+. Start asynchronous Swift work through `Requests.start`. Choose
+  `awaitingWork: true` if `(await-work)` should wait for the request.
+  Use `Requests.start(offMain:)` when the work needs no main thread, and post the
+  answer to `MainActorFIFO`, so that the request wakes the main thread once.
+  A native worker can take a claim with `holdPending` and complete from a
+  callback. Implement `cancel` for native work that needs a stop signal
+  and `teardown` for resources that belong to the handler.
+. Check cancellation after suspension. Pass the original request ticket
+  to the answer callback. Send `.update` for updates and `.last` for a
+  terminal result, with its outcome: `.failed` when the request did not do
+  all that the app asked. Recordings show that outcome.
+  Pass newly minted handles with their answer.
+  Give each failure a sentence that explains what went wrong.
+. Implement `holds` if a spec should answer the request itself, and
+  `specStep` for any setup or step verbs that belong to the service.
+  Return `.next` for successful setup or `.failed` with the reason to
+  stop before mount. Add the corresponding grammar to the tool when
+  introducing a verb.
+  See xref:architecture.adoc#effects-and-threads[Effects and threads] and
+  xref:specs.adoc[Write a spec].
+
+[stage=host-tests]
+[#add-a-hosted-family]
+== Add a family of hosted effects
+
+A worker job calls the host through hosted functions. Add a
+xref:architecture-services.adoc#worker-families[family] for a new kind of
+resource, such as a database.
+
+. Choose the symbol prefix in
+  xref:wire-numbers.adoc#hosted-function-prefixes[Hosted function prefixes].
+  Declare the functions in a hosted module, name them in the `hosted` table of
+  `platform/main.roc`, and add their stand-ins under `tests/star/host/`.
+. Run `blueprint run build -- glue`. The build now names each function that
+  Swift lacks.
+. Write the functions as an `extension RocHosted` in
+  `host/workers/Hosted<Family>.swift`. Start each with
+  `WorkerContext.job("Name.effect!")`. Release the list arguments before you
+  call `fault`, and hold no Swift object at that point, because the unwind
+  skips the frame.
+. Keep the job's state in a type that takes a `HandleTable`, as `JobFiles`
+  does. Give `WorkerThread` a value of it, and call it where `files` is told
+  that a call starts and ends.
+. Take the resource's number from
+  xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] and add its case to
+  `HandleKind`, with its limits and what sending it means. Add its name to
+  `Spec.handle_kinds` too, and its number and limits to
+  `models/captures/handle_table.qnt`. A host test fails while the two differ. If the kind moves, make the resource an
+  `ExclusiveResource`. Its `close()` runs once, when its holder lets go of it or
+  the job is stopped. It can run on another thread than the one that opened it
+  (xref:architecture-services.adoc#where-close-runs[where a resource closes]).
+  Each one that closes can hold a thread of the system's, so the limits for the
+  app of all kinds that move stay at 32 or less together.
+  If the kind copies, make it a `HostResource`. It has no `close()`, because its
+  holders share the object. End what it opened in its `deinit`. That
+  can run on the main thread, so it must not wait.
+. For a kind that moves, give its Roc type an encoder and a parser with
+  `HandleWire.attach` and `HandleWire.take`. The request and the answer then carry
+  it. Its effects answer `WrongContext` on the page and in a preparation. A
+  preparation that opened one would keep it for later jobs, and the first of them
+  could give it away. So the host answers such a preparation `Lost(Contract)`.
+. Start a function that uses the resource with
+  `WorkerContext.job("Name.effect!", uses: token, as: .kind)`, and call `unpin`
+  at the end. No resource means that the handle moved away: answer `Closed`, and
+  call no `unpin`. In Zig, give the token to `zl_host_wait_begins` and
+  `zl_host_wait_ended`. In Roc, run no other hosted call between the read of the
+  token and the call that uses it
+  (xref:architecture-services.adoc#job-resources[What a job opens belongs to the host]).
+. Add specs for each limit, for a drop while the job runs, and for a job that
+  is stopped while it holds one. End each with `(expect-handles :kind 0)`.
+. Answer with a status for a mistake that the app can handle. Raise a `WorkFault`
+  for one it cannot, with a sentence that says what the host could not do.
+. Test the state type alone, as `JobFilesTests` does, and the functions with
+  a spec in `tests/apps/workers` or `tests/apps/worker-waits`.
+
+A function that waits is written in Zig instead:
+
+. Give it the prefix `roc_wait_`. The glue then declares it and leaves it out
+  of the Swift protocol.
+. Declare it in `host/zig/include/zl.h` and write it in `host/zig/src/jobs.zig`.
+  Name it in `waits_table.zig` and in the table in `zl.zig`, and define what Roc
+  calls in `waits.zig`. An app without workers then links none of the runtime.
+  Between `zl_host_wait_begins` and `zl_host_wait_ended`, wait with `zl_sleep` or
+  `zl_event_wait`, and with nothing else.
+. Ask Swift for what is Swift's through a function that returns before the
+  wait. Declare it in `zl.h` too. Whatever knows that the thing has happened
+  calls `zl_event_set`, from any thread.
+. Hold nothing in the Zig frame that needs freeing. A stop skips the frame.
+
+See xref:architecture-services.adoc#worker-families[Families of hosted effects]
+and xref:architecture-services.adoc#worker-waits[Jobs that wait] for the rules
+that the functions keep.
+
+[stage=host-tests]
+[#grant-service]
+== Put a service behind a grant
+
+. Add a public builder to `platform/Grants.roc`. In `GrantHost.roc` give
+  the feature a number, a pure encoding and a registration thunk. Declare
+  its hosted callback in `platform/main.roc` and stub it in
+  `tests/star/host/Hosted.roc`. Extend `glue/SwiftGlue.roc` for any new
+  hosted procedures in a separate service file, then regenerate the glue.
+. Decode the feature in `GrantTable`. Add an authority for every new kind
+  to `ServicePolicy`, with a refusal result or a stop, and map the spec
+  verbs to the feature.
+. Define the `@_cdecl` registration callback in the service's file. Call
+  `Grants.register` to install its `ServiceRegistry` factory. Implement
+  `specStep` on the handler and keep optional `@objc` or `NSObject` types
+  there so their class metadata can be dropped with the service.
+. Add a model action, a refusal test and a row in
+  xref:services.adoc#grants[Grants]. Verify with `nm -U` that Counter
+  keeps its spec driver and omits the new implementation.
+
+[specs="tests/apps/builders/tests/specs/styles-text.scm"]
+[#styling]
+== Add a look
+
+Apps style elements through props records in AppKit's own vocabulary; the
+API is in xref:ui.adoc#ui-looks[the Ui reference] and the attribute grammar and
+AppKit mapping in xref:architecture-views.adoc#looks[Looks]. Adding a look:
+
+. a defaulted field on the props type in `Ui.roc` whose type is a tag union
+  (or a number with a real native default), with a "platform decides" tag
+  such as `Auto` or `Standard` rather than a magic zero;
+. a word function outside the `Ui := [].{ … }` block, and an `expect` for
+  its words;
+. a `set` case in the control's `*Kind.swift` file that parses the word and calls
+  `fatal` on anything else, independent of the order attributes arrive in
+  (a template row applies them in dictionary order);
+. any new AppKit symbol in `host/interfaces.json`, by documented ownership;
+  watch for Swift type metadata (a stored `NSEdgeInsets` or `[CGFloat]`
+  needs the `CoreGraphics.CGFloat` type descriptor, whose exporting
+  library on macOS 15 still needs admissible evidence).
+. a row in `docs/ui.adoc` and `docs/architecture-views.adoc`.
+
+Add a `(screenshot "appearance")` step after the view is visible. Run the spec
+with `ROC_APPEARANCE=light` and again with `ROC_APPEARANCE=dark`. Copy the
+first PNG before the second run clears that spec's PNGs. See
+xref:test.adoc#take-a-screenshot[Take a screenshot] for the saved path.
+The capture uses AppKit's content-view cache. During that pass a layered
+drawing surface paints its latest frame through the view's drawing method,
+so AppKit applies its normal clip and stacking order.
+
+[stage=host-tests]
+[#count-native-work]
+== Count a new kind of native work
+
+Add a case and its stable name to `WorkOp` in `host/core/Work.swift`.
+Extend the inline storage in `WorkCounters` and add the counter to
+`cli/Spec.roc`, then copy that module to `scripts/src/`. The host tests
+compare the spec counter names with `WorkOp.allCases`. Add the operation to
+the xref:captures.adoc#capture-sync-work[native work reference] and the
+xref:specs.adoc#native-work[spec's native work reference].
+
+At the call site, increment the owning window's counter on the main
+thread just before the operation can call back into the host. Count in
+every build and run mode. For conditional operations, place the
+increment inside the branch that does the work. Drive a spec that
+exercises the call, capture it and check its count in `sync_work`.
+
+Work a request does belongs to that request. Take its `RequestWork` from
+`context.requests[id]?.work` on the main thread, carry it to the thread that
+does the work, and call `count` there once for each batch of work. It is nil
+when nobody asked for counts. Let go of it when the work stops, because the
+request's work is complete only then. Bring the main thread back with
+`context.postAnswer(for:)` when all you do there is answer, or with
+`context.post(for:)`. Both count the wake. Or count `mainWake` yourself in a
+timer or a callback. Each run counts, although several can run in one wake. A
+run that serves several requests counts for the first.
+A command has no request to hold its counts, so its service gets them from
+`Requests.countedWork(for:)`. It calls `end` when the command is over, so that
+what is done later counts as `after-end`. Count work that no request asked for in the handler's
+`takeWork(into:)`, and add its name to `WorkBudget.idle`.
+
+[stage=examples]
+[#refresh-example-screenshots]
+== Refresh the example screenshots
+
+Each example's README shows the `(screenshot "readme")` from one of its own
+specs. Build the example binaries, then regenerate the PNGs under
+`docs/images/` from the repository root.
+
+[source,sh]
+----
+REFRESH_EXAMPLE_SCREENSHOTS=1 blueprint run examples
+----
+
+Set `EXAMPLES` to a space-separated list of example directories to refresh
+only those images.
+
+Some chapters show a narrow copy, which `sips` makes from the new picture:
+
+[source,sh]
+----
+for copy in contacts:370 counter:360 mandelbrot:640 media-player:760 todos:320; do
+  sips --resampleWidth ${copy#*:} docs/images/${copy%:*}.png --out docs/images/${copy%:*}-guide.png
+done
+----
+
+The picture of the six themes is made of those that the Gallery's specs `theme-pictures` and `theme-pictures-more` take. `sips` gives them
+the colours of the web, and ffmpeg puts them on one sheet:
+
+[source,sh]
+----
+EXAMPLES=design-system blueprint run examples
+mkdir -p build/themes
+sips --resampleWidth 640 -m "/System/Library/ColorSync/Profiles/sRGB Profile.icc" \
+  examples/design-system/.macos/specs/theme-pictures*/*.png --out build/themes
+ffmpeg -y -pattern_type glob -i 'build/themes/*.png' -vf "tile=2x3:padding=20:color=black@0" \
+  -frames:v 1 -update 1 -pred mixed docs/images/design-system-themes.png
+----
+
+[stage=host-tests]
+[#record-a-transition]
+== Record a transition
+
+Give the model and each live instance a stable name. Write a snapshot
+when the instance starts recording. Encode its constants first, then
+its state, in the order the model's `restore` action reads them.
+
+[source,swift]
+----
+Observe.snapshot("queue", instance, [capacity, count])
+Observe.transition("queue", instance, "append", [item])
+----
+
+Record the transition on the thread that changes the state, under the
+same lock when the state is shared. Record, then publish. For example,
+record a worker posting a reply before scheduling the hop, then record
+delivery on the main thread. Never hold the recorder's mutex across a
+Roc call or a parked coroutine.
+
+Count steps per instance and write a fresh snapshot immediately after
+every 200th transition. This lets a reader restore a bounded window and
+join the transition to its turn or job. Keep the arguments numeric and
+leave user data out. Use xref:captures.adoc#capture-transitions[the
+transitions table] to verify the order in a standard capture.

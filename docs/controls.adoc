@@ -1,0 +1,276 @@
+= Use controls and build forms
+:form: how-to
+:audience: author
+
+Use native controls to give people actions they can discover by pointing,
+using the keyboard or navigating with VoiceOver.
+
+[specs="examples/todos/tests/specs/add-toggle-filter.scm"]
+[#offer-a-choice-and-store-its-key]
+== Offer a choice and store its key
+
+Pick a short key for each filter. To-Do shows “Active” for open tasks.
+The key stays `"active"` if you translate the label or change it to
+“In progress”.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=filter-control]
+----
+
+Decode the key in `on_change`. Now the rest of the app can match on a
+`Filter` tag, and the query that chooses which tasks to show can ignore
+the words on the control.
+
+[source,roc]
+----
+include::../examples/todos/logic/Todos.roc[tag=filter-keys]
+----
+
+Run `roc run macos test add-toggle-filter` in `examples/todos`.
+The test chooses “Active” by its label and checks that the finished
+task disappears while the open one remains.
+
+For a menu whose labels also serve as keys, pass
+`choices: Engine.const(Ui.choices(["Small", "Large"]))` to `Ui.dropdown`.
+
+The choices are a signal, so a menu can list what the app has loaded:
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=live-choices]
+----
+
+Here `albums` is a signal of the loaded list, and `pick` stores the key.
+The menu keeps the keyboard focus when the list changes. While the selected
+album isn't in the list, the menu shows no selection.
+See xref:ui.adoc#choices-that-change[what happens to a selection, a drag and an open menu].
+
+[specs="examples/media-player/tests/specs/layer-colour.scm"]
+[#let-the-user-choose-a-colour]
+== Let the user choose a colour
+
+Bind the well to a signal carrying an sRGB `U32` such as `0xff9500`.
+Give it an accessible label that identifies what the colour affects,
+and use `on_change` to write the new value. Music labels each well with
+its layer and colour index. The editor exposes each draft colour as a
+`U32` and writes the new RGB channels back into the draft.
+
+[source,roc]
+----
+include::../examples/media-player/src/Editor.roc[tag=layer-color-well]
+----
+
+To draw with the chosen colour, put the `U32` in an `Adaptive` colour.
+Music uses the same value for both appearances.
+
+[source,roc]
+----
+include::../examples/media-player/src/Visual.roc[tag=fixed-srgb-color]
+----
+
+Run `roc run macos test layer-colour` in `examples/media-player`. The spec
+changes a colour and checks that the layer's palette reads “Custom”.
+
+[specs="examples/todos/tests/specs/pickers.scm"]
+[#ask-for-a-date-or-a-time]
+== Ask for a date or a time
+
+In To-Do, open a task's Details to set its due date and reminder time.
+Pin the same roc-time release as `platform/main.roc` in the app header.
+Import `time.GregorianDate` and `time.ClockTime` where you use the types.
+To-Do reads the boot clock and local offset to get today's date. A timer
+resamples the clock and zone at local midnight or at an earlier offset
+change. The date signal updates overdue labels and the date picker's
+minimum while the Details popover stays open. The checkboxes carry
+whether a task has each value. The fields keep a valid date and time
+while disabled.
+
+The picker handlers save the selected values with the task. A reminder needs
+a day, so turning it on also sets the next day that has its time ahead. See
+xref:desktop.adoc#remind-the-person[Remind the person of something] for what
+happens then.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=todo-pickers]
+----
+
+[#write-dates-and-numbers]
+== Write dates and numbers as the user does
+
+A date that reads `03/05/2028` is a day in March to one person and in May to another. xref:services.adoc#region[`Format`]
+writes dates, times, numbers and the sizes of files as the user's region does. To-Do keeps `boot.region`
+beside today's date, and shows when a task is due:
+
+[specs="examples/todos/tests/specs/region.scm"]
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=due-text]
+----
+
+The user can choose another region while the app is open. The window's `on_activate` handler of To-Do
+asks for `Engine.environment({})`, so the rows change once the user comes back from System Settings. The date
+and time pickers follow by themselves. An app that shows few dates can pass `boot.region` to its view,
+as Release Explorer does. Its texts then keep that region until the user opens the app again.
+
+[#say-what-an-icon-button-does]
+== Say what an icon button does
+
+Give the button a title so VoiceOver can name it and specs can find it.
+Set `title_display: Hidden` to show the symbol on its own. Wrap the button
+with `Ui.tooltip` to describe what happens when it is pressed. Counter's
+plus button is named “Increase” and has “Increase count” as its tooltip.
+
+[specs="examples/counter/tests/specs/increment.scm"]
+[source,roc]
+----
+include::../examples/counter/src/main.roc[tag=counter-tooltip]
+----
+
+Keep any instructions needed to complete the task visible in the app.
+Tooltip text also serves as VoiceOver help.
+
+[#group-controls-and-fold-a-section-away]
+== Group controls and fold a section away
+
+Wrap related controls in `Ui.group_box` with a short title. Music groups its
+preamp and bands under Equalizer. Its Bands disclosure lets people fold away
+the individual band sliders.
+
+[specs="examples/media-player/tests/specs/eq.scm"]
+[source,roc]
+----
+include::../examples/media-player/src/Panels.roc[tag=eq-group]
+----
+
+Keep the expanded state in a cell. Pass the cell's signal as `expanded` and
+write the new Boolean in `on_toggle`. Pass the body as a zero-argument
+function. Music keeps the disclosure state local to each section.
+
+[specs="examples/media-player/tests/specs/eq.scm"]
+[source,roc]
+----
+include::../examples/media-player/src/Widgets.roc[tag=section-disclosure]
+----
+
+Closing a section disposes its body and the body's local state. Keep values
+that should survive closing, such as the EQ settings, in an outer state or
+the store.
+
+[#show-a-measured-level]
+== Show a measured level
+
+Bind a level indicator to a quantity that changes, such as the signal
+level in Music. Give it the measurement's range and choose when the
+warning and critical colours begin. The range below uses decibels
+relative to full scale. The meter follows the audio analysis while the
+volume slider beside it controls the output volume.
+
+[specs="examples/media-player/tests/specs/eq.scm"]
+[source,roc]
+----
+include::../examples/media-player/src/Player.roc[tag=audio-level]
+----
+
+Give the control a label with the unit so a screen reader can name the
+measurement. The native bar reflects the quantity in its fill. Use
+xref:ui.adoc#progress-indicators[`Ui.progress_bar`] to show how much of a finite task is complete.
+
+[specs="examples/contacts/tests/specs/add-edit-delete.scm"]
+[#lay-out-a-form]
+== Lay out a form
+
+In Contacts' New Contact form, put each label and its field in the same
+`Ui.form_row`. `Trailing` aligns the labels against the control column.
+`Fill` lets the fields use that column's width.
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-form]
+----
+
+The single cell in the Note row spans both columns. Wrap the grid in
+`Ui.form` when Return or a submit button should save the contact.
+
+[specs="examples/contacts/tests/specs/required-name.scm, examples/contacts/tests/specs/leave-without-name.scm, examples/contacts/tests/specs/sheet.scm"]
+[#say-what-is-wrong-in-a-form]
+== Say what is wrong in a form
+
+Check the draft when the person saves. If a field is wrong, keep the form open,
+remember the problem beside the draft and move the focus to the first wrong field.
+Contacts needs a name for a card:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-save]
+----
+
+`focusing` is an outbox of the store that sends `Focus` with the field's
+`focus_name`.
+
+The message is a row of the grid that `Engine.when` inserts below the field.
+`Ui.announce` posts the message for VoiceOver as the row appears, and again for each new
+`seq`. Contacts counts the refused saves for that. `Ui.tooltip` around the field gives it the same
+text as its accessibility help:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-field]
+----
+
+Take the message away when the person changes that field, and check again at the next
+save. Leave Save enabled in a form of several fields: a dimmed button doesn't say what is missing.
+
+These handle the keyboard and unsaved work:
+
+* Return saves with `Ui.form` and `Ui.submit_button`.
+* Escape leaves a sheet through its `on_cancel`. In Contacts what was typed there is lost. In a window, give Escape to Cancel only
+  if that loses no text.
+* A window with changes sets `edited`, and its `close` handler presents a `Ui.alert` that offers to
+  save them. A quit has to ask too. See xref:windows.adoc#ask-before-closing-with-unsaved-work[Ask before closing with unsaved work].
+
+[specs="examples/contacts/tests/specs/tags.scm"]
+[#edit-a-list-of-tags]
+== Edit a list of tags
+
+Keep the tags in the open card’s draft. Map the draft signal to its tags
+and pass the result to `Ui.token_field`. In `on_change`, decide which tags
+to keep. Contacts trims the names, lowercases ASCII letters and keeps the
+first ten distinct nonempty tags in the order the user requested.
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-tag-editor]
+----
+
+Keep the text under the caret in a separate draft field. As the user
+types `cl`, `Tags.matching` looks up tags such as `climbing` in the
+address book. Choosing one goes through the same validation as typing it.
+Save copies the draft list to the contact. Cancel leaves the saved
+tags alone.
+
+The time that AppKit takes to draw a token field grows with the square of its
+tags. Use one for up to some dozens of tags, and put a longer set in a
+list.
+
+[specs="tests/apps/builders/tests/specs/caret-phone.scm"]
+[#format-text-as-the-user-types]
+== Format text as the user types
+
+A phone field can insert spaces while keeping the caret beside the last
+digit the user typed. Give `Ui.caret_field` one state for its text and
+selection. Save a selection move as it arrives. On an edit, count digits
+before the caret, then place the new caret after those digits and any
+spaces you inserted between them.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=caret-phone]
+----
+
+Typing `12345` produces `1234 5` with the caret at scalar offset 6.
+Move the caret after the 2 and type 9. The field now shows `1293 45`
+with the caret after the 9. The formatter counts the first byte of each
+Unicode scalar in the UTF-8 text. A pasted tea emoji (`U+1F375`) advances
+the original offset by one even though it occupies four bytes.

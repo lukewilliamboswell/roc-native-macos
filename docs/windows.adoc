@@ -1,0 +1,403 @@
+= Lay out windows, sheets and panes
+:form: how-to
+:audience: author
+
+Use these layouts to let people decide how much space each part of
+your app needs.
+
+[specs="examples/todos/tests/specs/layout.scm"]
+[#title-and-size-the-window]
+== Title and size the window
+
+Wrap your page once with `Ui.window(props, content)`. To-Do passes the
+following props and its page. It keeps its app name in the title bar and
+displays the remaining task count as a subtitle. The subtitle signal
+updates when a task is added or completed.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=todo-window]
+----
+
+[specs="examples/todos/tests/specs/frame.scm"]
+To-Do opens at 520 by 640 points of content the first time. Drag it
+larger, move it and reopen the app. With `frame: Remember("main")` the
+window returns to the position and size you chose. Use a stable name
+that is unique among open windows. Leave out `frame` to apply the
+opening settings on every launch.
+
+The minimum leaves room for the entry field
+and filter labels. When the display is smaller, the window fits its
+available area and scrolls any overflow.
+
+For a document window, map the document name signal to `Title(name)`.
+Set `max_size` to limit how large the content can get, or set
+`resizing: FixedSize` to disable resizing from the edges.
+
+[specs="examples/contacts/tests/specs/windows.scm, examples/contacts/tests/specs/photo-paste-card.scm, tests/apps/windows/tests/specs/list-commands.scm"]
+[#open-a-window-for-each-item]
+== Open a window for each item
+
+Contacts keeps its directory and its editors in one `Ui.windows`
+root. The committed contacts live in a database, and the store
+holds the open card keys and a draft for each editor. Double-click a
+row or press Return on it to open an editor. You can leave several
+cards open while you browse the directory.
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-windows]
+----
+
+`Engine.each` uses a stable contact key to keep each editor mounted
+while other editors open or close. The title uses the contact's
+name, which can repeat across records. The focus name uses the
+stable key, which is unique. Opening the same contact again posts
+a `Focus` command for its mounted window and keeps its draft.
+A window in the Dock comes back.
+
+The `close` handler removes the open key and its draft. The host
+closes the window when its row leaves the tree. Deleting a contact
+also removes its editor in the same turn. The `on_activate` handler
+records which open card became the main window. Close the directory
+and any remaining editors to end the app.
+
+Everything in such a window is in a row of `Engine.each`, where `Ui.paste_files`, `Ui.paste_text`, `Ui.edit_command` and
+`Ui.shortcut` don't compile: in a list, each row would answer. Give them to the window itself, in `commands`. Each window
+answers only while it is in front. A card takes a picture that the person pastes:
+
+[source,roc]
+----
+include::../examples/contacts/src/Editor.roc[tag=contact-card-window]
+----
+
+The `commands` belong to the whole window. A pane, a sheet or a popover in it is in the row too, and can't have its own.
+A row holds at most 255 values that change and handlers, so such a window has room for a little over a hundred commands.
+With more, the app stops as it opens the window, and says that the "hole count" of a row template is over 255.
+
+The cards come from one `Engine.each`, so Merge All Windows in the Window
+menu makes them tabs of one window. The directory stays by itself. Your app
+needs no code for it.
+
+See xref:ui.adoc#several-windows[Several windows] for placement, tabs and
+shortcut rules.
+
+[specs="examples/mandelbrot/tests/specs/title-bar.scm"]
+[#picture-under-title-bar]
+== Run a picture under the title bar
+
+Put the picture first in a stack that fills the window. Give the stack
+no top padding. In Mandelbrot the plot touches the top edge and the zoom
+buttons sit below the picture, clear of the title and window controls.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=picture-appearance]
+----
+
+Set `title_bar: OverContent` to draw behind the title and remove the
+window's usual outer margin. Add padding to the controls themselves.
+Try resizing the window. The top of the picture stays against the top
+edge, leaving the title bar available for dragging.
+
+To carry a material behind the title while keeping the page below it,
+use `title_bar: Transparent` with `background: Material(UnderWindowBackground)`.
+A `background: Solid(color)` is behind the title and toolbar with every `title_bar`.
+The xref:ui.adoc#window-appearance[window appearance reference] lists
+the available materials.
+
+[specs="examples/stopwatch/tests/specs/backdrop.scm"]
+[#animated-background]
+== An animated background
+
+Stopwatch has folds of coloured light behind its whole window. They drift slowly, and flow while a clock runs.
+
+. Draw them with a shader on a `Ui.surface`. Give it `pacing: Ambient`, so that it stands still with Reduce Motion and in Low Power Mode.
+. Pass the surface to `Ui.window` as its `backdrop`:
++
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=hide-window]
+----
++
+[source,roc]
+----
+include::../examples/stopwatch/src/Backdrop.roc[tag=backdrop]
+----
+. Pass the colours in `colors`, as `Adaptive` pairs for light and dark, and only mix them in the shader:
++
+[source,roc]
+----
+include::../examples/stopwatch/src/Backdrop.roc[tag=folds]
+----
+. Keep the text readable. A mixture is never lighter or darker than all of its colours. Check each text against each colour in an `expect`, as
+Stopwatch does with a contrast of 4.5:1, and it holds at every moment. The system's `SecondaryLabel` is made for the
+system's backgrounds, so give quiet text a colour of its own, and a chart a `text_color`.
+. Set `background` to one of the colours. The surface shows it until the shader is compiled, and on a Mac without a GPU.
+
+A number that only grows, like the running time here, makes the motion faster or slower without a jump. Every pixel runs the shader once a
+frame, so the cost grows with the size of the window, the frame rate and the steps of the shader. The surface draws nothing while its window is hidden, covered or in
+the Dock. It goes on while another app is in front.
+
+For a picture behind one part of the page, such as a title, put the surface behind the text with `Ui.overlay` and `sized_by: Foreground`.
+The Playful theme of AppKit Gallery has such a banner, with a gradient in a `Ui.box` behind the surface.
+
+[specs="examples/media-player/tests/specs/full-screen.scm"]
+[#full-screen-layout]
+== Change the layout in full screen
+
+Music gives the visualizer and lyrics the whole window in full screen.
+It keeps the controls in a zoomed window, even if that window is just
+as wide. Use the state reported by the window to tell the two apart.
+
+. Give the store a `presented` cell initialized to `Normal`.
+. In `Ui.window`, set `on_state_change` to `Handle` with a handler that
+  writes each reported `Ui.WindowState` to that cell. To open directly
+  in full screen, also set `startup: { state: FullScreen }`.
+. Read the cell as a signal. In Music, `Presentation.show_controls`
+  returns false only in `FullScreen`. Use `Engine.when` to switch the
+  visible controls and leave playback and the menu bar mounted.
+
+[source,roc]
+----
+include::../examples/media-player/src/Player.roc[tag=preset-close-window]
+----
+
+[source,roc]
+----
+include::../examples/media-player/logic/Presentation.roc[]
+----
+
+. Start a track with lyrics on. Enter full screen and check that the
+  lyrics advance. Exit full screen to bring back the selected panel
+  without restarting the track.
+
+The host removes its usual 20-point page margin in full screen. Set
+padding on your own stack if the content needs space around it.
+
+[specs="tests/apps/windows/tests/specs/status-bar.scm"]
+[#keep-a-status-line-in-view]
+== Keep a status line in view
+
+Pass `StatusBar(element)` in `Ui.window`'s `status_bar` prop. The Windows
+fixture puts an item count, a sync state and a button in an `hstack`.
+The spacer pushes the sync controls to the far edge.
+
+[source,roc]
+----
+include::../tests/apps/windows/src/main.roc[tag=window-status-bar]
+----
+
+When the page needs to scroll, its items move while the bar stays at the
+bottom. Bind the bar's text to a signal to update it in place.
+Use `NoStatusBar` to omit the bar.
+
+[specs="tests/apps/builders/tests/specs/split.scm"]
+[#lay-out-a-window-in-panes]
+== Lay out a window in panes
+
+Put a divider between two panes with `Ui.split`. Use `primary` for the pane
+that should keep its size as the window grows. Use `secondary`
+for the pane that can take the extra space.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=split-divider]
+----
+
+The library opens at 220 points. Once a person moves the divider, the
+app remembers its position under `"library"`. Use a distinct name
+for each divider. Omit `remember` to start at the opening size each
+time. A spec starts with nothing remembered, and `(reload)` opens the
+divider where the spec left it.
+
+The checkbox changes the contents of the secondary box. The box stays
+in place even when `Ui.empty()` leaves it blank, so the split keeps
+both of its panes and the divider stays where the person put it.
+
+To let people hide the preview or the notes, store the collapse state
+in a cell initially set to `Expanded`. Set `axis: Stacked` to put the
+preview above the notes.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=controlled-split]
+----
+
+When a user collapses a pane, the handler stores the requested state.
+To keep a pane visible during an edit, leave the cell unchanged.
+A button can also set `FirstCollapsed`, `SecondCollapsed` or `Expanded`
+directly. Restoring the panes brings the divider back to its previous
+position, adjusted for the space available.
+
+In the Builders fixture, choose *Panes* and move the first divider.
+The last split shows what happens when the two requested minimums
+exceed the space available. See xref:ui.adoc#split-panes[Split panes]
+for the sizing rules.
+
+[specs="tests/apps/windows/tests/specs/panes.scm, tests/apps/windows/tests/specs/panes-narrow.scm"]
+[#add-a-sidebar]
+== Add a sidebar and an inspector
+
+Put the page in `Ui.panes` and give it a `sidebar`, an `inspector` or both. This window has a
+search field and a button before the page that a person reads, and a checkbox after it.
+
+[source,roc]
+----
+include::../tests/apps/windows/src/main.roc[tag=window-panes]
+----
+
+The toolbar has AppKit's buttons for the panes, and the View menu has *Show Sidebar* and
+*Show Inspector*. The person can also drag the sidebar's edge. `remember` brings back
+the widths and the panes as they left them when the window opens again.
+Leave `width` out to use AppKit's own.
+
+Make the window narrow and the panes hide. What was typed there is still in
+the field when it comes back. See xref:ui.adoc#window-panes[A sidebar and an inspector]
+for the rules.
+
+[specs="examples/media-player/tests/specs/clear-queue.scm"]
+[#ask-before-a-destructive-action]
+== Ask before a destructive action
+
+In Music, open the Queue panel and choose *Clear Queue*. Keep the
+question in a local cell so it lives with the panel. Music starts the
+cell at `Idle` and moves it to `Asking` when the button is pressed.
+Map that state to the alert's `presentation` signal and put the alert
+in the same stack as the button.
+
+[source,roc]
+----
+include::../examples/media-player/src/Panels.roc[tag=clear-alert]
+----
+
+Cancel moves the cell back to `Idle` and keeps the queue. Clear reads
+the pending question, clears the queue and resets the cell in the same
+turn. Music puts Cancel first and gives it the `Cancel` role so both
+Return and Escape keep the queue.
+
+Run the `clear-queue` spec to exercise both answers. See
+xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.
+
+[specs="examples/media-player/tests/specs/close-discard.scm, examples/media-player/tests/specs/quit-save.scm"]
+[#ask-before-closing-with-unsaved-work]
+== Ask before closing with unsaved work
+
+In Music, choose *New* and name the preset *Aurora*. Close the window
+or press Command-Q. Both requests ask whether to save the edits. Choosing
+another preset, New, the Sync Test and an import ask the same question.
+
+Compare the draft with the saved preset in a signal. Pass it to the
+window's `edited` prop to show the edited dot and to hold Quit while there are edits. Pass changes that no window
+shows to `Engine.guard_leave`, which holds Quit too.
+Music keeps tracking the draft when the Editor panel is hidden.
+
+[source,roc]
+----
+include::../examples/media-player/src/Player.roc[tag=preset-close-window]
+----
+
+With a close handler, remove `Ui.window` to accept a close. Doing so
+ends the app if this is its last window. Music removes the window at
+once if the preset is clean. If the preset has unsaved changes, the
+handler records the request and presents an alert.
+
+[source,roc]
+----
+include::../examples/media-player/src/Editor.roc[tag=preset-close-alert]
+----
+
+* *Save* validates the draft, writes the preset and chosen preset ID to
+  local storage, then sends `Engine.command(App.continue_quit())`. If the
+  draft fails validation, Music keeps the editor open and sends
+  `Engine.command(App.cancel_quit())`.
+* *Don't Save* removes the window. Closing the last window also
+  completes a held quit.
+* *Cancel* dismisses the alert, keeps the draft and sends
+  `Engine.command(App.cancel_quit())`. The same command is safe to send
+  when the user requested a window close.
+
+When something else was to replace the preset, *Save* and *Don't Save* go on to it, and the window stays.
+
+While a `Files.save_file` from the Save handler has no answer yet, the quit
+stays pending. Send `App.continue_quit()` when it answers `Saved`. If the save fails or the user cancels it, send
+`App.cancel_quit()` and keep the draft. macOS can then wait for the save
+to finish during Quit or logout.
+
+[specs="examples/contacts/tests/specs/tag-wrap.scm"]
+[#flow-content-onto-new-lines]
+== Flow content onto new lines
+
+Contacts shows vCard categories as tags under the selected name.
+`Ui.wrap` keeps each chip at its natural width while it fits. Narrowing
+the window moves the remaining chips to the next line. `Engine.each`
+updates the tags when the selection changes. A card without categories
+omits the wrap.
+
+[source,roc]
+----
+include::../examples/contacts/src/Directory.roc[tag=contact-tags]
+----
+
+[specs="tests/apps/builders/tests/specs/flow.scm"]
+Use `Ui.grid` for cards that share a column width. With
+`AutoFill({ min_width: 195 })`, the grid adds another column each time an
+extra 195-point card and its spacing fit.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=flow-grid]
+----
+
+Both layouts keep every child view mounted. See
+xref:ui.adoc#flow-layouts[Flow layouts] for the sizing rules and
+xref:lists.adoc[Show lists, tables and trees] for windowed collections.
+
+[specs="tests/apps/windows/tests/specs/submit.scm"]
+[#collect-input-in-a-sheet]
+== Collect input in a sheet
+
+Use `Ui.sheet` when the person needs to enter information before continuing.
+The Windows fixture starts its `adding` cell at `Dismissed`. *New Contact…*
+sets the cell to `Presented` and focuses the name field
+through its ref. The sheet listens to the same cell and builds a form
+while it is presented.
+
+[source,roc]
+----
+include::../tests/apps/windows/src/main.roc[tag=contact-sheet]
+----
+
+Submit reads the draft and saves it before closing. The Cancel button and
+the sheet's cancel handler both close the form. `Engine.state` starts a
+fresh draft each time the sheet mounts and discards the draft on close.
+
+Use xref:ui.adoc#alerts[`Ui.alert`] for a short question that can be
+answered with up to three buttons. Run the `submit`, `dismiss` and `queue`
+specs in the Windows fixture to exercise the form and its lifecycle.
+
+
+[specs="examples/todos/tests/specs/details.scm"]
+[#show-details-in-a-popover]
+== Show details in a popover
+
+Use `Ui.popover` for details someone can edit alongside the main window.
+To-Do keeps the drafts of the open popovers in a cell of the page, by the key of
+the task. The Details button copies the saved notes into the draft, which changes the
+`presentation` signal to `Presented`.
+
+Don't keep such a draft in the state of a row. A list drops the rows that are far out of
+sight and those that a filter hides, and what they remember goes with them. When the
+row comes back here, so does its popover with the text.
+
+The dismissal handler closes the popover when the draft matches the
+saved notes. Save Notes leaves the popover open for further edits. An
+unchanged draft can then be dismissed. Discard closes it immediately.
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=task-popover]
+----
+
+The note is part of the task saved to the database. Deleting the task
+also removes its anchor and closes the popover.

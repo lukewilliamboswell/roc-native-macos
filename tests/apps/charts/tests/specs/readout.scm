@@ -1,0 +1,138 @@
+; The bar or the sample nearest to the pointer says its name and value on a drawing of its own.
+; The chart under it is not drawn again.
+(test "readout"
+  (steps
+    (window-size 640 340)
+    (hover (surface "Balance") 240 60)
+    (expect-work (roc-turn = 1) (mark-draw <= 8))
+    (expect-surfaces :shown 2)
+    (screenshot "bar")
+    (expect-dump (window :width 640 :height 340
+                   (vstack :views 1
+                     (vstack :views 3
+                       (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Two years")
+                       (text "Ok(\"a chart\")")
+                       (overlay :vertical fill
+                         (surface "Balance" :width 600 :height 220 :pacing on-demand :regions 8
+                           (space :points)
+                           (stroke separator 1.0 36.0,200.5 596.0,200.5)
+                           (stroke tertiary-label 1.0 36.0,157.5 596.0,157.5)
+                           (stroke separator 1.0 36.0,114.5 596.0,114.5)
+                           (stroke separator 1.0 36.0,71.5 596.0,71.5)
+                           (stroke separator 1.0 36.0,28.5 596.0,28.5)
+                           (fill blue 81.0,157.0 81.0,109.4 85.0,105.4 101.0,105.4 105.0,109.4 105.0,157.0 close)
+                           (fill orange 107.0,157.0 107.0,96.5 111.0,92.5 127.0,92.5 131.0,96.5 131.0,157.0 close)
+                           (fill blue 221.0,157.0 221.0,172.6 225.0,176.6 241.0,176.6 245.0,172.6 245.0,157.0 close)
+                           (fill orange 247.0,157.0 247.0,148.1 251.0,144.1 267.0,144.1 271.0,148.1 271.0,157.0 close)
+                           (fill blue 361.0,157.0 361.0,126.6 365.0,122.6 381.0,122.6 385.0,126.6 385.0,157.0 close)
+                           (fill orange 387.0,157.0 387.0,161.6 391.0,165.6 407.0,165.6 411.0,161.6 411.0,157.0 close)
+                           (fill blue 501.0,157.0 525.0,157.0 525.0,157.0 501.0,157.0 close)
+                           (fill orange 527.0,157.0 527.0,70.7 531.0,66.7 547.0,66.7 551.0,70.7 551.0,157.0 close)
+                           (text "-100" secondary-label 11.0 30.0,200.0 :anchor right :design monospaced-digits :max-width 30.0)
+                           (text "0" secondary-label 11.0 30.0,157.0 :anchor right :design monospaced-digits :max-width 30.0)
+                           (text "100" secondary-label 11.0 30.0,114.0 :anchor right :design monospaced-digits :max-width 30.0)
+                           (text "200" secondary-label 11.0 30.0,71.0 :anchor right :design monospaced-digits :max-width 30.0)
+                           (text "300" secondary-label 11.0 30.0,28.0 :anchor right :design monospaced-digits :max-width 30.0)
+                           (text "First quarter" secondary-label 11.0 106.0,204.0 :anchor top :max-width 134.0)
+                           (text "Second quarter" secondary-label 11.0 246.0,204.0 :anchor top :max-width 134.0)
+                           (text "Third quarter" secondary-label 11.0 386.0,204.0 :anchor top :max-width 134.0)
+                           (text "Fourth quarter" secondary-label 11.0 526.0,204.0 :anchor top :max-width 134.0)
+                           (fill blue 36.0,5.0 46.0,5.0 46.0,15.0 36.0,15.0 close)
+                           (text "2025" secondary-label 11.0 51.0,10.0 :anchor left :max-width 39.0)
+                           (fill orange 96.0,5.0 106.0,5.0 106.0,15.0 96.0,15.0 close)
+                           (text "2026" secondary-label 11.0 111.0,10.0 :anchor left :max-width 39.0))
+                         (surface "" :width 600 :height 220 :pacing on-demand
+                           (space :points)
+                           (stroke label 1.0 221.0,157.0 221.0,172.6 225.0,176.6 241.0,176.6 245.0,172.6 245.0,157.0 close)
+                           (fill control-background 158.5,111.5 308.5,111.5 313.5,116.5 313.5,144.5 308.5,149.5 158.5,149.5 153.5,144.5 153.5,116.5 158.5,111.5 close)
+                           (stroke separator 1.0 158.5,111.5 308.5,111.5 313.5,116.5 313.5,144.5 308.5,149.5 158.5,149.5 153.5,144.5 153.5,116.5 158.5,111.5 close)
+                           (text "-45.5" label 11.0 161.5,122.5 :anchor left :weight semibold :design monospaced-digits :max-width 144.0)
+                           (text "Second quarter, 2025" secondary-label 11.0 161.5,137.5 :anchor left :design monospaced-digits :max-width 144.0)))))))
+    ; The readout lets the pointer through to the chart behind it.
+    (hover (surface "Balance") 262 130)
+    (expect-work (roc-turn = 1) (mark-draw <= 8))
+    (hover (surface "Balance") 540 40)
+    (screenshot "last-bar")
+    (leave)
+    (expect-surfaces :shown 1)
+    (choose (segmented "Data") "Lines")
+    (hover (surface "Water") 300 120)
+    (screenshot "sample")
+    (expect-dump (window :width 640 :height 340
+                   (vstack :views 1
+                     (vstack :views 3
+                       (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Lines")
+                       (text "Ok(\"a chart\")")
+                       (overlay :vertical fill
+                         (surface "Water" :width 600 :height 220 :pacing on-demand :regions 9
+                           (space :points)
+                           (stroke separator 1.0 22.0,182.5 596.0,182.5)
+                           (stroke separator 1.0 22.0,137.5 596.0,137.5)
+                           (stroke separator 1.0 22.0,92.5 596.0,92.5)
+                           (stroke separator 1.0 22.0,48.5 596.0,48.5)
+                           (stroke blue 2.0 22.0,83.7 165.5,88.2 309.0,65.9 452.5,56.9 596.0,79.3)
+                           (stroke orange 2.0 22.0,164.1 309.0,101.6 596.0,173.1)
+                           (fill purple 380.8,134.3 383.8,137.3 380.8,140.3 377.8,137.3 380.8,134.3 close)
+                           (text "10" secondary-label 11.0 16.0,182.0 :anchor right :design monospaced-digits :max-width 16.0)
+                           (text "15" secondary-label 11.0 16.0,137.3 :anchor right :design monospaced-digits :max-width 16.0)
+                           (text "20" secondary-label 11.0 16.0,92.7 :anchor right :design monospaced-digits :max-width 16.0)
+                           (text "25" secondary-label 11.0 16.0,48.0 :anchor right :design monospaced-digits :max-width 16.0)
+                           (text "0" secondary-label 11.0 22.0,186.0 :anchor top :max-width 44.0)
+                           (text "5" secondary-label 11.0 141.6,186.0 :anchor top :max-width 113.6)
+                           (text "10" secondary-label 11.0 261.2,186.0 :anchor top :max-width 113.6)
+                           (text "15" secondary-label 11.0 380.8,186.0 :anchor top :max-width 113.6)
+                           (text "20" secondary-label 11.0 500.3,186.0 :anchor top :max-width 113.6)
+                           (fill blue 22.0,5.0 32.0,5.0 32.0,15.0 22.0,15.0 close)
+                           (text "Inside" secondary-label 11.0 37.0,10.0 :anchor left :max-width 60.0)
+                           (fill orange 103.0,5.0 113.0,5.0 113.0,15.0 103.0,15.0 close)
+                           (text "Outside" secondary-label 11.0 118.0,10.0 :anchor left :max-width 60.0)
+                           (fill purple 184.0,5.0 194.0,5.0 194.0,15.0 184.0,15.0 close)
+                           (text "Tank" secondary-label 11.0 199.0,10.0 :anchor left :max-width 60.0)
+                           (text "Hour of the day" secondary-label 11.0 300.0,211.0 :max-width 592.0)
+                           (text "Temperature (°C)" secondary-label 11.0 2.0,30.0 :anchor left :max-width 592.0))
+                         (surface "" :width 600 :height 220 :pacing on-demand
+                           (space :points)
+                           (fill window-background 309.0,96.6 314.0,101.6 309.0,106.6 304.0,101.6 309.0,96.6 close)
+                           (fill orange 309.0,97.6 313.0,101.6 309.0,105.6 305.0,101.6 309.0,97.6 close)
+                           (fill control-background 265.5,51.5 352.5,51.5 357.5,56.5 357.5,84.5 352.5,89.5 265.5,89.5 260.5,84.5 260.5,56.5 265.5,51.5 close)
+                           (stroke separator 1.0 265.5,51.5 352.5,51.5 357.5,56.5 357.5,84.5 352.5,89.5 265.5,89.5 260.5,84.5 260.5,56.5 265.5,51.5 close)
+                           (text "19" label 11.0 268.5,62.5 :anchor left :weight semibold :design monospaced-digits :max-width 81.0)
+                           (text "12, Outside" secondary-label 11.0 268.5,77.5 :anchor left :design monospaced-digits :max-width 81.0)))))))
+    (choose (segmented "Data") "Nothing")
+    (hover (surface "Nothing") 300 120)
+    (expect-surfaces :shown 1)
+    (choose (segmented "Data") "Sizes")
+    (window-size 640 500)
+    (screenshot "sizes")
+    (expect-dump (window :width 640 :height 500
+                   (vstack :views 1
+                     (vstack :views 3
+                       (segmented :items ("Two years" "Nothing" "Many" "Refused" "Lines" "Long" "Sizes") :selected "Sizes")
+                       (text "Ok(\"a chart\")")
+                       (vstack :views 2
+                         (hstack :views 2
+                           (overlay :vertical fill
+                             (surface "Nothing" :width 200 :height 100 :pacing on-demand
+                               (space :points)
+                               (stroke tertiary-label 1.0 29.0,92.5 196.0,92.5)
+                               (stroke separator 1.0 29.0,50.5 196.0,50.5)
+                               (stroke separator 1.0 29.0,8.5 196.0,8.5)
+                               (text "0.0" secondary-label 11.0 23.0,92.0 :anchor right :design monospaced-digits :max-width 23.0)
+                               (text "0.5" secondary-label 11.0 23.0,50.0 :anchor right :design monospaced-digits :max-width 23.0)
+                               (text "1.0" secondary-label 11.0 23.0,8.0 :anchor right :design monospaced-digits :max-width 23.0)))
+                           (text "Beside the chart"))
+                         (overlay :vertical fill
+                           (surface "Nothing" :width 600 :height 286 :pacing on-demand
+                             (space :points)
+                             (stroke tertiary-label 1.0 29.0,278.5 596.0,278.5)
+                             (stroke separator 1.0 29.0,224.5 596.0,224.5)
+                             (stroke separator 1.0 29.0,170.5 596.0,170.5)
+                             (stroke separator 1.0 29.0,115.5 596.0,115.5)
+                             (stroke separator 1.0 29.0,62.5 596.0,62.5)
+                             (stroke separator 1.0 29.0,8.5 596.0,8.5)
+                             (text "0.0" secondary-label 11.0 23.0,278.0 :anchor right :design monospaced-digits :max-width 23.0)
+                             (text "0.2" secondary-label 11.0 23.0,224.0 :anchor right :design monospaced-digits :max-width 23.0)
+                             (text "0.4" secondary-label 11.0 23.0,170.0 :anchor right :design monospaced-digits :max-width 23.0)
+                             (text "0.6" secondary-label 11.0 23.0,116.0 :anchor right :design monospaced-digits :max-width 23.0)
+                             (text "0.8" secondary-label 11.0 23.0,62.0 :anchor right :design monospaced-digits :max-width 23.0)
+                             (text "1.0" secondary-label 11.0 23.0,8.0 :anchor right :design monospaced-digits :max-width 23.0))))))))))

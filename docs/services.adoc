@@ -1,0 +1,1939 @@
+= The effects and services reference
+:form: reference
+:audience: author
+
+App authors can look up the effects and service APIs they use from the
+page and its worker jobs, and the facts the platform supplies at launch.
+
+[#grants]
+== Grants
+
+Each app exports `grants : Grants.Config`. It covers the app and its
+dependencies for the whole process. See xref:grants.adoc#select-grants[Select
+grants] to set it up and xref:security.adoc#what-a-grant-hands-over[What each grant hands over] to
+decide which to give.
+
+[cols="2,4",options="header"]
+|===
+| Value | Meaning
+
+| `Grants.none`
+| Controls, drawing, timers, environment facts, storage, stored files, shipped assets
+and operations on files the app already holds, except to save one, remain available.
+| `Grants.use(list)`
+| A list of `Grants.Grant` values. Each feature may appear once, in any order.
+| `Grants.http({ origins: list })`
+| Permits requests to the exact origins listed. An empty list registers
+HTTP and admits no origins. Without this grant or outside the list a
+request returns `Err(NotGranted)` before any connection starts.
+| `Grants.workers`
+| Permits worker tasks. A declaration of tasks without this grant stops
+the app at startup. The host also checks each job.
+| `Grants.audio`
+| Permits audio commands and subscriptions. Using either without this
+grant stops the app with a message naming the grant.
+| `Grants.sqlite`
+| Permits <<sqlite,SQLite databases>> in worker jobs, so list `Grants.workers` too.
+Without this grant every open answers `NotGranted`.
+| `Grants.tcp({ endpoints: list })`
+| Permits <<tcp,TCP connections>> of worker jobs to the endpoints listed, so list
+`Grants.workers` too. An empty list admits none. Any other connect answers
+`NotGranted` before the host looks up a name.
+| `Grants.cmd({ programs: list })`
+| Permits <<cmd,the programs>> at these paths to worker jobs, so list `Grants.workers`
+too. Any other path answers `NotGranted` before the host looks at the disk.
+| `Grants.files`
+| Permits xref:files.adoc#work-with-files[files that the user gives the app]: `Ui.file_button`, `Ui.drop_zone`,
+`Ui.paste_files`, `Files.pick_files`, `Files.pick_folder` and `Files.save_file`. The app gets handles to what the user chose. The user can also drag files out of it (`Ui.drag_source`). It also lets <<workspace,`Workspace.show_in_finder`>> and xref:files.adoc#preview-a-file[`Files.quick_look`] show files that the app holds. This grant opens no path. Without this grant the app stops when it shows a file button, a drop
+zone, `Ui.paste_files` or `Ui.drag_source`, with a message naming the grant, and a pick or a save answers `NotGranted` without a panel, as does showing a file in Finder or Quick Look.
+Everything else with a file is free: reading, digests, URLs, and files that the app ships,
+builds or stores with `Files.store`. A worker job that does so needs `Grants.workers`.
+| `Grants.clipboard`
+| Permits <<clipboard,`Clipboard`>> to copy. Without this grant every copy answers `NotGranted`.
+Cut, Copy and Paste in a text field are free, because macOS does them.
+| `Grants.notifications`
+| Permits <<notifications,`Notifications`>>. The person decides too, in the dialog that macOS shows once. Without
+this grant every request answers `NotGranted`.
+| `Grants.print`
+| Permits <<print,`Print.show`>>. The person still decides in the print panel. Without this grant every
+print answers `NotGranted`, and no panel opens.
+| `Grants.open_urls({ schemes: list })`
+| Permits <<workspace,`Workspace.open_url`>> for URLs with these schemes, such as `["https"]`. Write each without
+its colon, in any case. The list holds at most 64, each once. `"file"` can't be listed. Any other scheme answers `NotGranted`.
+| `Grants.open_files`
+| Permits <<workspace,`Workspace.open_file`>> to open files that the app holds in other apps. Opening can
+start programs. So an app that also writes files may start any program with this grant, without `Grants.cmd`. See
+xref:security.adoc#what-opening-a-file-can-do[What opening a file can do]. Without this grant every open answers `NotGranted`.
+| `Grants.check(config)`
+| Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
+|===
+
+[#http-origins]
+=== HTTP origins
+
+An origin is `http://` or `https://`, a host and an optional decimal
+port from 1 through 65535. Omit leading zeros. Scheme and host ignore
+ASCII case. Omitted ports mean 80 and 443 respectively. Each origin
+covers every path at that scheme, host and port. List at most 64 origins.
+
+A DNS name has 1 to 253 ASCII bytes after dropping one optional trailing
+dot. Each dot-separated label has 1 to 63 letters, digits or hyphens,
+starts and ends with a letter or digit, and the final label contains a
+non-digit. A final label that looks like a hexadecimal number, as in
+`docs.0xface`, is also invalid. IPv4 uses four decimal parts from 0 through 255 without leading
+zeros. Shorthand and hexadecimal addresses, IPv6, wildcards, credentials,
+percent escapes, whitespace, non-ASCII bytes, paths (even `/`), queries
+and fragments are invalid in a declaration.
+
+macOS refuses plain `http://` from an app bundle to most hosts that `macos.json` does not list. See
+xref:grants.adoc#plain-http[Reach a server over plain HTTP].
+
+=== TCP endpoints
+
+List at most 64 endpoints, and prefer the first form:
+
+* `Exact("imap.example.com", 993)` admits this host at this port.
+* `AnyHostOn(6379)` admits every host at this port, for an app whose user types the
+  name of a server.
+* `AnyEndpoint` admits every host and port.
+
+A host is a DNS name as in an HTTP origin, an IPv4 address or an IPv6 address,
+which can have brackets. Case, the last dot of a name and the ways to write an
+IPv6 address make no difference. An IPv4 address inside an IPv6 address and a
+zone such as `%en0` are invalid. `localhost` admits only `localhost`, not `127.0.0.1` or
+`::1`. A port is from 1 through 65535.
+
+=== Programs
+
+List at most 64 programs, each with its whole path, such as `/usr/bin/codesign`. A path
+is compared letter by letter. So a link to the program, another case and a path with `..`
+are refused, even where macOS would find the same file.
+
+The grant is for what is at the path when the job runs it. Who may write there can put
+another program in its place, so list paths that only an administrator can change. And the
+host sees only the program that the job starts. `/bin/sh`, `/usr/bin/env`, `git` or `make`
+run others themselves, so to list one of them is to grant whatever it can run.
+
+=== Redirects
+
+A redirect within the same origin is followed up to the redirect limit.
+For another granted origin the app gets the 3xx response and can make a
+new request. Any other redirect returns a network failure.
+
+=== Configuration errors
+
+`Grants.Problem` uses a one-based entry number in the grant list.
+The following examples show the sentences the host prints.
+
+[cols="1,3",options="header"]
+|===
+| Problem | Example
+
+| `ListedTwice`
+| `grants entry 2 cannot be sealed: Grants.audio is listed twice`
+| `TooManyOrigins`
+| `grants entry 1, Grants.http, cannot be sealed: it lists 65 origins and the limit is 64`
+| `NotAnOrigin`
+| `grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an exact origin; write a scheme, a host and an optional port, such as "https://api.github.com"`
+| `NotAProgram`
+| `grants entry 1, Grants.cmd, cannot be sealed: "codesign" is not the path of a program; write all of it from the first slash, such as "/usr/bin/codesign"`
+| `RepeatedOrigin`
+| `grants entry 1, Grants.http, cannot be sealed: "https://EXAMPLE.com." repeats an origin`
+|===
+
+A request that the grant doesn't cover answers `NotGranted`. A command
+or subscription without an error result stops the app on refusal.
+
+[#effects]
+== Effects
+
+Effects are asks issued by a watch site (`Engine.watch, Engine.watch_latest`,
+`Engine.watch_changes`) and answered as a turn. Use `watch_latest` for
+anything that starts and stops, such as an interval: plain `watch` never
+cancels what it issued.
+
+HTTP:: Requires xref:services.adoc#grants[`Grants.http`]. `Engine.http({ url, timeout, cache, ... })` through `URLSession`, with
+timeouts, cancellation and transfer progress
+(`Engine.react(...).with_progress(...)`). The answer has the status, the headers and a file with
+the body. `Engine.upload(file, { url, method, ... })` sends a file. See <<http-requests>>, and xref:connections.adoc#fetch-web-api[Fetch from a web API] for a
+complete example.
+
+Timers:: `Engine.timer(ms)` asks for a single tick after a `U32` delay
+and accepts zero. `Engine.interval(47)` keeps sending ticks until cancelled.
+An interval period or an HTTP timeout such as `Ms(2000)` uses
+`Engine.Milliseconds`. A zero literal fails to compile. For a computed
+`U32`, match `Engine.Milliseconds.from_u32(ms)` on `Ok(period)` and
+`Err(Zero)`. Keep timer and interval delays at or below 2,147,483,647 ms.
+
+Local storage:: Declare the keys to read at boot in
+`Engine.program_store({ storage_keys: ["theme"] }, ...)`, then read
+`Engine.boot_storage(boot, "theme")`. An effect plan writes with
+`Engine.command(Engine.storage_set(Local, { key: "theme", value: text }))`
+and removes the value with `Engine.command(Engine.storage_remove(Local, "theme"))`.
+Use `Engine.storage_get("theme")` to ask for the current value. An absent
+key answers `Err(Missing)`. A bare program and an app bundle use separate
+`UserDefaults` domains.
+
+Stored files:: `Files.store(key, file)` stores a copy of a file for later
+launches, `Files.stored(key)` answers with it as a `File`, and
+`Files.remove(key)` removes it. They need no grant. Use them for documents
+and other data too large for local storage. When a store answers `Ok`, the
+copy is on the disk. A crash or a power failure leaves the old file or the new
+one, whole. After an error it is the old one, with one exception. When only the
+last step failed, which makes the change last through a power failure, the new
+file is in place and the answer is `Unavailable`. `DiskFull` is worth telling
+the user about, because they
+can act on it and the app can try again. A store has no size limit.
++
+A key is any text of up to 85 bytes of UTF-8, and a longer one answers
+`KeyTooLong`. The file's name is its key, and an extension in the key gives
+the media type. Operations on one key count in the order they were asked, and
+other keys never wait for them. The newest one that succeeds wins. An older
+store that is still copying then ends and answers `Ok`, because it was stored
+and then replaced. If the newer one fails, the older one goes on.
+`Files.stored` waits for the older stores and removals. When it has waited, it
+can find a file that was stored after it was asked.
+Cancelling a store drops its answer and never the copy, and quitting waits until
+all that were asked have ended. In a
+worker job use `Files.store!`, `Files.stored!` and `Files.remove!`. A job that
+waits for them lets others run, and a preparation can't call them. A bundle
+stores its files in `~/Library/Application Support/<bundle id>/Files`, and a
+bare program uses its own name in place of the bundle ID.
+
+Remembered files:: `Files.remember(key, file)` remembers where a file of the user is,
+`Files.remembered(key)` opens it again in a later launch, and `Files.forget(key)` forgets it.
+They need `Grants.files`, or they answer `NotGranted`. Nothing is copied, and the app never learns the place.
+Keys follow the rules for a stored file, and the two have nothing else in common.
++
+The file is found after it was renamed, or moved on its disk. If another app has replaced it, as most do
+when they save, the answer is the new file. The host connects no disk and no server for it.
++
+`Files.remember` answers `NotSaved` for a file that the user doesn't have, such as one that a job built, a pasted
+picture or a promised file. For a file that has gone it answers `FileGone`.
++
+macOS can ask the user whether an app may use a folder such as Documents, also for a file that they chose
+before. So open a remembered file when the user wants it, and not all of them as the app starts.
+A bundle keeps the records in `~/Library/Application Support/<bundle id>/Bookmarks`, which only the user can read,
+and a bare program uses its own name in place of the bundle ID.
++
+`Files.remembered` answers `Missing` if nothing is remembered under the key, `FileGone` if macOS can't find the file (it was deleted, is in the Trash or was moved where macOS can't follow it),
+`NoDisk(name)` if the disk that it was on is not connected, and `NotPermitted` if the user or macOS doesn't let
+the app read it. `TooManyHandles` is as for a stored file, and `Unavailable` means that what the host had remembered
+can't be read. None of them forgets the file, so the app can ask again later.
+
+Assets:: `Files.asset(name)` answers with a file that the app ships in `assets/` as a
+`File`, and `Files.asset!(name)` gives it to a worker job. A preparation can't call it.
+They need no grant. The name is the path in `assets/`, such as `"data/birds.db"`, and it
+gives the file's name and media type. `TooManyHandles` is as for a stored file.
+`Unavailable` means that the file can't be read, or that the app was moved, replaced or
+deleted while it runs. A name that leads to no file is a mistake in the app and stops it.
+See xref:files.adoc#ship-data[Ship data with an app].
+
+Session storage:: Declare `session_keys` at boot, read with
+`Engine.session_get(key)` and pass `Session` to `storage_set` and
+`storage_remove`. These values last until the process exits.
+
+Files:: `Ui.file_button`, `Ui.drop_zone` and `Ui.paste_files` require xref:services.adoc#grants[`Grants.files`].
+What an app does with a `File` that it holds needs no grant. A file the user gives the app
+reaches it as a `File` handle, never as bytes. `file_button`, `drop_zone` and `paste_files` deliver
+`Received`, `{ files : List(File), folders : List(Files.Folder), refused : U64 }`. `folders` is empty, except for a
+`drop_zone` or `paste_files` with `folders: Take`. `refused` counts
+everything else the user gave: folders that nobody takes, files that cannot be read, and what there is
+no room for. The page may hold 4,096 files and folders together, and gets folders until the app has 192 open, so that
+some of the 256 places stay for listing them. An event can carry refusals
+alone, so tell the user about them. The files open off the main thread, so the event arrives a
+moment after the user's action.
+`drop_zone` also takes files that another app promises and writes only after the drop, such as an attachment
+from Mail or a photo from Photos. One `on_drop` brings all files of a drop, once the last is there. What the
+other app can't send counts in `refused`. After half a second the zone shows a spinner and a Stop button, which
+gives the app what has come. There is no time limit, so for an app that never sends its file, Stop and quitting
+are the ways out. A later drop on the same zone waits for the one before it.
+Keep the zone in the page while files can be on their way, because when it goes the app gets none of them. A promised file is the app's own
+copy, which goes when the app lets go of it, so `Clipboard.copy_files` answers `NotSaved` for it. A handle is released
+when the last `File` holding it goes. A `File` is the file the user gave,
+as it was then. It still reads after the file is renamed, moved, put in
+the Trash or replaced by a new one. If the file is changed in place, a read
+answers `Err(Unreadable)`, so an answer never mixes two versions. Ask the
+user for the file again to read it as it is now. The app keeps each file
+open, so a disk cannot be ejected while the app holds one of its files. `Engine.sha256(files)` streams the digests of
+many files in one request (xref:files.adoc#work-with-files[an example]), each up to 256 MiB (`TooLarge`
+past that). On a file: `slice` narrows it to a range; `object_url` gives a `file://` URL
+of the whole file where it is now (`Unavailable` for a range, or when the
+file was deleted, replaced or changed). A file button opens its panel on
+its own window. `sha256` and `object_url` also work as functions on `Engine`, for
+example `Engine.sha256(file)`. The page can't read what is in a file. Give
+the file to a <<workers,worker job>>, which answers with what the window shows.
+`Ui.paste_files` takes the files that the user copied, for example in Finder, and pastes with *Edit > Paste* or
+Command-V. With `pictures: Take` it also takes pictures, each as a `File` named `Pasted picture.png` or
+`Pasted picture.jpg`. A PNG and a JPEG stay as they are, and a TIFF becomes a PNG. `refused` counts a picture whose file is
+over 32 MiB, a TIFF of more than 67 million pixels, those after the first 256 MiB of one paste, and one that its app doesn't deliver. Such a file is the app's own copy, and
+goes when the app lets go of it. See xref:ui.adoc#edit-commands[Answer the commands of the Edit menu] for who gets a paste.
+See xref:files.adoc#work-with-files[Work with files the user gives the app].
+
+Folders:: A drop or a paste brings folders with `folders: Take`. `Files.pick_folder()` opens a panel for one folder. It answers `Ok(PickedFolder(folder))`,
+`Ok(Canceled)`, or an error as for files, and also `NotPermitted` if macOS allows no access to the
+folder and `TooManyHandles` if the app holds too many. A `Folder` is a handle to that folder. It
+stays the same one when the user renames or moves it. The page can keep it, compare it, read its `name` and
+send it to a <<workers,worker job>>. Only a job can use what is inside:
++
+[cols="1,2",options="header"]
+|===
+| Call | Answer
+
+| `folder.entries({ hidden })` | A stream of `Entries`, `{ list, unreadable, hidden }`, with at most 256
+entries each. An entry has `name`, `is_hidden` and its `kind`: `File({ size })`, `Folder`, `Link` or `Other`. Without `hidden: List` the hidden
+entries are only counted. An error is the last item.
+| `folder.open_file!(path)` | A `File`, as if the user had chosen it.
+| `folder.open_folder!(path)` | A `Folder` inside this one.
+|===
++
+A path has names with `/` between them and at most 4,096 bytes. It can't start or end with `/` or
+have an empty part, `.` or `..` (`InvalidPath`), and no part of it may be a link (`IsLink`). So it
+never leads out of the folder, even when somebody changes the folder meanwhile. An entry that stays as
+it is while a job lists the folder comes exactly once, except perhaps on a network volume. One that
+is added, removed or renamed meanwhile may be missing or come under both names. A folder that was deleted answers
+`NotFound`, and one in the Trash still lists. The app can have 256 folders and listings open
+together, and a job 16 listings. See xref:files.adoc#read-a-folder[Read a folder].
+
+Errors of a folder:: A failure of a folder has one of these names:
++
+[cols="1,2,1",options="header"]
+|===
+| Error | Meaning | From
+
+| `InvalidPath` | The path breaks one of the rules above. | A path
+| `NotFound` | Nothing has that name, or the folder was deleted. | A path or a listing
+| `IsLink` | A part of the path is a link. | A path
+| `NotAFile`, `NotAFolder` | Something else has that name, such as a folder for `open_file!`. | A path
+| `NotPermitted` | The user or macOS allows no access. | All three
+| `TooManyHandles` | The app has 256 folders and listings open, or the job 16 listings or 256 files. Let some go and try again. | All three
+| `AlreadyRead` | A copy of the stream has read on, and a listing gives each piece once. | A listing
+| `NotListable` | The disk's format can't be listed. | A listing
+| `Unavailable` | The disk failed, or for `pick_folder` the app has no window for the panel or the folder has gone. | All three
+| `NotGranted`, `Refused` | The grant is missing, or the app has too many requests open. | `pick_folder`
+|===
+
+Asking for files:: `Files.pick_files({ selection, filters })` opens a files panel from a command in
+the menu bar or a key. For a button in a window, use `Ui.file_button`, which needs no
+request. It requires xref:services.adoc#grants[`Grants.files`], and answers one of these once:
++
+[cols="1,2",options="header"]
+|===
+| Answer | Meaning
+
+| `Ok(PickedFiles(received))` | The files the user chose, in a `Received` as from a file button. Files that
+can't be read are only counted in `refused`, also when there are no others.
+| `Ok(Canceled)` | The user pressed Cancel, or the window under the panel closed.
+| `Err(Unavailable)` | The app has no window for the panel.
+| `Err(NotGranted)` | The app's grants do not list `Grants.files`.
+| `Err(Refused)` | The page has too many requests in flight. A pick that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
++
+The panel opens on the window or sheet whose input asked, or on the main window for background
+work. Each window shows one panel at a time, and the others follow in the order in which they were
+asked for, saves included. A pick whose panel has yet to open moves to the owner window if its sheet
+closes. Files that the user has chosen arrive even if the window closes meanwhile. When the request is
+cancelled or its element goes away, an open panel closes, and chosen files are not delivered.
+So ask from a sender of the store, which stays.
+See xref:files.adoc#open-files-from-a-command[Open files from a menu command].
+
+File filters:: A file button or a pick lets the user choose one file, or several with
+`selection: MultipleFiles`. Its `filters` limit the choice to files that fit any of
+them, and an empty list takes every file. A filter is one of these:
++
+[cols="1,3",options="header"]
+|===
+| `Files.FileFilter` | Files it takes
+
+| `"csv"` | The files of the format that macOS gives this ending, in capitals too. So `"jpg"`
+also takes `photo.jpeg`, and `"txt"` other plain text, such as Markdown and source files.
+| `Audio`, `Image`, `Video` | Every format that macOS counts as one. `Audio.send` can't play all of them.
+|===
++
+An ending is 1 to 31 lowercase ASCII letters, digits, `-` and `_`, without its dot, and
+the compiler checks it. `Files.FileExtension.from_str` checks one at run time, for
+`Extension(extension)`. If no app on the Mac has registered the ending, the filter takes only
+the files that have it. Which format an ending means can depend on the apps on the Mac.
+A filter checks nothing in the file, so the app still has to say what is wrong with one. A drop
+zone has no filters, because its handler can say why it leaves a file out.
+See xref:files.adoc#limit-a-panel[Limit a panel to the files an app reads].
+
+Saving a file:: Requires xref:services.adoc#grants[`Grants.files`].
+`Files.save_file(file, { suggested_name })` asks the user in a
+save panel where to put a copy. If they type a name without an ending, macOS adds
+the usual one of the format of `suggested_name`. After "photo.jpg" that can be "holiday.jpeg", so
+don't rely on the exact ending. An ending follows the rule for a file filter in lowercase and has a
+letter, so "Notes 2024.12" has none. The request answers `Ok(Saved(file))` with the file
+that was saved, once it is on the disk (in the
+xref:security.adoc#the-app-sandbox[App Sandbox], perhaps a moment before), or `Ok(Canceled)`. Otherwise it answers
+one of these:
++
+[cols="1,2",options="header"]
+|===
+| `SaveError` | Meaning
+
+| `InvalidName` | The suggested name is empty, `.` or `..`, is longer than 255 bytes, or contains `/`, `:` or NUL. No panel opens.
+| `TooManyHandles` | The page holds as many files as it can, so it could not hold the saved one. No panel opens.
+| `AccessDenied` | The app may not write there.
+| `DiskFull` | The disk or the user's quota is full.
+| `Unreadable` | The file changed or can't be read.
+| `Unavailable` | The disk did not accept the file, or no window is left for the panel.
+| `NotGranted` | The app's grants do not list `Grants.files`. No panel opens.
+| `Refused` | The page has too many requests in flight. A save that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
++
+A save replaces the file at that place in one step. If it fails, or the app is
+stopped, the old file is still there, whole, with one exception. When only the last
+step failed, which makes the change last through a power failure, the new file is in
+place and the answer is `Unavailable`. The new file has the permissions of the
+old one, but not its Finder tags, access control list or creation date. The panel opens on the window or
+sheet whose input asked, or on the main window for background work, and each
+window shows one panel at a time. A save whose panel has yet to open moves to the
+owner window if its sheet closes. When the request is cancelled or its element
+goes away, a panel that is still open closes. Once the user has chosen a place,
+the save is finished in any case.
+See xref:files.adoc#work-with-files[Work with files the user gives the app].
+
+Showing a file:: Requires xref:services.adoc#grants[`Grants.files`]. `Files.quick_look(file)` shows a file in the
+Quick Look panel of macOS, as Space does in Finder. It is the file that is there now, as for
+<<workspace,`Workspace.open_file`>>. Files that a job built or the app stored are shown too, and a slice stands for its whole file. The request
+stays open while the panel does, and answers `Ok(Closed)` when the person closes it or the window that asked goes.
+Cancel it to close the panel. When the same turn asks for another file, as `Engine.watch_latest` does, the panel stays
+and shows that one. The app has one panel, so a request from another place takes it, and
+the first answers `Ok(Closed)`. Quitting and reloading don't wait for it. Otherwise it answers one of these:
++
+[cols="1,2",options="header"]
+|===
+| `QuickLookError` | Meaning
+
+| `FileGone` | Nothing is at the file's place any more. If the panel showed another file, it closes.
+| `Unavailable` | The app has no window that could ask.
+| `NotGranted` | The app's grants do not list `Grants.files`.
+| `Refused` | The page has too many requests in flight.
+|===
++
+See xref:files.adoc#preview-a-file[Show a file in Quick Look].
+
+Dragging a file out:: Requires xref:services.adoc#grants[`Grants.files`].
+`Files.finish_drop(place, Ok(file))` writes a copy of the file where somebody dropped what the user dragged out
+of the app. The `place` comes from `Ui.drag_source` or the `drag_out` of a `Ui.paged_list`. `Err(NoFile)` says that there
+is no file. The request answers `Ok({})` once the copy is on the disk or the refusal is passed on. Otherwise it answers
+one of these:
++
+[cols="1,2",options="header"]
+|===
+| `FinishDropError` | Meaning
+
+| `DropOver` | This place has had its file or its `NoFile` already.
+| `AccessDenied` | The app may not write there.
+| `DiskFull` | The disk or the user's quota is full.
+| `Unreadable` | The file changed or can't be read.
+| `Unavailable` | A file with that name is there already, or the disk did not accept the file.
+| `NotGranted` | The app's grants do not list `Grants.files`.
+| `Refused` | The page has too many requests in flight. A request that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
++
+It never replaces a file, and a failed copy leaves nothing behind. A page holds at most 256 places. Quitting waits from
+the drop until the copy is written.
+See xref:files.adoc#drag-files-out[Let the user drag a file out].
+
+Clipboard:: See xref:services.adoc#clipboard[Clipboard] below.
+
+Notifications:: See xref:services.adoc#notifications[Notifications] below.
+
+Workspace:: See xref:services.adoc#workspace[Workspace] below.
+
+Workers:: See xref:services.adoc#workers[Workers] below.
+
+Audio:: See xref:services.adoc#audio[Audio] below.
+
+Environment:: `Engine.environment({})` samples the declared
+xref:services.adoc#boot-facts[environment facts] again, including storage
+and the clock. `Engine.media_changes(query)` requires a query listed in
+the program's `media` declaration. Read the initial match from
+`Engine.boot_media`, then subscribe to changes.
+
+[specs="tests/apps/http/tests/specs/body-file.scm, tests/apps/http/tests/specs/denied.scm, tests/apps/http/tests/specs/closed-port.scm"]
+[#http-requests]
+=== HTTP requests
+
+`Engine.http` answers `Ok(response)` for every status, also 404 and 500. `response.body` is a `File`, so
+a long body costs the page nothing. Read it in a worker job, with `contents_utf8!` for text or `chunks`
+for one that you don't want to hold whole. The file is named after the last part of the address, and its
+media type is the one in `content-type`. The names of the headers are in lower case.
+
+The body is on the disk of the Mac until the app lets go of the file, or ends. Only the person who runs the app can
+read it there. To keep it, store it with `Files.store`.
+
+`timeout: Ms(n)` ends a request that has no whole answer after `n` ms (`Timeout`), and can be as long as `Engine.Milliseconds`
+allows. With `Unlimited`, the default, a request ends when nothing has moved for 10 minutes, also with `Timeout`.
+
+`max_bytes` is the longest body that the app takes, 16 MiB unless you say otherwise. A longer one
+stops the transfer. The bytes count as they are after the host has unpacked a compressed answer.
+
+An answer that names its length and ends before it is `ConnectionLost`. macOS doesn't tell the app
+when a compressed answer is cut off, or when an HTTP/1.1 server that sends its answer in chunks ends without the last one.
+If a short file would do harm, compare it with a length or a digest that the server gives.
+
+`Engine.upload(file, { url, method, headers, timeout, credentials, max_bytes })` sends the file, or the part of it that `slice` made, as
+the body of the request. Only `url` is required. `method` is `POST` unless you say otherwise, and can't be `GET` or `HEAD`.
+`Content-Type` is the media type of the file, or `application/octet-stream` for one without, unless `headers`
+has its own. The host copies the file before it connects, so the server gets all of the file as it was then, and
+`Content-Length` says how long it is. For a whole file on the startup disk the copy takes no room and hardly any time. A
+part made with `slice`, or a file on another disk, needs its full length free on the startup disk, and the time of
+the copy counts for `timeout`. Meanwhile a site with `with_progress` has a report of 0 bytes sent.
+The answer and the failures are those of `Engine.http`, and `max_bytes` is for the answer.
+xref:connections.adoc#upload-file[Upload a file] shows how to use it.
+
+[cols="1,3",options="header"]
+|===
+| Failure | Meaning
+
+| `NotGranted` | `Grants.http` does not list the server, or a redirect led to one that it does not list.
+| `InvalidUrl` | The URL is not absolute, or its scheme is not `http` or `https`.
+| `RefusedHeader({ name })` | Nothing was sent, because this header can't be. Its name is empty or has a character that a name can't have, its value
+has a line break or a NUL, or it belongs to the connection: `Connection`, `Content-Length`, `Expect`, `Host`,
+`HTTP2-Settings`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding` and `Upgrade`.
+| `Offline` | The Mac has no network.
+| `NameNotFound` | No server has this name.
+| `Unreachable` | The server takes no connection.
+| `ConnectionLost` | The connection ended before the whole answer came.
+| `Tls(UnknownIssuer)` | The Mac doesn't trust the server's certificate.
+| `Tls(Expired)` | The certificate is out of date, or not valid yet.
+| `Tls(HandshakeFailed)` | Another failure to agree on encryption.
+| `TooManyRedirects` | There were more than 20.
+| `TooLarge` | The body is longer than `max_bytes`.
+| `DiskFull` | The disk has no room for the body, or for the copy of a file to send.
+| `TooManyHandles` | The app holds as many files as it can.
+| `FileUnreadable` | Only from `Engine.upload`. The file has gone or changed since the app got it, so nothing was sent.
+| `Timeout` | The request's `timeout` passed, or nothing moved for 10 minutes and it had none.
+| `Refused` | Too many requests are in flight.
+| `Unavailable({ domain, code })` | Another failure, as macOS names it. Code -1022 of `NSURLErrorDomain` is
+xref:grants.adoc#plain-http[plain HTTP that the app bundle does not allow].
+|===
+
+The host follows a redirect within one origin. For a redirect to another origin in the grant the app gets the 3xx
+response itself, and decides whether to send its headers there. A redirect with status 307 or 308 sends a file again.
+
+[#clipboard]
+== Clipboard
+
+`Clipboard` puts something on the clipboard for the person to paste in any app. Each copy
+replaces what was there. The app lists <<grants,`Grants.clipboard`>>.
+
+[cols="2,3,2",options="header"]
+|===
+| Function | Copies | Limit
+
+| `copy_text(text)` | plain text | 1 MiB of UTF-8
+| `copy_html({ html, text })` | one text in two forms: an app that shows formatted text pastes `html`, others paste `text` | 1 MiB of UTF-8 for each
+| `copy_png(file)` | the picture of a PNG file, or of a range of one. Any file that the app holds will do, also one that a job built or that the app stored. An app that asks for a TIFF gets one from macOS | 32 MiB
+| `copy_files(files)` | files, which Finder pastes as copies | 1 to 256
+|===
+
+Each answers `Ok({})` once the copy is on the clipboard, or one of these:
+
+[cols="1,1,3",options="header"]
+|===
+| Error | From | Meaning
+
+| `NotGranted` | all | The app's grants do not list `Grants.clipboard`.
+| `TooLarge` | text, HTML, PNG | It is over the limit.
+| `InvalidImage` | PNG | The file does not begin as a PNG does. Nothing checks the rest of it, so a damaged picture can still be copied.
+| `Unreadable` | PNG | The file, or one that it came from, changed since the app received it.
+| `NoFiles`, `TooManyFiles` | files | The list is empty, or has over 256.
+| `NotWholeFile` | files | One is a range that `slice` made.
+| `FileGone` | files | One was changed, deleted or replaced since the app received it.
+| `NotSaved` | files | A job built one, `Files.stored` or `Files.asset` gave it, or it is a pasted picture or a promised file, so the person has no such file. Save it with `Files.save_file`, and copy the file in its answer.
+| `Replaced` | all | Something else was copied, here or in another app, while this one waited for a request slot or its file was read. The clipboard keeps that.
+| `Unavailable` | all | macOS did not take the copy. The clipboard can be empty now.
+| `Refused` | all | The page has too many requests in flight. A copy that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+After any error but `Unavailable`, the clipboard has what it had. A text that need not wait for a request slot is on the
+clipboard, and has its answer, before the next key or click is handled. A copy that has begun is finished when the view that
+asked for it goes away, and quitting waits for it. What was copied stays when the app
+has quit.
+
+See xref:desktop.adoc#copy-to-the-clipboard[Copy to the clipboard].
+
+[#notifications]
+== Notifications
+
+`Notifications` tells the person something outside the app's windows, now or at a set time. macOS
+shows it also when the app is in front, and at its time when the app isn't running. The app lists
+<<grants,`Grants.notifications`>>, and the person allows it once.
+
+[cols="2,3,2",options="header"]
+|===
+| Function | What it does | `Ok`
+
+| `permission()` | reads what the person decided, without a dialog | `NotAsked`, `Allowed` or `Denied`
+| `ask_permission()` | shows the dialog of macOS the first time, and only reads the decision later. The dialog can stay open for long, and Quit doesn't wait for it. Asking again meanwhile gets the same answer. After a dialog that was closed without a choice it is `NotAsked`, and the app can ask again | as above
+| `post(notification)` | posts one | `{}` when macOS took it
+| `remove(tag)` | takes one back, whether it waits or is shown | `{}` when macOS no longer holds one, also when there was none with this tag
+| `change(changes)` | makes a list of `Put(notification)` and `Remove(tag)` in this order | the tags for which macOS did not do it, each with its reason
+| `posted()` | reads what macOS holds, also from an earlier run | `now`, the person's clock when it was read, and `notifications`, each `Shown` or `Waiting(moment)`
+|===
+
+A notification is a record:
+
+[cols="1,1,3",options="header"]
+|===
+| Field | Default | Meaning
+
+| `tag` | | The app's own name for it, which comes back with a click. Another post with the tag of one that waits replaces it. A tag can be there twice, once shown and once waiting.
+| `title` | | The first line. Neither this nor the tag can be empty.
+| `body` | `""` | The text below.
+| `sound` | `DefaultSound` | or `Silent`
+| `when` | `Now` | or `At({ day, time })`, with a `GregorianDate` and a `ClockTime` of
+https://github.com/lukewilliamboswell/roc-time[roc-time], to the second
+| `buttons` | `[]` | A list of `{ id, label }`. `App.events` gives the `id` of the one that the person presses, also when that starts the app. Neither text can be empty, and each `id` is there once. A banner has room for the first two.
+|===
+
+macOS learns each new group of buttons before the post, and shows them also with a notification of an earlier run. A post
+with the same buttons as another one costs nothing more, so keep a label the same for all where you can. macOS closes a notification without a word to the app,
+so there is no event for that.
+
+A moment is on the person's clock and has no time zone, so 9:00 stays 9:00 when the person travels.
+A time that the change to summer time skips means the first moment after it. Of a time that comes
+twice, the first one counts.
+
+[cols="1,1,3",options="header"]
+|===
+| Error or reason | From | Meaning
+
+| `NotGranted` | all | The app's grants do not list `Grants.notifications`.
+| `NoBundle` | all | The program runs outside an app bundle, as with `roc run macos dev`, and macOS has notifications only for bundles. Start it with `roc run macos dev --bundle` or `roc run macos run`. Standard error says so once.
+| `NotAsked`, `Denied` | `post`, `change` | The person has not decided, or said No. Nothing was posted. The removals were made as far as macOS did them.
+| `InPast` | `post`, a tag of `change` | Its time has passed.
+| `TooManyWaiting` | `post`, a tag of `change` | 64 notifications of the app wait already (`Notifications.most_waiting`), or macOS dropped it.
+| `Unavailable` | `post`, a tag of `change` | macOS did not take it.
+| `Invalid` | `post`, a tag of `change` | Its tag, its title or a text of a button is empty, or two buttons have the same `id`.
+| `NotRemoved` | `remove`, a tag of `change` | macOS still held it after two seconds. It can go later. A new one with this tag was not posted, and one that you post later can still go with it.
+| `Refused` | all | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+The limit of 64 is the platform's own. Apple's pages name no number for the Mac. After each change with a time, the host
+reads what waits, and the answer names every tag that is missing, also those of earlier changes. So nothing is lost without a word.
+
+Changes take effect in the order in which they were asked for, whoever asked. They go on when the view that asked is
+removed. Quitting waits for them, for two seconds in all, and then the app ends. So compare with `posted` at the next start when it matters. `Ok` doesn't mean that the person saw a notification: banners or sounds can
+be off for the app, or a Focus is on.
+
+See xref:desktop.adoc#remind-the-person[Remind the person of something].
+
+[#workspace]
+== Workspace
+
+`Workspace` hands a link or a file to the app that macOS chooses for it, or shows files in Finder.
+
+[cols="2,2,3",options="header"]
+|===
+| Function | Grant | `Ok`
+
+| `open_url(url)` | `Grants.open_urls` with the scheme | `{}`. macOS gave the URL to an app. It does not say that a page has loaded
+| `open_file(file)` | `Grants.open_files` | `{}`. macOS gave the file to an app
+| `show_in_finder(files)` | `Grants.files` | `{ missing }`. The other files are selected in their folders, and `missing` counts those that are gone or were never saved
+|===
+
+[cols="1,1,3",options="header"]
+|===
+| Error | From | Meaning
+
+| `NotGranted` | all | The app's grants do not list the grant, or not this scheme.
+| `InvalidUrl` | URL | This is no absolute URL, it has a character that a URL must encode, an `http` or `https` address has no host, or it is over 4,096 bytes.
+| `NoFiles`, `TooManyFiles` | Finder | The list is empty, or has over 256.
+| `FileGone` | file, Finder | Nothing is at the file's place any more. Finder answers this only when it can show none of the files.
+| `NotSaved` | file, Finder | A job built the file, `Files.stored` or `Files.asset` gave it, or it is a pasted picture or a promised file, so the person has no such file. Save it with `Files.save_file`, and use the file in its answer. Finder answers this only when it is true of every file.
+| `NotOpened` | URL, file | macOS found no app for it, or could not open it. It may have told the person already.
+| `Refused` | all | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+The file that opens is the one that is there now, with what other apps have changed since the app received it. So a
+digest that was checked before says nothing about it. A file that was renamed or moved is found, also when
+another file has taken its old name. When a file was replaced, as many
+apps do when they save, the new file at its place opens. If an editor first gives the old version another name and that version is
+still there, the old one opens, because this looks like a rename. A range that `slice` made
+stands for its whole file.
+
+Requests reach macOS one at a time, in the order in which they were made, so the last one ends in front. When a volume does not
+answer, the next request goes ahead after a second or two, and the one that hangs follows if the volume comes back.
+
+An open goes on when the view that asked for it goes away. Quitting waits until macOS has answered it. If that takes
+noticeably long, the app says so and the person can quit anyway.
+
+See xref:desktop.adoc#open-a-link-or-a-file-in-another-app[Open a link or a file in another app].
+
+[#print]
+== Print
+
+`Print` prints a document through the print panel of macOS. It needs `Grants.print`. The app describes the document for
+paper and does not print its window, because a window has only the rows that are in sight, and colours and widths made for a screen.
+
+[cols="1,3",options="header"]
+|===
+| Block | On paper
+
+| `Heading(text)` | One larger line, or more when it is long
+| `Text(text)` | A paragraph. Its lines break at the width of the page, and a line break in it is kept
+| `Print.rows(columns, rows)` | A table. A column has a `heading`, reads its `cell` from a row, and takes its `share` of the width. Its texts stand at the start of the column, or at its end with `align: Trailing`. The headings stand at the top of each page, and also when there are no rows. When every heading is empty, there is no line for them. A row stays on one page unless it is taller than one, and then it goes on at the top of the next. A word that is wider than its column breaks
+| `PageBreak` | Begins a new page
+|===
+
+`Print.of(blocks)` makes a document of up to about 256 KiB of text, about 100 pages. It prints black on white, whatever the
+appearance of the window. macOS adds the title, the date and the page numbers. An empty document is one empty page.
+
+A document that grows with the data, such as a list from a database, comes from a worker job. `Print.build!({})` begins one,
+`append!` adds blocks to it, and `finish!` gives the document, which the job can answer with. `Print.rows` with the same
+headings, shares and alignments goes on with the table before it, so a job appends its rows a piece at a time. The document is in a temporary
+file of the app, which goes when nobody holds the document any more. A job that fails or is stopped leaves none.
+`append!` answers `TooLarge` when the document would have more than about 16 MiB of text, or the job would write more than its `maxOutputBytes`. A full disk ends the job with `Lost(Executor)`.
+
+`Print.show(document, { title, orientation })` first measures the document, which takes seconds for some hundred pages, and the request can be cancelled meanwhile.
+Then the panel opens. It answers when macOS has all the pages or the person has cancelled:
+
+[cols="1,3",options="header"]
+|===
+| Answer | Meaning
+
+| `Ok(Printed)` | macOS has the pages, for a printer or a PDF. It does not mean that paper has come out.
+| `Ok(Canceled)` | The person closed the panel without printing.
+| `NotGranted` | The app's grants do not list `Grants.print`.
+| `TooLarge` | The document has more text than `Print.of` takes.
+| `NotPrinted` | macOS could not print it, or the document of a job could not be read.
+| `Unavailable` | The app has no window for the panel.
+| `Refused` | The page has too many requests in flight. One that is posted (`Engine.on_post`) waits instead and never gets this.
+|===
+
+The app hears when the person has pressed Print, if the reaction of the site has
+<<report-progress,`with_progress`>>:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=print-site]
+----
+
+The first report comes at that moment, with `done` 0 and `total` `Unknown`. The next ones say the number of the page that
+was made last and how many the document has on the chosen paper, at most once in `every_ms`. The person can choose
+some of the pages, so `done` need not begin at 1 or reach `total`. Before the first report the request can be
+cancelled. Afterwards nothing stops the pages, so take a Stop button away then.
+
+The panel opens on the window whose input asked, after the panels for files and prints that were asked for before it.
+Only the person can close it. When what asked is gone by then, Print still prints, and nobody gets the
+answer. A window that the app removes waits for its panel, also when the panel is on a sheet of it, and so does a reload. Quitting waits until macOS has the pages, and tells the person when it could not print them.
+
+A saved PDF has no accessibility tags, so a screen reader finds no headings or tables in it. Offer the same content in a window or in
+another format. Choose a folder that exists when you save a PDF from the panel: if the folder goes away before
+the pages are ready, macOS may send them to the default printer and still say that it saved them.
+
+See xref:desktop.adoc#print-a-document[Print a document].
+
+[#app-events]
+== Files, links and clicks from outside
+
+`App.events : () -> Engine.Ask(App.Event, [Refused])` subscribes to what macOS asks the app to
+open. It needs no grant.
+
+[cols="1,2",options="header"]
+|===
+| Event | Meaning
+
+| `UrlOpened(Str)` | A link with a scheme from `url_schemes` in `macos.json`. Its text can come from any website or app.
+| `FilesOpened(Engine.Received)` | Files, as a drop gives them. `refused` counts folders, files that cannot be read or that there was no room for, and every file if the app lacks `Grants.files`.
+| `NotificationClicked({ tag : Str, button : [Body, Button(Str)] })` | The person clicked a notification, which is `Body`, or pressed the button of it with this `id`. It can come from an earlier run or version of the app, so what the tag names can be gone.
+| `Reopened` | The person clicked the app's icon in the Dock, or opened the app again from Finder, while every window was xref:ui.adoc#hidden-window[hidden]. If a window is on the screen or in the Dock, macOS brings that one forward and this doesn't come.
+|===
+
+A link, files or a click can come while every window is hidden, and the host shows none. Show the window that
+answers it, with `Visible` and `Focus`. macOS brings the app forward for all but a button of a notification. The
+person stays where they are after that, and a window in the Dock stays there.
+
+Each request arrives once, in a turn of its own and in the order in which it was made. Only a
+request for files on a volume that does not answer lets later ones pass, and it arrives when
+its files are open. Requests wait while nobody subscribes, also before the first turn and while the app
+reloads in development. If there are several subscriptions, the newest gets each request, so
+use one at the root of the app. `Err(Refused)` means that this subscription was not made. The
+requests then wait for the next one.
+
+Quit waits for requests that the app is about to get, as it does for a drop. Once the app is
+certain to end, as after *Quit Anyway*, those that still wait are lost, and standard error names
+the files. Of a link it gives only the scheme, because a link can carry a secret. An app that
+declares `document_types` and lacks `Grants.files` stops when it starts, with a sentence that says so.
+
+See xref:desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder].
+
+[#app-termination]
+== App termination
+
+Use `Engine.command` to send an `App` command in an effect plan.
+
+[cols="1,2",options="header"]
+|===
+| Command | Behavior
+
+| `App.quit : () -> Engine.Command` | Requests Quit as Command-Q does. An edited window with a close handler holds it, and so does an active leave guard.
+| `App.continue_quit : () -> Engine.Command` | Lets Quit go on, or begins one. It passes the leave guard until this quit ends, and asks the next edited window. In the turn of what the user does in a window, it is their answer for this window.
+| `App.cancel_quit : () -> Engine.Command` | Cancels held termination, for example when the user chooses Cancel or a save fails, and an `App.continue_quit` that still waits for a save or a file. With neither, it has no effect.
+|===
+
+The commands run after the current engine batch. A close handler can
+present an alert or begin a save while Quit waits. If it leaves its window open, all sheets and saves settle, and
+nothing has answered, the host cancels the held termination.
+
+The app never ends while an edited window with a close handler has no answer, whether the leave guard is on or not. Each
+such window is asked, also one that opened or became edited meanwhile. An answer covers what was in the window at that moment:
+what the user does there afterwards takes it back, and so does `edited` when it turns true again.
+
+Send `App.continue_quit` in the turn in which the user chooses *Don't Save*, and it answers for the window of that press, also
+when no quit is going on yet. Sent later, such as when a file has been written, it answers for nothing: `edited`
+decides whether the window is asked again. If it is still edited and the user has done nothing since the question, the app stays open.
+All answers end with their quit, so send the command for each one.
+
+[cols="1,2",options="header"]
+|===
+| The window that was asked | What Quit does
+
+| Closed, with others open | Asks the next edited window. Without one it ends the app if the guard is off, and otherwise the host cancels it.
+| Open and not edited any more, after a save that Quit waited for | The same if the guard is off. Otherwise the app stays open.
+| Open and still edited after such a save | The app stays open.
+| Its save failed, and the user chose *Quit Anyway* | That answers for the window, and Quit goes on. After an alert about anything else, the window is asked again.
+|===
+
+To quit without a question, set `edited` to false first. An edited window without a close handler
+can't ask, so nothing holds Quit for it.
+
+Quit is refused, and the app and that window come to the front with a beep, while a
+sheet holds something that the person entered, or while a sheet is over the window that Quit
+would ask. This also holds without a leave guard. AppKit itself refuses Quit under
+a file panel and under an alert that is critical or has a button besides *OK*, and then the app hears nothing. A spec's `(quit)`
+follows these rules too. `App.continue_quit` is held in the same way by what was entered in a sheet. If the page removes a label or its row while the user types in it, a sheet shows
+the text, and the app stays until the user has copied or discarded it, also when the page closes its last window.
+A question in a window that stays xref:ui.adoc#hidden-window[hidden] doesn't hold Quit: it is refused.
+
+Quit waits for the files that the app stores or saves, for those that the user
+has just dropped or picked, for what is printed, and for worker jobs with `on_quit: Finish`, with or
+without a leave guard. No other job holds it. The app keeps running
+until they are written, have arrived or have ended, so it still gets its answers. After two
+seconds an alert says what the app is waiting for, and offers to quit anyway or
+to stay. If a file could not be written, an alert says why, and asks whether to
+stay or to quit anyway. It says so too when a document could not be printed, or when a
+job with `on_quit: Finish` failed. Such a job fails when it answers `Err`, crashes, or
+reaches its time or memory limit, or when its request could not be sent. When a file could not be written for
+such a job, only its answer counts, so a job that then saves in another way has not failed. A job that the page cancelled has not failed.
+The page gets the answer first. While a window is open, the alert leaves out the job if the page does
+one of these in the turn of that answer:
+
+* It sends `App.cancel_quit`. The app stays open, and the page shows the failure itself.
+* It asks for the same job with the same input again. Quit waits for that one, and tells the user if
+  it fails or is cancelled. A job with files or other handles never counts as the same.
+
+An alert or a sheet of the page's own doesn't keep this alert away, and neither does a leave guard.
+If the app stays open for another reason and the user hasn't heard of a failure yet, an alert says so first.
+A job that failed when no quit was going on is for the app to show, because only the app knows whether a later
+save made up for it.
+
+Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
+the app ends. A spec presses a button of the alert about a failure by its name, as in `(click (within (alert "Your changes could not be saved.") (button "Quit Anyway")))`. Once no window is on the
+screen it answers with the first button. The alert that comes after two seconds isn't shown in a spec. See xref:ui.adoc#the-window[The window] for close
+handlers and the edited dot.
+
+So a leave guard is only for changes that no job is saving, such as a form that
+is not saved yet, an edit that a full disk refused, or an upload without an answer. Quit waits for no HTTP request. Quit looks at the guard
+when the last job has ended. If the close handler starts a job with
+`on_quit: Finish` and shows no alert, or a button of the alert starts one, Quit
+waits for it, and then goes on as in the table above.
+Send `App.cancel_quit` when the user chooses Cancel or presses Escape, because the same turn can start an autosave.
+
+[#audio]
+== Audio
+
+Requires xref:services.adoc#grants[`Grants.audio`].
+
+`Audio` plays one local audio file natively, with a transport, a 10-band
+EQ and opt-in measurements. Send commands from an effect plan and
+subscribe to the native service from watch sites. Each subscription
+delivers `Ok(value)` or an `Audio.AudioError` in `Err`. A playback failure
+such as a corrupt file is an event delivered as `Ok(Failed(...))`.
+
+[source,roc]
+----
+import pf.Audio
+import pf.Engine
+
+main = Engine.program_store({}, |_| store.sending(senders), |_| view())
+
+## A press posts commands, in order, to an outbox of the store…
+play = Engine.does([cells.commands.post(Play)])
+load = Engine.handle_by(cells.track.signal(), |track, { files, .. }|
+    match files.first() {
+        Ok(file) => [cells.track.set(track + 1), cells.commands.post(Load({ track: track + 1, file }))]
+        Err(_) => []
+    })
+
+## …and the store sends them.
+senders = [cells.commands.sent_by(Engine.on_post(|command| [Audio.send(command)], Engine.ignore({})))]
+
+## What happened, where playback stands, and (while checked) measurements.
+Engine.watch(Engine.const({}), |_| [Audio.events()], Engine.react(|_, answer| …))
+Engine.watch(Engine.const({}), |_| [Audio.status({ every_ms: 200 })], Engine.react(|_, answer| …))
+Engine.watch_latest(cells.measuring.signal(), |on| if (on) [Audio.analysis({ every_ms: 100 })] else [], Engine.react(|_, answer| …))
+----
+
+See `examples/media-player/src/Media.roc` for a complete session. It sends the
+player commands, receives playback events and watches the current track's
+status and measurements.
+
+Commands:: `Load({ track, file })` opens a whole `File` (a slice is
+`Failed(Unsupported(…))`) and stops at its start; `track` is the app's own
+number for it, which every event and status carries. The host keeps its own
+reference to the file while it is loaded, so dropping the handle does not
+stop playback, and the handle still counts against the 64 an app holds only
+while the app holds it. `LoadAsset({ track, path })` opens a file the app ships in its `assets/` (`"song.mp3"`), found as `Ui.asset_image` finds an image (`ROC_ASSETS`, the `.app`'s `Resources/assets`, then `assets/` beside the program or in the working directory), and behaves as `Load` does, with the same events; it holds no file handle, so it never counts against the 64, and a path that leaves `assets/` or names nothing there is `Failed(Unsupported(…))`. `Play` plays from where playback stands (from the
+start after `Ended`); `Pause` holds the playhead and `Resume` continues;
+`Stop` lets go of what is scheduled and goes back to the start; `Seek(ms)`
+moves the playhead, clamped to the duration: playing goes on playing, paused
+stays paused, stopped stays stopped. `Volume(v)` is the output volume, 0 to
+1. `VisualOffset(ms)` shows the measurements a drawing surface reads, and
+`Audio.analysis` sends, `ms` milliseconds later than the sound they measure,
+-500 to +500 (positive when the picture leads what the listener hears,
+negative when it trails). The session already allows for the latency the
+output reports; the offset is for what an output does not report, such as
+a Bluetooth speaker or a TV, so keep one per `Status.output` and send it
+when the output changes (Music's EQ panel does, under Picture sync).
+`Close` lets go of the file and the audio engine. Commands take effect in
+the order they are sent: a seek after a load seeks the new source. While a
+source is `Loading`, `Play`, `Resume`, `Pause`, `Stop` and `Seek` wait for it.
+Events:: `Audio.events()` delivers `Loaded({ track, duration_ms, frames,
+sample_rate, channels })`, `Failed({ track, error })` and `Ended({ track })`,
+up to 64 waiting while the app is busy. `Ended` is natural completion,
+delivered once per start: a seek, a stop or a new load discards any
+completion of what came before, so an `Ended` never names an older source.
+An error is recoverable (load another file): `Unsupported(why)` for a format
+the decoder does not play (Core Audio's `typ?` or `fmt?`) or a slice,
+`Corrupt(why)` for a file that is not the audio it claims to be,
+`Unreadable(why)` for one that was changed or deleted after the app got it, and
+`Output(why)` when the audio output cannot start. The last can follow `Loaded`:
+the file then stays, `Stopped` where playback would have begun, and `Play`
+tries again.
+Status:: `Audio.status({ every_ms })` delivers `{ track, generation, state,
+position_ms, duration_ms, volume, latency_ms, visual_offset_ms, output, eq }` when it subscribes, on
+every change, and every `every_ms` (16 to 60,000; Music uses 200, five
+a second) while playing; only the newest waits. `state` is `Idle, Loading`,
+`Stopped, Playing, Paused` or `Ended`. It is `Loading` while the file opens and
+while the audio output starts. When macOS stops the output, as it does when
+another device has another sample rate or channel count, playback is `Paused`
+where it was, and `Play` goes on with the output there is. Times are milliseconds on the
+source's timeline: `position_ms` is where playback has rendered to, and a
+sample is heard `latency_ms` after it: the output's latency as Core Audio
+reports it (the device's and its stream's, 21 ms on a MacBook Air's
+speakers), which the measurements a surface reads already allow for.
+`visual_offset_ms` is the `VisualOffset` that applies, and `output` the
+device playing, `{ name, uid }`: its name as Sound settings show it and its
+Core Audio UID, which stays the same across launches (both empty while no output
+runs and under a spec's manual clock). `generation` changes with every load, seek, stop and
+restart, as a drawing surface's reset signal.
+EQ:: Ten one-octave bands centred at `Audio.band_centres_hz`, 32, 64, 125,
+250, 500, 1000, 2000, 4000, 8000 and 16,000 Hz. `Gain({ band, db })` sets
+band 0 to 9 within -12 to +12 dB; `Preamp(db)`, the gain before the bands for
+headroom, within -24 to +12 dB; `Process(Bypassed)` plays the unprocessed signal at
+the same volume and keeps the settings for `Process(Equalized)`; `Flat` sets every
+band and the preamp to 0 dB. The EQ starts flat, at unity. A value out of
+range is clamped, and the status reports what applies; a value that is not a
+number is ignored; a band outside 0 to 9 is a host error. A band whose
+centre is above 45% of the source's sample rate (16 kHz below 35.6 kHz) is
+bypassed and keeps its gain. Changes take effect at once and never move the
+playhead.
+Measurements:: `Audio.analysis({ every_ms })` turns the measurements on for
+as long as it lives. The last subscription to go turns the work off.
+The subscription delivers at most every
+`every_ms` the newest snapshot of the current source position: `{ track,
+at_ms, rms_db, peak_db, bands_db, envelope }`. They measure the signal after
+the EQ and before the volume, so a cut shows and a low volume does not. A
+window is 2048 samples at the source's rate (43 ms at 48 kHz, 46 ms at
+44.1 kHz), one every 512 samples, and `at_ms` is its centre on the source
+timeline. `rms_db` is the mean-square level with the channels' powers
+averaged (a full-scale sine reads -3 dBFS) and `peak_db` the largest sample;
+`bands_db` is the energy in each of 24 bands, logarithmically spaced from
+40 Hz to 16 kHz (`Audio.band_edges_hz`), from a Hann-windowed 2048-point FFT
+with the channels' powers averaged (so opposite-phase stereo still reads),
+in dB relative to a full-scale sine all in one band; `envelope` is the
+window's mono signal as 32 min/max pairs. Silence and a band above half the
+sample rate read -120 dB, never infinity. Only the first two channels are
+measured. A seek, a stop or a new source discards the old measurements, and
+nothing is sent while paused or ended.
+
+[#workers]
+== Workers
+
+Requires xref:services.adoc#grants[`Grants.workers`].
+
+Follow xref:background.adoc#slow-work-off-main-thread[Do slow work off the main thread]
+to keep a large data set in a worker, and
+xref:background.adoc#show-a-result-while-it-is-worked-out[Show a result while it is worked out]
+to draw a picture in passes, as `examples/mandelbrot` does. The checkout's
+`tests/apps/workers` fixture exercises cancellation, timeouts, crash recovery
+and preparing a file for repeated searches.
+
+A computation that would hold up the window runs as a worker task: a Roc
+function whose jobs run on a background thread, in an instance of the app
+of their own, while the window goes on answering. The API is this platform's
+`Worker` module, maintained alongside `WorkerRuntime`.
+
+[source,roc]
+----
+import pf.Engine
+import pf.Files
+import pf.Worker
+
+## A task: a namespaced name and what a job does with its input.
+count : Worker.Task(Str, U64, Worker.Never)
+count = Worker.task({ name: "example.org/words/count", run!: |text| Ok(text.split_on(" ").len()) })
+
+## Register every task once, on the program.
+main = Engine.program_store({}, |_| store, |_| view()).with_workers([count.registration()])
+
+## Ask for a job from a watch site; the answer is a result like any other.
+Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(|_, res| [cells.words.set(res ?? 0)]))
+----
+
+* A task's input, output and error cross as bytes the compiler derives from
+  their types (`Wire.Sendable`: numbers, `Bool`, `Str`, lists, sets,
+  dictionaries, records, tuples, tags and `File` handles). Send bulk bytes
+  as `Wire.Bytes`. A task that cannot fail names its error `Worker.Never`.
+* The answer is `Try(output, Worker.Error(error))`: `Failed(error)` is the
+  task's own; `Timeout, Refused, NotSent(why)`, `TooDeep, NanKeys, TooManyFiles`
+  and `Lost(fault)` are the platform's. A job that crashes is
+  `Lost(AppCrash)` (or `Contract, Internal, OutOfMemory`, …): only that job is lost,
+  the app keeps running, and the next job runs in a fresh instance.
+  After `NotSent` and `Refused` no job got the request, and it took none of the
+  xref:#handles-in-a-message[handles in it].
+* `Worker.resource`, `Worker.resource_when` and `Worker.gather` follow a
+  task's answers for an input, or for one job per shard; `watch_latest` and
+  `ask` work as for any effect. A new input stops the job for the old one.
+* `timeout: Ms(n)` stops a job that has not answered in `n` ms (`Timeout`), and can be as long as `Engine.Milliseconds`
+  allows. With `Unlimited`, the default, a job runs until it answers or is stopped.
+  `on_cancel: Stop`, the default, stops a cancelled job's worker;
+  `on_cancel: Finish` lets the job complete and drops its answer, keeping
+  the worker and any prepared state. `on_dispose: Keep` keeps a job running
+  when its site goes, and so does `on_quit: Finish`.
+* `memory_limit: Mib(n)` ends a job that needs more than `n` MiB with
+  `Lost(OutOfMemory)`. The default is `Unlimited`, and `n` is from 1 to
+  1,048,576. `roc check` reports another `n` in a task at the top level. The limit
+  counts what Roc has live in the job: its input, its values, what the job
+  effects return, its answer and the state that a preparation made, if the job
+  uses it. The input stays until the job or the stream ends, so a job that changes it
+  in place needs room for a second one. A list that
+  grows counts at its new size. Files that the job builds are on disk and don't
+  count, and neither does the memory of SQLite. To choose a limit, record the
+  app and read `task_peak_mib` in the
+  xref:observatory.adoc[`workers` report].
+* `on_quit: Finish` is for a job that saves. <<app-termination,Quit>> and closing
+  the last window wait for it, whether it waits for a worker or runs, and then
+  for the page's turn with its answer. If that turn asks for the next such job,
+  they wait for that too. A job that crashes, times out or is cancelled holds
+  them no longer. <<app-termination,The user is told>> when the job failed, so answer
+  `Err` when it did not save. An app that puts a failure into `Ok` needs its leave guard. With `Stop`, the default, the app ends without the job. Don't
+  use `Finish` for a stream or a search that saves nothing. It would keep the
+  user waiting.
++
+`Finish` protects only a job that waits or runs. After a save that failed, nothing holds
+the quit. So keep the changes, and derive what would be lost as one signal. Give it to
+the window's `edited` prop and to its close handler, which hold Quit. Give what no window shows to
+`Engine.guard_leave`. If no window has a close handler, neither protects anything: Quit ends the app at once. Write a spec in
+which a save fails and the person then quits. To-Do does all of this in
+xref:lists.adoc#save-each-change[its list of tasks].
+* `Worker.preparation` and its `task`s share an expensive first step: a
+  worker that prepared an input may keep the state and answer later
+  questions over the same input from it.
+  A preparation that crashes, is stopped or answers an error leaves no state, and
+  the next job prepares again. The jobs that wait for one that answers an error all
+  get it. See <<kept-inputs,Keep an input>>.
+
+What a job may do:: Compute, and call the job effects on the files its
+input holds: `file.contents!({})` and `file.contents_utf8!({})` read all of
+a file of up to 8 MiB. A larger one answers `TooLarge` and is not read.
+Supply `{ max_bytes: n }` to change that. `file.chunks()` gives a file of any size
+in order, 64 KiB at a time, so the job never holds all of it, and
+`file.read!(range)` reads one range; `Files.build!({ name, mime, start_from })`
+opens a builder, and `append!, append_file!` and `finish!` write a new
+file the answer may hold, which the page can read, digest and save like a
+file the user gave it. A builder never outlives its job, and a job may
+append at most 256 MiB. A job may hold 256 files and builders at once, and can
+use any number one after another. Its input and its answer carry up to 64 files
+each, and a longer answer is `TooManyFiles`. The window sees nothing of a job
+until it answers, unless the job <<streaming-tasks,streams updates>>. These
+effects are only for jobs: page code cannot call them.
+
+Long inputs and answers:: The main thread pays for every record that crosses. It
+encodes each record of an input and decodes each record of an answer, and the window
+doesn't respond meanwhile. A thousand records are already too many for one click.
+Send little, and let the job hold the rest:
++
+* Answer with only the rows that the page shows, and ask again when the person scrolls.
+* Keep the records in <<sqlite,SQLite>>. The job reads and writes them there, and the
+  page sends what to look for.
+* Use <<kept-inputs,`preparation.keep`>> for many questions over the same data. The input
+  names the data, `prepare!` loads it in the worker, and each question sends a handle.
+* Use a <<streaming-tasks,stream>> when the page does need all of the records. They come in
+  parts of up to 64 KiB, and the person's input is handled between the parts. The page still
+  decodes every record.
+* Send a `File` for data that comes from one. The job reads it.
+
+Answers that come together:: The app gets answers in the order in which they
+arrive, and the handler runs once for each. Those that are ready together share
+one update of the window, so thousands of them do not hold up a click. Each
+handler sees what the ones before it wrote.
+
+Reading in chunks:: `file.chunks()` is a `Stream`. Each item is a `Try`, and a
+failure is the last one. A chunk can end inside a line or a UTF-8 character, so
+keep the unfinished end for the next. If the file is changed in place,
+even if it only gets longer, the next chunk is `Err(Unreadable)`. If it is
+renamed, deleted or replaced, the chunks go on with the file that was opened. An empty
+file gives no chunk. A loop that stops early leaves nothing to close, and each
+loop over `file.chunks()` starts at the beginning. See
+xref:files.adoc#read-a-file[Read a file you were given].
+
+A file's digest:: `file.sha256!()` gives the 32-byte SHA-256 digest of a file or a range of any size.
+The host reads it a piece at a time, so the job never holds the file's bytes. It answers
+`Err(Unreadable)` for a file that was changed in place. Use it when a job
+opens the files itself or needs the digest for something else. For files that the page
+holds, ask `Engine.sha256`, which needs no job. `file.sha256_with_progress!({ before, total })` gives the
+same digest, and says after each MiB how far the job is, as <<report-progress,`Worker.report_progress!`>> does. It adds
+the bytes that it has read to `before`, so one bar can follow a job with many files and still move
+inside a large one.
+
+Waiting:: A job that reads a file waits for the disk or the network volume
+without a thread, and keeps its worker while the read moves
+(xref:files.adoc#reads-at-once[how many files are read at once]). `System.sleep!(ms)` waits at least that many milliseconds. A job
+that sleeps holds no worker and no thread, so other jobs run meanwhile, and
+thousands can wait at once. `0` lets the jobs that are running go first and keeps
+the worker. A wait is at most 4,294,967,295 ms, about 49.7 days. The time counts towards the
+task's `timeout`, and a cancelled job stops waiting at once. The page and a
+preparation get `Err(WrongContext)`. An app that wants more than 32 jobs in
+flight raises its program's `max_inflight`. Jobs that are posted beyond that wait
+for their turn.
++
+[source,roc]
+----
+## Wait longer before each retry: 250 ms, then 500 ms, then 750 ms.
+back_off! : U64 => Try({}, [WrongContext])
+back_off! = |attempt| System.sleep!(250 * attempt)
+----
+
+Time and random bytes:: `System.read_wall_clock!()` gives the milliseconds
+since 1970, and `System.mark_time!()` a `System.Mark`, the time on the clock
+that `sleep!` waits by, which stands still while the Mac is asleep.
+`later.elapsed_ms_since(earlier)` answers the milliseconds between two marks, or
+`Err(OutOfOrder)`. Marks also have `is_eq`, `to_hash`, `is_lt`, `is_lte`,
+`is_gt`, `is_gte` and `to_inspect`. A job can answer one and the page can hand
+it to a later job, but marks compare only within one run of the app.
+`System.draw_random_bytes!(count)` gives fresh random bytes, at most 65,536,
+and `Err(TooLarge)` beyond; `0` gives `[]`. The page and a preparation get
+`Err(WrongContext)` from all three. A job that calls one is no longer a
+function of its input alone.
++
+[source,roc]
+----
+## Time one piece of a job's work.
+timed! : (() => a) => Try({ value : a, took_ms : U64 }, [WrongContext, OutOfOrder])
+timed! = |work!| {
+	start = System.mark_time!()?
+	value = work!()
+	took_ms = System.mark_time!()?.elapsed_ms_since(start)?
+	Ok({ value, took_ms })
+}
+----
+
+The pool:: The size of the pool is the number of cores but one, from one to
+eight. The jobs of one task start in the order in which the page asked for them. A job of another
+task passes those that wait because their own task has as many as the size of the pool. A job in `System.sleep!`
+does not count, so another starts meanwhile. A job that reads a file counts,
+until the read stalls. When the wait ends, its job goes behind those that are
+ready already. `System.sleep!(0)` lets these go first too, but the job still counts.
+Long jobs:: A long job does not hold up a short one of another task, so there is no need to cut
+long work into pieces. Of one task, no more jobs than the size of the pool begin, not counting
+those that sleep or wait for a server or a program. The others wait until one of these ends or waits, so what the
+jobs hold in memory does not grow with their number. Give a short job that must not wait for long
+ones a task of its own.
++
+Each job gets 10 ms of computing soon after it starts or wakes. One that needs more
+goes on at once while it is among the oldest such jobs, as many as the size of the
+pool, and otherwise lets others go first. It keeps its state and its files meanwhile, and
+that time counts towards its timeout. So answers can come in another order than
+the requests. At most one job more than the size of the pool computes at once, beside
+those in a long call of the host, such as a slow SQL statement, which can't be
+interrupted. On an Intel Mac, and with `--opt=interpreter`, a job keeps its thread until it
+waits or ends. If jobs that slept then wake together and compute, up to twice the size
+of the pool plus one run at once. See xref:architecture-services.adoc#slices[Slices].
+Jobs that wait first:: Any number of jobs can wait at once. If they then all go on with much
+data, such as the answers of many servers, all of it is in memory at once. The program's
+`max_inflight`, 32 by default, is the most that can be. Lower it, or have one job do the
+work of many in turn.
+Stopping:: A stopped job ends at its next allocation or call to the host, or at
+once if it waits, also for a file that never comes. One
+that only computes usually ends within about 20 ms. It takes longer in a loop
+that spends most of its time copying large lists, because a stop can't
+interrupt a copy. With `--opt=interpreter` a job ends only at an allocation or a
+call to the host.
+The size of the pool:: `ROC_WORKERS=N`
+sets the size, up to 31, and so does a spec's `(worker-pool N)` setup
+(xref:specs.adoc#steps[Steps]).
+
+[#kept-inputs]
+=== Keep an input
+
+`preparation.keep(init)` gives the host an input once and answers with a
+`Worker.Kept(init)`. Keep it in a cell and ask the preparation's tasks over it.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines-keep]
+----
+
+A question to a prepared task is `{ init, input }`:
+
+[cols="1,3",options="header"]
+|===
+| `init` | What the page sends
+| `Kept(kept)` | A handle. The question costs the page the same whatever the input is.
+| `Value(init)` | The input itself, encoded with every question. Use it for a short key, such as a folder and a sort order.
+|===
+
+* An input encodes to at most 64 KiB beside its files, in both forms. A larger one
+  is `NotSent(TooLarge({ limit }))` and nothing is sent, but the main thread has encoded
+  all of it by then. Name the data, with a
+  `File`, a path in a database or a request to make, and let `prepare!` load it.
+* A page keeps up to 256 inputs. One more is `TooManyKept({ limit })`. `NoRoom` means that
+  the page holds as many files and other handles as it can. `Worker.explain_not_kept` has a
+  sentence for each error. The input
+  goes, with every state made from it, when the app drops the last copy of the `Kept`,
+  and when the page quits or reloads.
+* The input stays and the state may go. A worker that was stopped, timed out,
+  crashed or was needed for another state has lost it, and the next question prepares
+  it again from the same input. So `prepare!` must make the same state each time. For a
+  source that can change, put its version in the input, such as the number of the
+  last edit, and keep a new one after a change.
+* `prepare!` may answer an error. Each job that waits for that state gets
+  `Failed(error)`. The error isn't kept, so each question that is asked later prepares
+  again. When that is slow and will fail again, wait for the user or for a change
+  before you ask.
+* Two inputs kept from equal values have a state each. A copy of one `Kept` shares
+  its state. Two preparations with the same input type can use one `Kept`, and each
+  makes its own state.
+* When the source changes, clear the cell before you keep the new input. Until the answer
+  comes, a question over the old `Kept` is about the old data.
+* An input that holds a handle which moves, such as a `Sqlite.Db`, is
+  `NotSent(ExclusiveInPreparation)`.
+
+[#report-progress]
+=== Say how far a job has come
+
+`Worker.report_progress!({ done, total })` in a task's job says how much of it is done.
+Count whatever suits the job, such as bytes or records, and give `Unknown` when you don't
+know the total. The page listens as it does for an HTTP request, with
+`with_progress` on the reaction of the site:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=import-site]
+----
+
+The answer still comes at the end. What a job sends before that is one of two kinds:
+
+[cols="2,2,3",options="header"]
+|===
+| Kind | How it is sent | What the page gets
+| Each one counts, such as a row that was found or a line that a program printed | An update of a <<streaming-tasks,stream>> | All of them, in order. A job that is too fast waits
+| Only the newest matters, such as the bytes read so far | `Worker.report_progress!` | The newest, at most once in `every_ms`, and always the last
+|===
+
+* Report as often as you like. A report never waits, and one that nobody listens to
+  costs almost nothing.
+* The last report comes before the job's answer or error, in the same turn, so a bar
+  doesn't stop at 97%. After a cancel nothing comes.
+* Jobs with the same `every_ms` share their turns, so a first report can come sooner than
+  that while others report. The interval is at least 16 ms.
+* `done` may go back, for example in a second pass. `direction` is always `Receiving`.
+* A stream and a preparation can't report. One that does ends with `Lost(Contract)`.
+* Show an `Indeterminate` bar until the first report. A job that waits for a worker has
+  none yet.
+
+[#streaming-tasks]
+=== Streaming tasks
+
+A streaming task sends the page updates while it runs, such as rows it found. For how
+far a job has come, use <<report-progress,`Worker.report_progress!`>>. Its `run!` answers with a builtin `Stream`, and the platform takes one
+item after the other from it.
+
+[source,roc]
+----
+ticks : Worker.StreamTask(U64, U64, [WrongContext])
+ticks = Worker.stream({
+	name: "example.org/clock/ticks",
+	run!: |wanted| Ok(
+		Stream.custom(
+			0.U64,
+			Ok(wanted),
+			|n| if (n >= wanted) Err(NoMore) else Ok((System.sleep!(100).map_ok(|_| n + 1), n + 1)),
+		),
+	),
+})
+
+Engine.watch_latest(
+	cells.wanted.signal(),
+	|wanted| [ticks.ask(wanted)],
+	Engine.react(
+		|_, answer| match answer {
+			Ok(Updates(new)) => [cells.ticks.update(|all| all.concat(new))]
+			Ok(Ended) => [cells.state.set("Done")]
+			Err(why) => [cells.state.set("Stopped: ${Str.inspect(why)}")]
+		},
+	),
+)
+----
+
+* Register the task with `registration`, beside the others of
+  `with_workers`. It takes `timeout`, `memory_limit` and `on_quit` as a task does, and has no
+  timeout unless you set one.
+* The reaction gets `Ok(Updates(list))` with every update that came since the last
+  time, oldest first and never empty. Then it gets `Ok(Ended)` or one `Err`.
+  Nothing is lost or repeated. What a job sent before a crash or its `timeout`
+  comes before that `Err`.
+* `NotStarted(error)` is an `Err` of `run!`, and `Failed(error)` an item that is an
+  `Err`. The items before it come first, and those after it are never made. The
+  other errors are a task's.
+* However fast a job sends, a stream has at most one turn of the page in each frame
+  of about 16 ms. A first update comes at once.
+* While 256 updates or 64 KiB of them are unread, the job waits in its next update,
+  as it does in `System.sleep!`. So a page that is slow to react slows the job and
+  not the person's input. Rows of a SQLite query that stay open during such a wait
+  keep SQLite from cleaning up its log, which grows with other jobs' writes.
+* One update encodes to at most 64 KiB. A larger one ends the stream with
+  `Lost(Contract)`. Keep large data in the worker and send what the page shows. An
+  update holds no handle: a `File` in one also ends the stream with `Lost(Contract)`.
+* A new input, or a site that goes, stops the job. Updates that the page has yet to
+  read are dropped then.
+* A program can have `max_inflight` streams and other subscriptions open, and as
+  many requests of other kinds beside them. One more stream is answered `Refused`,
+  also when it was posted, because a stream may never end.
+
+[#handles-in-a-message]
+=== Handles in a request or an answer
+
+A request or an answer carries up to 64 handles. A file is shared: the page and
+the job then both have it. A handle to something that one holder uses at a time,
+such as a database, moves instead. The receiver gets a new handle, and the
+sender's old one no longer works. So keep the handle that a job answers with, and
+drop the one that you sent.
+
+On the page, a handle that moves can be kept, sent to a job and dropped. Its
+effects answer `WrongContext` there. Dropping the last copy closes it. A request
+that is cancelled or times out before its job answers closes what it carried.
+
+The error says what happened to a handle that moves. After `NotSent(reason)` and
+`Refused` this request took nothing, so you have what you had before it:
+
+* `NotSent(HandleUnavailable)`: the request has it twice, or an earlier request
+  took it.
+* `NotSent(ExclusiveInPreparation)`: the request gives it to a preparation. A
+  preparation keeps its state for later jobs, so it takes files only.
+* `NotSent(TooManyHandles)`: the request has more than 64 handles, or more of a
+  kind than a job can hold.
+* `NotSent(TooDeep)` and `NotSent(NanKeys)`: the input cannot be encoded.
+* `Refused`: too many requests are in progress. A request that is posted waits
+  instead.
+
+After any other end of the request it is closed, unless the answer or the task's
+own error carries it:
+
+* The job answers without it.
+* The job crashes, runs out of time or loses its worker for another reason.
+* The request is cancelled, even when the job has already answered.
+* The page has no room for the handles in the answer (`Lost(ResourceLimit)`), or
+  the job has none for those in the request.
+* The answer has it twice (`Lost(Contract)`), or has more than 64 handles
+  (`TooManyFiles`).
+
+[#tcp]
+== TCP and TLS
+
+`Tcp` talks to a server in a protocol other than HTTP, from a worker job. It needs
+`Grants.tcp` and `Grants.workers`. xref:connections.adoc#talk-over-tcp[Talk to a
+server over TCP] has the steps. `connect!` encrypts nothing and doesn't
+check who answers, so use `connect_tls!` for a server on another machine.
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `Tcp.connect!({ host, port })`
+| Opens a connection. `connect_timeout` is `Ms(5_000)` unless you give another. It
+covers the lookup of the name and every address that is tried. `io_timeout` is the
+longest that a read waits, and that a write waits for the server to take more:
+`Ms(30_000)` or `Unlimited`. A long write that moves on does not time out, and nor
+does a long line that keeps coming.
+| `Tcp.connect_tls!({ host, port })`
+| The same with TLS 1.2 or later. The certificate has to be for `host`, in date, and
+from an authority that the Mac trusts. `roots: SystemAnd(pem)` adds the authorities of a
+company, for example: at most 64 certificates in 1 MiB of PEM text. `connect_timeout`
+covers the handshake too. The connection is read and written like any other.
+| `connection.read!(max)`
+| The next bytes, at most `max` and at most 1 MiB. It waits until there are some.
+| `connection.write!(bytes)`
+| Sends every byte. It is done once macOS has them, which doesn't say that the server
+has them too. If the server cuts the connection off after that, the next read says so.
+| `connection.chunks()`
+| What the server sends until it ends, as a `Stream` of at most 64 KiB at a time. A
+failure is the last item.
+| `connection.lines()`
+| What the server sends until it ends, as a `Stream` of `Str`, a line at a time and
+without the `\n` or `\r\n` that ends it. It ends when the server ends after a whole
+line. A failure is the last item, and so is `Unended(bytes)`. A line has at most 1 MiB before its `\n`. You can stop in the middle and go
+on later with `lines` or `read!`: the connection keeps what no line has given.
+| `connection.close!()`
+| Closes now. It also closes when its last copy is dropped and when the job ends.
+|===
+
+A server sends a stream of bytes and not messages. One read can give half of what
+a server wrote, or two answers at once.
+
+A job that waits for a server holds no worker. A connection that nobody reads
+holds the server back, and keeps less than 64 KiB in the app. Close it, and what
+`write!` sent still reaches the server. Only a job that is stopped cuts it off.
+
+The app can have 256 connections open, in one job or in several. The files and other
+handles of a job take from its 256 too. Open only a few to the same server, because
+macOS takes longer to open each further one. A connection stays in the job that opened it: a job that answers with one
+is `Lost(Contract)`. A page and a preparation get `WrongContext`.
+
+[cols="1,3",options="header"]
+|===
+| Error of `connect!` | Meaning
+
+| `NotGranted` | `Grants.tcp` does not list the host and port.
+| `InvalidEndpoint` | The host is no name or address, or the port is 0.
+| `NameNotFound` | No such name.
+| `Refused` | The machine is there, and nothing listens at the port.
+| `Unreachable` | This Mac has no way to the machine.
+| `LocalNetworkDenied` | macOS does not let the app use the local network, or the
+person has not answered yet.
+| `TimedOut` | `connect_timeout` passed.
+| `TooManyConnections({ limit })` | The app has as many as it may, or the job has no room for another handle.
+| `Tls(UnknownIssuer)` | Only from `connect_tls!`, as the others of `Tls`. No authority
+that the Mac or `roots` trusts vouches for the server. The host fetches nothing to find
+out, so it is also the answer when the server leaves out a certificate between its own and
+the authority's. Put that one in `roots`.
+| `Tls(Expired)` | The certificate is out of date, or not valid yet.
+| `Tls(NameMismatch)` | The certificate is for another host.
+| `Tls(InvalidRoots)` | `roots` has no certificate, too many, or something else, such as a
+private key.
+| `Tls(HandshakeFailed(code))` | Another failure, with macOS's number. Often the server
+speaks no TLS at this port.
+| `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)`,
+`Dns(code)` or `Tls(code)`. `Posix(54)` is a server that ended the connection before it was open, also
+during the TLS handshake. With `connect_tls!` it can also have refused the version of TLS, the ciphers or a missing client
+certificate without saying so. `NoFixture` is a spec without `(live-effects tcp)`.
+|===
+
+[cols="1,3",options="header"]
+|===
+| Error of a read, line or write | Meaning
+
+| `Closed` | The server ended and you have read every byte, or the connection was
+closed here. A server that ended can still read what you write. `Closed` doesn't say
+that an answer is whole, also over TLS: the protocol has to, by a length or by a mark at
+the end.
+| `Unended(bytes)` | Only from `lines`: the server ended in the middle of a line, and
+these bytes came of it. It can be a last line whose end the server left out, or a line
+that was cut off.
+| `Reset` | The server or the network cut the connection off. You have read what
+came before it.
+| `TimedOut` | `io_timeout` passed. Read again, and no byte is lost. A write that
+timed out or failed closes the connection, because nobody knows how much was sent.
+| `TooLarge({ limit })` | A read asked for more than 1 MiB, or a line is longer. What
+came of such a line is still there for `read!`.
+| `BadUtf8` | Only from `lines`: a line is not UTF-8 text. `lines` goes on with the
+line behind it when you call it again.
+| `Unavailable(cause)` | Another failure, as above.
+|===
+
+The first connection to a machine on the local network makes macOS ask the person
+for permission. They can take longer than 5 seconds, so give such an address a longer
+`connect_timeout`. A connection to this Mac asks nothing. See
+xref:grants.adoc#local-network[Reach a device on the local network].
+
+[#cmd]
+== Programs
+
+`Cmd` runs another program of the Mac from a worker job. It needs `Grants.cmd` with the
+program's path, and `Grants.workers`. No shell reads the command: an argument arrives as
+it is, with its spaces, quotes and `$`.
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `Cmd.new(path)`
+| A command for the program at an absolute path. The functions below add to it, and
+nothing starts until `output!` or `spawn!`.
+| `command.args(list)`
+| Adds arguments. Put `"--"` before one that a person or a server wrote, if the program
+knows it, or the program can take it for an option.
+| `command.arg_file(file)`
+| Adds the path of a file that a person picked or dropped. The program opens it by itself.
+| `command.cwd(folder)`
+| The folder it starts in, as an absolute path. It is `/` otherwise.
+| `command.env({ name, value })`
+| Sets a variable.
+| `command.stderr(to)`
+| Where its errors go: `Pipe` for a stream of their own, `Discard`, or `MergeStdout` into
+the output, in the order in which they were written.
+| `command.output!()`
+| Runs it to its end with an empty input, and answers `{ exit, stdout, stderr }`. It
+reads both streams at the same time and holds up to 16 MiB of each. Unless you call
+`stderr`, the errors are in `stderr`. A program can leave another one running that has its
+output too, and then `output!` waits for the end of both.
+| `command.spawn!()`
+| Starts it and answers with a `Process`, to read the output while it runs or to write to
+it. Unless you call `stderr`, the errors are discarded.
+|===
+
+A `Process` has these functions:
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `process.stdout_lines()`
+| The output as a `Stream` of `Str`, a line at a time and without its `\n` or `\r\n`. A
+failure is the last item. A line has at most 1 MiB before its `\n`. You can stop in the
+middle and go on later.
+| `process.stdout()`
+| The output as a `Stream` of at most 64 KiB at a time.
+| `process.stderr()`
+| The errors in the same way, for a command with `stderr(Pipe)`.
+| `process.write!(bytes)`
+| Writes to its input, and waits until the pipe has every byte.
+| `process.close_input!()`
+| Ends its input. Many programs, such as `sort`, answer only then.
+| `process.wait!()`
+| Its `exit`, once it has ended.
+| `process.kill!()`
+| Ends it and what it started at once with `SIGKILL`, so it can put nothing in order. What
+it wrote can still be read. Its input closes, so `write!` answers `Closed`.
+|===
+
+A last line without a `\n` is a line like the others, because many programs leave it out.
+That differs from <<tcp,`Tcp`>>, where it is `Unended`. Whether the output is whole is for `wait!`
+to say: `Exited(0)` is a program that came to its end, and `Signalled(9)` one that was
+killed, perhaps in the middle of a line.
+
+A pipe holds 64 KiB. When it is full, the program waits for a reader, and a program that
+waits doesn't end:
+
+* Read the output before you call `wait!`.
+* Choose `stderr(Pipe)` only to read both streams, and only when one of them stays short.
+  To have both in full, use `output!`, or `MergeStdout` for one stream.
+* Write a long input in parts and read in between, if the program answers while it reads.
+
+A program that reads its input to the end, such as `cat` or `sort`, ends only after
+`close_input!`. Call it before `wait!`, or `wait!` never answers.
+
+After `kill!`, and after `wait!` has answered `Signalled`, `write!` always answers `Closed`.
+A program that came to its end can have left its input to one that it started. Then `write!`
+goes on to that one, and answers `Closed` when it reads no more. `Ok({})` says that the bytes
+are in the pipe, and not that anybody has read them.
+
+The program is killed when nothing holds its `Process` any more, so keep it until `wait!`
+answers. A `Process` stays in the job that started it: a job that answers with one is
+`Lost(Contract)`.
+
+`exit` is `Exited(status)` or `Signalled(signal)`. A program says with a status other than 0
+that something failed, and that is no error of `output!`.
+
+A program has `HOME`, `USER`, `LOGNAME` and `TMPDIR` of the app, the `PATH`
+`/usr/bin:/bin:/usr/sbin:/sbin` and what `env` sets. It has no other variable and no open
+file of the app. It runs as the person who uses the app and can do what they can.
+
+A job that waits for a program holds no worker. A program has no time limit of its own, so
+give the job a `timeout`. When the job ends in any way, or the app quits, the program is
+killed with what it started. One that puts itself into another group of processes gets
+away, and an app that is itself killed or crashes ends none. A page and a preparation get
+`WrongContext`.
+
+[cols="1,3",options="header"]
+|===
+| Error | Meaning
+
+| `NotGranted` | `Grants.cmd` does not list this path. A name such as `codesign` is in no
+list.
+| `NotFound` | There is nothing at the path, or a script names an interpreter that is not
+there.
+| `NotExecutable` | It is a folder, may not be run, or has no form that macOS runs.
+| `InvalidArgument({ index })` | This argument has a NUL byte. The first one has 0.
+| `FileArgument({ index })` | This file is a part of another, was made by a job or came
+with a response, or has gone or changed since it was picked.
+| `InvalidSetting` | `cwd` is no folder with an absolute path. Or a name in `env` is empty,
+has a `=` or starts with `DYLD_`, or there is a NUL byte.
+| `TooManyProcesses({ limit })` | A job can run 16 at once and the app 256. The files and
+other handles of a job take from its 256 too.
+| `TooLarge({ limit })` | It wrote more than 16 MiB to one stream, and was killed.
+| `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)`, such as 7 for
+arguments that are too long. `NoFixture` is a spec without `(live-effects cmd)`.
+|===
+
+[cols="1,3",options="header"]
+|===
+| Error of a stream, `write!` or `wait!` | Meaning
+
+| `Closed` | Only from `write!`: nobody reads the input any more, the program was killed, or
+`close_input!` was called.
+| `TooLarge({ limit })` | A line is longer than 1 MiB. What came of it is still there for
+`stdout`.
+| `BadUtf8` | A line is not UTF-8 text. `stdout_lines` goes on with the line behind it when
+you call it again.
+| `Unavailable(cause)` | Another failure, as above.
+|===
+
+[#sqlite]
+== SQLite
+
+`Sqlite` keeps an app's data in a database of its own, or reads a database file
+that a person picked. It runs in a worker job, and needs `Grants.sqlite` and
+`Grants.workers`. xref:connections.adoc#keep-data-in-sqlite[Keep an app's data in
+SQLite] has the steps.
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `Sqlite.open_app_db!({ name })`
+| Opens the app's database of this name and creates it when it is not there. A
+name is 1 to 64 lowercase ASCII letters, digits, `-` and `_`. Write it as text,
+and the compiler checks it. `Sqlite.DbName.from_str` checks one at run time.
+| `Sqlite.open_readonly_file!(file)`
+| Opens a whole file that a person picked or dropped, to read it. A range of a
+file, and a file that a job or a response made, answer `InvalidFile`. See
+<<sqlite-picked,A database from elsewhere>>.
+| `Sqlite.open_temporary_db!({ name })`
+| Opens a database that this run of the app has under this name, and creates it when it is not
+there. See <<sqlite-temporary,A database for one run>>.
+| `Sqlite.open_memory!()`
+| Makes a private database that goes when it is closed.
+| `db.query!({ sql, params, max_rows })`
+| Runs one statement that only reads, and answers `{ columns, rows, completeness }`.
+`rows.to_list()` has the rows. It gives 500 rows unless `max_rows` says otherwise, and at most 100,000 rows or
+16 MiB. `completeness` is `Truncated` when there are more.
+| `db.execute!({ sql, params })`
+| Runs one statement without result columns, and answers `{ rows_affected,
+last_insert_rowid }`.
+| `db.rows({ sql, params })`
+| Every row of a statement that only reads, as a `Stream(Try(Row, QueryError))`.
+See <<sqlite-stream,Read or write many rows>>.
+| `db.pieces({ sql, params })`
+| The same rows as `Rows`, at most 256 at a time.
+| `db.execute_each!({ sql, rows })`
+| Runs one statement once for each item of the `Iter` in `rows`, whose cells are
+bound to `?1`, `?2` and on. All of the rows are kept or none.
+| `db.transaction!(body!)`
+| Keeps all that `body!` writes when it answers `Ok`, and nothing when it answers
+`Err` or the job stops. A failure of the database is `Db(problem)`, and the error
+of `body!` is `User(problem)`.
+| `db.close!()`
+| Closes the database now. It also closes when its last copy is dropped and when
+a job ends that does not answer with it (<<sqlite-between-jobs,Keep a database
+between jobs>>).
+|===
+
+A cell is `Null`, `Int(I64)`, `Real(F64)`, `Text(Str)` or `Blob(List(U8))`, and
+comes back as it was stored. A text or a blob of a result can share the memory of
+the whole result, up to 16 MiB. To keep a few cells for long, ask for only those.
+`params` are bound to `?1`, `?2` and on. Never write
+a value into `sql`: text that a person typed could then change the statement.
+
+A job can have 4 databases open and the app 16. The next open answers
+`TooManyDatabases({ limit })`. When databases of the app still close, the open waits for
+them first, up to 10 seconds and without holding a worker. A job that was stopped
+uses its databases until it has ended, which it does at its next step. No
+database opens on the page or in a preparation: the answer there is
+`WrongContext`.
+
+=== What each error means
+
+[cols="1,3",options="header"]
+|===
+| Error | Meaning
+
+| `Closed` | The database was closed before, or this copy of it was sent away.
+| `JournalOutOfReach` | macOS does not let the app look for a journal beside the picked file.
+The file can then hold half of a write that was interrupted, so the host doesn't open it.
+| `NotPrepared({ sqlite, error })` | This Mac's SQLite could not compile the
+statement: a misspelling, a table that is not there, or SQL that its version
+lacks. `sqlite` is that version.
+| `Refused(reason)` | The host does not run such a statement. It is not one
+statement, it writes in `query!`, it returns rows in `execute!`, the number of
+`params` is wrong, a row is over 16 MiB, or a text is not UTF-8. `Forbidden` is
+`ATTACH`, a transaction statement, code from SQL (`load_extension`,
+`fts3_tokenizer`), a transaction inside another or a `PRAGMA` that is not on the
+list below. `RolledBack` means that a failure, such as a full disk, undid the
+whole transaction. Nothing more runs in it.
+| `TooManyStreams({ limit })` | The job reads 16 streams of rows already. Other jobs have their own 16.
+| `StillBusy({ waited_ms })` | Another connection was writing for 10 seconds. The
+job waited without holding a worker, and the statement did nothing. `waited_ms` is
+the time that passed.
+| `FileChanged` | Another program changed the picked file while it was being read,
+so the host gives no rows of it. Every later statement on this database answers the
+same. The person picks the file again. If that program has had the file open since
+before someone renamed it, its log keeps the old name. The host then notices a
+commit once it reaches the file itself.
+| `Sql({ code, message })` | SQLite failed to run the statement. It then changed
+nothing, but `INSERT OR FAIL` keeps the rows before the one that failed. `code` is SQLite's
+https://www.sqlite.org/rescode.html[extended result code], such as 2067 for a
+value that must be unique, 13 for a full disk and 26 for a file that is no
+database.
+|===
+
+An app can read and set `PRAGMA user_version`, its own number for the version of
+its tables. It can read `foreign_keys`, `synchronous`, `fullfsync`,
+`schema_version`, `page_count`, `page_size` and `data_version`, and ask for `table_info`, `table_xinfo`, `index_list`, `index_info`,
+`index_xinfo` and `foreign_key_list`. `VACUUM` works. `VACUUM INTO` is
+`Forbidden`, because it writes another file.
+
+[specs="tests/apps/sqlite/tests/specs/kept.scm"]
+[#sqlite-between-jobs]
+=== Keep a database between jobs
+
+A job can answer with its `Db`, the page keeps it in a cell, and the next request
+takes it to another job. So an app opens its database once, and a temporary table
+of one job is there for the next. Only that `Db` has such a table. For rows that several jobs
+use at once, open <<sqlite-temporary,a database for one run>>. xref:connections.adoc#keep-a-database-open[Keep a
+database open between jobs] has the steps.
+
+* A `Db` moves, as <<workers,every handle of its kind>> does. One job at a time has it. A
+  request with a copy that was sent before is `NotSent(HandleUnavailable)`.
+* A stream that the job left halfway ends. Its rest is `Closed`.
+* A transaction stays in its job. A job that answers with a `Db` whose
+  transaction it has not ended is `Lost(Contract)`. If SQLite itself could not undo
+  one, which is rare, the job is `Lost(Internal)`. The database closes in both cases.
+* A job that is stopped, crashes or answers without the `Db` closes it, wherever
+  it was opened. An `Err` answers without it too, unless the error carries it.
+  So answer `Ok` with the `Db` and the failure of the statement beside it.
+* Nothing runs on the page. There, every function of `Db` answers `WrongContext`.
+* A request can take at most 4 databases, and all that the page keeps count for
+  the app's 16.
+
+[specs="tests/apps/sqlite/tests/specs/copy.scm, tests/apps/sqlite/tests/specs/streams.scm, tests/apps/sqlite/tests/specs/transactions.scm"]
+[#sqlite-stream]
+=== Read or write many rows
+
+`query!` is for the rows that a window shows. A job that goes through more than
+that reads a stream:
+
+[source,roc]
+----
+for! item in db.rows({ sql: "SELECT id, name FROM people ORDER BY id" }) {
+	row = item ? |problem| Query(problem)
+	...
+}
+----
+
+An item is a row or, as the last item, the failure that ended the stream. The host
+reads at most 256 rows ahead, and SQLite sorts a large result in a temporary file, so
+memory does not grow with the result. The
+statement starts when the first item is read, and starts again if the stream is
+read again. It ends after the last item, when the stream is dropped, when the
+database closes and at the end of the job. The rest of a stream is then `Closed`.
+
+* `db.pieces` gives the same rows in the pieces in which the host reads them. Use it
+  to send a long result on, because `Rows` cross to the page in one step.
+* The rows are those at the time of the first item. A write by the same job does
+  not change them. Before its first write, the host puts all the rows that are still
+  to come in a temporary file, however many there are. When you need no more of a
+  long stream, end it before you write. If the file cannot be made, such as on a full
+  disk, the write goes on and the stream ends with `Sql` and code 10.
+* `query!` on the same `Db` also sees that state while a stream is open: what this job
+  writes is there, and what other jobs wrote since the first item is not.
+* While a stream is read, the write-ahead log cannot start again, and the writes of
+  other jobs make its file grow. Read a stream to its end without long waits in between.
+* `execute_each!` takes its rows 256 at a time. When a row fails, none is kept.
+  Inside `transaction!` the rows before it stay until `body!` answers `Err`.
+
+[specs="tests/apps/sqlite/tests/specs/temporary.scm"]
+[#sqlite-temporary]
+=== A database for one run
+
+Rows that a window shows but nobody saves, such as the results of a long check, can be too many for
+the page. `Sqlite.open_temporary_db!` gives them a database that goes with the app:
+
+* Several jobs can have it open at the same time, as with `open_app_db!`. One can write while
+  others read. A database of `open_memory!` belongs to the one job that has it. The app can have
+  16 databases open, so let a few jobs share the work, as in xref:files.adoc#check-a-folder[Check every file in a folder].
+* It stays while no job has it open, and goes when the app ends. After a crash, the next
+  start removes what is left.
+* Another running copy of the app has its own.
+* Its names are apart from those of `open_app_db!`. The same name opens another database.
+* A hot reload starts the page again in the same run, so the rows are still there. Let the
+  first job after the start empty the tables. `dev --bundle` starts the app again after a
+  change, and then they are gone.
+* It is on the disk, so a write can fail with `Sql` and code 13 when the disk is full. A commit
+  doesn't wait for the disk, because after a crash nobody reads the rows.
+
+[#sqlite-picked]
+=== A database from elsewhere
+
+`Sqlite.open_readonly_file!` never changes the file that a person picked. What
+happens beside it depends on its journal mode, which the file itself says:
+
+* A file in write-ahead mode has its newest commits in a second file, whose name
+  ends in `-wal`. A copy or an attachment often comes without it, or with an empty
+  one. Then the host reads the file as it is and makes nothing beside it. Commits
+  that were only in the missing file are not there. If another program then changes the file,
+  or commits to a new `-wal` file beside it, each statement answers `FileChanged`.
+* If the `-wal` file has commits, SQLite reads both. It then needs a `-shm` file
+  too, and makes one in the same folder if there is none. In a folder where the app may not write,
+  the open answers `Sql` with code 14.
+* A file in another mode needs nothing beside it. While its owner writes, a query
+  waits and can answer `StillBusy`.
+
+=== What the host sets
+
+* The SQLite is the one that macOS has. Every supported Mac has window
+  functions, upsert, `STRICT` tables, the JSON functions and
+  operators, FTS5, R-trees and the maths functions. No call runs a statement with
+  `RETURNING`. `last_insert_rowid` has the key of a new row.
+* Foreign keys are enforced.
+* The app's own database uses write-ahead logging, so readers and a writer do not
+  wait for each other. One connection writes at a time. On a disk that cannot keep
+  such a log, a line on the console says so.
+* A commit survives a crash and a loss of power: it waits until the disk has the
+  data. So each `execute!` that writes takes some milliseconds, and many of them in
+  one `transaction!` take little more than one.
+* The files are in `~/Library/Application Support/<bundle identifier>/databases`.
+  In a spec they are in a temporary folder, which starts empty. The end of the
+  run removes it and does not wait for each database to close. `ROC_STORAGE_SUITE` names another folder.
+
+A stop, a cancel and a timeout end a statement that runs, also one that gives no
+row. What it changed is undone.
+
+[#boot-facts]
+== The environment at launch
+
+`Engine.program_boot` passes an `Engine.Boot` to the view. With
+`Engine.program_store`, the store initializer receives it. At launch,
+the location is `/` and online and visible are true. The host samples the
+clock, a random seed, preferred languages, the user's region, the current time zone and its
+transitions, and the declared media queries. A link or a file that started the app is not
+among them. It comes from xref:services.adoc#app-events[`App.events`].
+
+[#region]
+=== The user's region
+
+`boot.region` is a `Format.Region`: how the user's Mac writes dates, times and numbers, also with
+what the user changed in System Settings, such as a clock of 24 hours. `Engine.environment({})`
+reads it again. The functions of `Format` are pure, so a view, a job and an `expect` can call them.
+
+[cols="2,3,2",options="header"]
+|===
+| Function | Gives | In `Format.en_us`
+
+| `Format.date(day, region)` | a `GregorianDate` with the short name of its month, or in digits where that is usual | `May 3, 2028`
+| `Format.time(time, region)` | the hour and minute of a `ClockTime` | `2:30 PM`
+| `Format.integer(n, region)` | a whole number with its groups | `1,234,567`
+| `Format.decimal(value, places, region)` | a `Dec` rounded to `Exactly(n)` places, or to `UpTo(n)` without the zeros at the end. There are at most 9 | `1,234.5`
+| `Format.bytes(count, region)` | the size of a file, where 1 KB is 1,000 bytes as in Finder | `1.6 MB`
+|===
+
+`Format.date` always uses the Gregorian calendar. The names of months are in the app's own
+language, which xref:tool.adoc#metadata[`language`] in `macos.json` names, in the order of the
+user's region. The units of `Format.bytes` are the same in every language. In Germany an app in English writes `3. May 2028`, `14:30` and `1.234.567,5`. The space
+before AM or PM is a plain one. Where macOS names the part of the day, as in Taiwan, `Format.time` has the
+words for morning and afternoon. `Format.en_us` is the region of an `expect`. A spec has it too, unless
+xref:specs.adoc#setup[`initial-region`] or `set-region` names another.
+
+xref:controls.adoc#write-dates-and-numbers[Write dates and numbers as the user does] shows how an app
+uses it. For a text that a program reads, such as a file, use `day.to_text()` and `n.to_str()`.
+
+[#system-media]
+=== Appearance and accessibility
+
+Declare up to 32 distinct queries in `media`. Each query takes 1 to 256
+UTF-8 bytes. The host ignores ASCII spaces and letter case when matching
+a setting. Use the declared spelling when reading or subscribing. An
+unknown query stops the app at launch and lists the supported queries.
+
+[cols="2,3",options="header"]
+|===
+| Query | When it matches
+
+| `(prefers-color-scheme: dark)` or `(prefers-color-scheme: light)`
+| The app uses that appearance. `ROC_APPEARANCE` overrides the system choice.
+| `(prefers-contrast: more)` or `(prefers-contrast: no-preference)`
+| Increase contrast is on or off, respectively.
+| `(prefers-reduced-motion: reduce)` or `(prefers-reduced-motion: no-preference)`
+| Reduce motion is on or off.
+| `(prefers-reduced-transparency: reduce)` or `(prefers-reduced-transparency: no-preference)`
+| Reduce transparency is on or off.
+| `(inverted-colors: inverted)` or `(inverted-colors: none)`
+| Invert colours is on or off.
+|===
+
+The four accessibility switches are under System Settings → Accessibility
+→ Display. `Engine.boot_media(boot, query)` reads one match. Subscribe
+with `Engine.media_changes(query)` to receive changes, including a change
+between launch and subscription. Several changes in one turn can produce
+a single answer with the latest match. `Engine.environment({})` samples
+the current matches again.
+
+In a spec every query starts false unless setup sets it. Use
+xref:specs.adoc#setup[`initial-media`] and `set-media` to drive each match
+independently. See xref:accessibility.adoc#follow-system-settings[Follow the user's settings].
+
+=== Environment variables
+
+`Engine.ProgramProps.env_vars` lists the names the host reads at boot.
+It defaults to an empty list. Declare at most 64 distinct names, each
+1 to 256 UTF-8 bytes. Names cannot contain `=` or NUL or start with
+`ROC_`. Matching is exact and case-sensitive.
+
+`Engine.boot_env(boot, name)` returns `Ok(value)` for a declared name
+with a valid UTF-8 value up to 32,768 bytes, including `Ok("")` when set
+to an empty string. It returns `Err(Missing)` for an undeclared name
+or a value that is unset, oversized or invalid UTF-8. These values are
+available at boot. In a spec, the values come from
+xref:specs.adoc#setup[setup]. See
+xref:develop.adoc#declared-environment[Read declared environment variables]
+for launch commands.
+
+Quitting, or closing the window, cancels every effect in flight and ends the
+program; no turn runs after it. A Roc crash or a host error prints the
+message, shows it in an alert and exits with status 1. `dbg` prints to
+standard error.
+
+[#system-facts]
+== Display settings
+
+`SystemFacts` groups the five xref:services.adoc#system-media[media queries]
+for display settings. Declare `media: SystemFacts.queries` in the program.
+`SystemFacts.at_boot(boot)` returns `Ok(facts)` or `Err(Undeclared(query))`
+with the first missing query. `SystemFacts.from_matches(lookup)` decodes
+the same record from a function that returns `Ok(Matches)`,
+`Ok(DoesNotMatch)` or `Err(Undeclared)` for a query.
+
+[cols="1,2,2",options="header"]
+|===
+| Field | Values | System Settings
+
+| `scheme` | `Light` or `Dark` | Appearance, using the app's current appearance for Auto
+| `contrast` | `Standard` or `Increased` | Accessibility → Display → Increase contrast
+| `motion` | `Full` or `Reduced` | Accessibility → Display → Reduce motion
+| `transparency` | `Full` or `Reduced` | Accessibility → Display → Reduce transparency
+| `colors` | `Normal` or `Inverted` | Accessibility → Display → Invert colours
+|===
+
+`SystemFacts.usual` has the first value in each row. It matches a spec
+without `initial-media`. `SystemFacts.changes()` returns five subscriptions
+for one `Engine.watch`. Each answer is `Err(Refused)` or a
+`SystemFacts.Change` in `Ok`. Its tag is `Scheme`, `Contrast`, `Motion`,
+`Transparency` or `Colors` and it carries the new value.
+`SystemFacts.apply(facts, change)` replaces that field alone.

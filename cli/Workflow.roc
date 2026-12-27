@@ -1,13 +1,16 @@
+import cli.Env
+import cli.Path
 import Bundle
+import Command
 
 ## The GitHub Actions workflow `init` writes, `.github/workflows/release.yml`:
 ## on a pushed tag `v1.2.0` it runs the app's tests on a Mac (its `expect`s,
-## its specs and, when it has `tests/fuzz/main.roc`, its fuzz targets'
-## examples), then packages the app on Linux, signed and notarized when the
-## repository has the secrets, and attaches the zip to the tag's release.
+## its specs and, when it has `tests/star/correctness.roc`, its correctness suite's
+## examples), then checks and packages the app on Linux, signs and notarizes
+## when the repository has the secrets, and attaches the zip to the tag's release.
 ##
-## Every step that does something is one `roc macos.roc` command (`test`,
-## `fuzz --check`, `ci package`, `ci release`; `Ci` decides what each
+## Every job installs the pinned tool and runs its commands (`test --profile speed`,
+## `star --check`, `test --check --skip-expects`, `ci package`, `ci release`; `Ci` decides what each
 ## does), so the workflow holds no script. It works with no secrets at all, packaging the
 ## app sealed ad hoc, so `init` writes it for every app. Every action is
 ## pinned by its full commit SHA, the jobs that see secrets have a read-only
@@ -19,28 +22,44 @@ Workflow := [].{
 	path : Str
 	path = ".github/workflows/release.yml"
 
-	## The Roc nightly the workflow installs: the one this release of the
-	## platform was tested with, or the latest when that is not a nightly.
+	## Install the compiler this release was tested with. A development
+	## bundle has no tested version and leaves the action input empty.
 	nightly : Str -> Str
-	nightly = |roc_version| if (roc_version.starts_with("nightly-")) roc_version else ""
+	nightly = |roc_version| if (roc_version == "development") "" else roc_version
 
-	## The workflow, for the release this copy of the tool belongs to.
-	text : Str
-	text = Workflow.for_release(Bundle.version, Bundle.roc_version)
+	## A content-addressed bundle cannot contain its own hash. Roc 0.1.0
+	## records that hash in install.manifest beside the executable's bin/.
+	## Read it locally so init also works offline or under a different alias.
+	text! : () => Try(Str, [ToolInstallManifestMissing])
+	text! = || {
+		url = release_url!(Bundle.version)?
+		Ok(Workflow.for_release(Bundle.version, Bundle.roc_version, url))
+	}
 
-	for_release : Str, Str -> Str
-	for_release = |version, roc_version| {
+	installed_hash : Str -> Try(Str, [ToolInstallManifestMissing])
+	installed_hash = |manifest|
+		match manifest.split_on("\n") {
+			["roc-install-manifest 2", "kind executable", _, hash_line, _, ""] =>
+				match hash_line.drop_prefix("hash ").split_on(":") {
+					[length, hash] if hash_line.starts_with("hash ") and length == hash.count_utf8_bytes().to_str() and hash.count_utf8_bytes() >= 32 and hash.count_utf8_bytes() <= 44 and List.all(hash.to_utf8(), |byte| "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".to_utf8().contains(byte)) => Ok(hash)
+					_ => Err(ToolInstallManifestMissing)
+				}
+			_ => Err(ToolInstallManifestMissing)
+		}
+
+	for_release : Str, Str, Str -> Str
+	for_release = |version, roc_version, tool_url| {
 		tag = Workflow.nightly(roc_version)
-		checkout = setup(if (tag.is_empty()) "''" else tag)
-		\\# Written by `roc macos.roc init` (roc-native-macos ${version}).
+		checkout = setup(if (tag.is_empty()) "''" else tag, tool_url)
+		\\# Written by `${Command.tool_name} init` (roc-native-macos ${version}).
 		\\#
 		\\# Packages the app for people to download. Push a tag such as v1.2.0 (or
 		\\# v1.2.0-beta.1, a pre-release) and this runs the app's tests on a
 		\\# Mac, builds the app on Linux, signs and notarizes it when the secrets
 		\\# below exist, and attaches <name>-1.2.0.zip to the tag's GitHub release.
 		\\# "Run workflow" packages the version you give as a workflow artifact, and
-		\\# publishes nothing. Each step is a `roc macos.roc` command;
-		\\# `roc macos.roc ci --help` describes what ci package and ci release do.
+		\\# publishes nothing. Each job installs the tool and runs a `${Command.tool_name}` command;
+		\\# `${Command.tool_name} ci --help` describes what ci package and ci release do.
 		\\#
 		\\# With no secrets the app is sealed ad hoc, and opens on another Mac after
 		\\# one approval in System Settings. With a Developer ID and an App Store
@@ -79,7 +98,7 @@ Workflow := [].{
 		\\  APP_DIR: .
 		\\
 		\\jobs:
-		\\  # The specs run the app, which needs a Mac; roc-fuzz runs on
+		\\  # The specs run the app, which needs a Mac; roc-star runs on
 		\\  # an Apple silicon Mac, as macos-15 is.
 		\\  test:
 		\\    name: Run the tests
@@ -91,12 +110,12 @@ Workflow := [].{
 		\\${checkout}
 		\\      - name: Test
 		\\        working-directory: \${{ env.APP_DIR }}
-		\\        run: roc macos.roc test
-		\\      # The fuzz targets' declared examples, when the app has tests/fuzz/main.roc.
-		\\      - name: Fuzz
-		\\        if: hashFiles(format('{0}/tests/fuzz/main.roc', env.APP_DIR)) != ''
+		\\        run: ${Command.tool_name} test --profile speed
+		\\      # The correctness suite's declared examples, when the app has tests/star/correctness.roc.
+		\\      - name: Check declared examples
+		\\        if: hashFiles(format('{0}/tests/star/correctness.roc', env.APP_DIR)) != ''
 		\\        working-directory: \${{ env.APP_DIR }}
-		\\        run: roc macos.roc fuzz --check
+		\\        run: ${Command.tool_name} star --check
 		\\
 		\\  # Building needs no Mac: Linux builds the app, and rcodesign, which ci
 		\\  # package installs when there is a certificate, signs and notarizes it.
@@ -112,6 +131,9 @@ Workflow := [].{
 		\\      contents: read
 		\\    steps:
 		\\${checkout}
+		\\      - name: Check sources, app inputs and specs
+		\\        working-directory: \${{ env.APP_DIR }}
+		\\        run: ${Command.tool_name} test --check --skip-expects
 		\\      - name: Package
 		\\        working-directory: \${{ env.APP_DIR }}
 		\\        env:
@@ -121,7 +143,7 @@ Workflow := [].{
 		\\          MACOS_NOTARY_ISSUER: \${{ secrets.MACOS_NOTARY_ISSUER }}
 		\\          MACOS_NOTARY_KEY_ID: \${{ secrets.MACOS_NOTARY_KEY_ID }}
 		\\          MACOS_NOTARY_KEY: \${{ secrets.MACOS_NOTARY_KEY }}
-		\\        run: roc macos.roc ci package
+		\\        run: ${Command.tool_name} ci package
 		\\      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 		\\        with:
 		\\          name: app
@@ -147,39 +169,66 @@ Workflow := [].{
 		\\        working-directory: \${{ env.APP_DIR }}
 		\\        env:
 		\\          GH_TOKEN: \${{ github.token }}
-		\\        run: roc macos.roc ci release
+		\\        run: ${Command.tool_name} ci release
 		\\
 	}
 }
 
-## Every job's first steps: the repository, and Roc.
-setup : Str -> Str
-setup = |nightly_tag|
+release_url! : Str => Try(Str, [ToolInstallManifestMissing])
+release_url! = |version| {
+	if version == "development" {
+		return Ok("REPLACE_WITH_MACOS_TOOL_BUNDLE_URL")
+	}
+	exe = Env.exe_path!() ? |_| ToolInstallManifestMissing
+	bin = Path.parent(exe) ? |_| ToolInstallManifestMissing
+	entry = Path.parent(bin) ? |_| ToolInstallManifestMissing
+	manifest = Path.read_utf8!(entry.join("install.manifest")) ? |_| ToolInstallManifestMissing
+	hash = Workflow.installed_hash(manifest)?
+	base_url = Str.join_with(Bundle.platform_url.split_on("/").drop_last(1), "/")
+	Ok("${base_url}/${Bundle.tool_prefix}${hash}.tar.zst")
+}
+
+## Every job's first steps check out the app and install Roc and the tool.
+setup : Str, Str -> Str
+setup = |nightly_tag, tool_url|
 	\\      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 	\\        with:
 	\\          persist-credentials: false
-	\\      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+	\\      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c554614bc0fe370558c10845ba94e9ef355fe11e
 	\\        with:
 	\\          nightly-tag: ${nightly_tag}
 	\\          cache: 'false'
+	\\      - name: Install the app tool
+	\\        run: roc install macos '${tool_url}'
 
-## A release tested with a nightly pins it; otherwise the latest is used.
-expect [Workflow.nightly("nightly-2026-11-14-a87808d"), Workflow.nightly("development"), Workflow.nightly("0.1.0_RC1")] == ["nightly-2026-11-14-a87808d", "", ""]
+## Both released compilers and nightlies pass through to setup-roc-nightly.
+expect [Workflow.nightly("nightly-2026-11-14-a87808d"), Workflow.nightly("development"), Workflow.nightly("0.1.0")] == ["nightly-2026-11-14-a87808d", "", "0.1.0"]
 
 ## The workflow names the release, pins its Roc, passes the secrets in the
 ## environment, pins every action by its SHA, and runs nothing but the tool.
 expect {
-	text = Workflow.for_release("0.2.0", "nightly-2026-11-14-a87808d")
+	text = Workflow.for_release("0.2.0", "nightly-2026-11-14-a87808d", "https://example.com/0.2.0/macos-0_2_0-Abc.tar.zst")
 	lines = text.split_on("\n")
 	runs = lines.keep_if(|line| line.trim().starts_with("run:"))
-	text.starts_with("# Written by `roc macos.roc init` (roc-native-macos 0.2.0).\n")
+	text.starts_with("# Written by `${Command.tool_name} init` (roc-native-macos 0.2.0).\n")
 		and lines.keep_if(|line| line == "          nightly-tag: nightly-2026-11-14-a87808d").len() == 3
 		and text.contains("          MACOS_SIGN_P12_BASE64: ${"$"}{{ secrets.MACOS_SIGN_P12_BASE64 }}\n")
 		and lines.keep_if(|line| line.contains("secrets.")).all(|line| line.trim().starts_with("MACOS_"))
 		and lines.keep_if(|line| line.trim().starts_with("- uses:")).all(|line| line.split_on("@").last().map_ok(|pin| (pin.split_on(" ").first() ?? "").count_utf8_bytes()) == Ok(40))
-		and runs.map(|line| line.trim()) == ["run: roc macos.roc test", "run: roc macos.roc fuzz --check", "run: roc macos.roc ci package", "run: roc macos.roc ci release"]
+		and runs.keep_if(|line| line.trim() == "run: roc install macos 'https://example.com/0.2.0/macos-0_2_0-Abc.tar.zst'").len() == 3
+		and runs.drop_if(|line| line.trim().starts_with("run: roc install ")).map(|line| line.trim()) == ["run: ${Command.tool_name} test --profile speed", "run: ${Command.tool_name} star --check", "run: ${Command.tool_name} test --check --skip-expects", "run: ${Command.tool_name} ci package", "run: ${Command.tool_name} ci release"]
 		and !text.contains("run: |")
 }
 
-## Without a nightly to pin, the workflow installs the latest.
-expect Workflow.for_release("development", "development").contains("          nightly-tag: ''\n")
+## Every job in a released scaffold installs the same numbered release.
+expect Workflow.for_release("0.0.4", "0.1.0", "https://example.com/tool.tar.zst").split_on("\n").keep_if(|line| line == "          nightly-tag: 0.1.0").len() == 3
+
+## A development scaffold leaves selection to the action.
+expect Workflow.for_release("development", "development", "REPLACE_WITH_MACOS_TOOL_BUNDLE_URL").contains("          nightly-tag: ''\n")
+
+expect {
+	hash = "FqYCq43UErpAJ4PRCQdgJvYRwSpQC5Tn5WHMPDzChPgV"
+	manifest = "roc-install-manifest 2\nkind executable\nurl 9:localhost\nhash 44:${hash}\ncompiler_version 5:0.1.0\n"
+	Workflow.installed_hash(manifest) == Ok(hash)
+		and Workflow.installed_hash(manifest.replace_each("hash 44:", "hash 43:")) == Err(ToolInstallManifestMissing)
+}

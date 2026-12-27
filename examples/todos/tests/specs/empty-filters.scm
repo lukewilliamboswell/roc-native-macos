@@ -1,0 +1,23 @@
+; Each filter explains its own empty list, even while another has work.
+(test "empty-filters"
+  (steps
+    (await-work)
+    (expect-visible (text "Nothing to do"))
+    (expect-visible (text "0 of 0 left"))
+    (fill (text-field) "   ")
+    (submit (text-field))
+    (expect-visible (text "Nothing to do"))
+    (fill (text-field) "Water the plants")
+    (submit (text-field))
+    (choose "Done")
+    (expect-visible (text "Nothing done yet"))
+    (choose "All")
+    (toggle (checkbox "Water the plants"))
+    (choose "Active")
+    (expect-visible (text "Nothing left to do"))
+    (expect-visible (text "0 of 1 left"))
+    (click (button "Clear Completed"))
+    (expect-visible (text "Nothing left to do"))
+    (choose "All")
+    (expect-visible (text "Nothing to do"))
+    (await-work)))

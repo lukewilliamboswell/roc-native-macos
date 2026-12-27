@@ -1,0 +1,55 @@
+; A reorder preserves the draft. The shortcut that removes the row commits it.
+(test "edit an existing row and a standalone label"
+  (setup (local-storage "gallery-page" "list-edit"))
+  (steps
+    (expect-tab-order (list "People") (editable-text "Outside"))
+    (expect-accessible (editable-text "Outside") :role text-field :value "Outside")
+    (expect-accessible (editable-text "Writer") :role static-text :value "Writer")
+    (edit (within (list-row 1) (editable-text "Ada")) "Ada Lovelace")
+    (expect-work (roc-turn = 1))
+    (expect-visible (text "Ada Lovelace" 2))
+    (expect-visible (text "Commits: 1"))
+    (edit (editable-text "Ada Lovelace") "Discarded" :cancel)
+    (expect-work (roc-turn = 0))
+    (expect-visible (editable-text "Ada Lovelace"))
+    (edit (editable-text "Ada Lovelace") "Ada Lovelace")
+    (expect-work (roc-turn = 0))
+    (focus (list "People"))
+    (press "Enter")
+    (fill (editable-text "Ada Lovelace") "Augusta")
+    (move-column "name" 1)
+    (expect-dump (window :width _ :height _
+                   (vstack :views 1
+                     (vstack :views 5
+                       (list :rows 1 :with-views 1 :selected 0 :height 120 :visible-from 0 :visible-to 0 :columns (role name) :headings ("Role" "Name") :widths (140 140)
+                         (row :selected #t
+                           (editable-text "Writer" :locked #t)
+                           (editable-text "Augusta" :editing #t)))
+                       (editable-text "Outside")
+                       (text "Commits: 1")
+                       (text "Ada Lovelace")
+                       (shortcut)))))
+    (press "Enter")
+    (expect-visible (text "Augusta" 2))
+    (expect-visible (text "Commits: 2"))
+    (focus (list "People"))
+    (press "Tab")
+    (expect-focused (editable-text "Outside"))
+    (press "Enter")
+    (fill (editable-text "Outside") "A standalone edit")
+    (press "Enter")
+    (expect-visible (editable-text "A standalone edit"))
+    (expect-visible (text "Commits: 3"))
+    (focus (editable-text "Augusta"))
+    (fill (editable-text "Augusta") "Last draft")
+    (press "cmd+l" :heard true)
+    (expect-visible (text "Row removed"))
+    (expect-visible (text "Commits: 4"))
+    (expect-dump (window :width _ :height _
+                   (vstack :views 1
+                     (vstack :views 5
+                       (list :rows 0 :with-views 0 :height 120 :columns (role name) :headings ("Role" "Name") :widths (140 140))
+                       (editable-text "A standalone edit")
+                       (text "Commits: 4")
+                       (text "Row removed")
+                       (shortcut)))))))

@@ -1,0 +1,33 @@
+; Each file is read for its digest on the page and in a job, its start, whole and in chunks. A whole read
+; takes at most 21 bytes here. A file of one more is refused before any of it is
+; read, and chunks still give it all.
+(test "read"
+  (steps
+    (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
+    (click (button "Inspect"))
+    (await-work)
+    (expect-work (file-read = 5) (file-read-bytes = 105))
+    (expect-visible (text "21 bytes of text"))
+    (expect-visible (text "1 with 21 bytes, complete"))
+    (click (button "Clear"))
+    (files (file-button "Choose Files…") "tests/fixtures/longer.txt")
+    (click (button "Inspect"))
+    (await-work)
+    (expect-work (file-read = 4) (file-read-bytes = 88))
+    (expect-visible (text "TooLarge"))
+    (expect-visible (text "1 with 22 bytes, complete"))
+    (click (button "Clear"))
+    (files (file-button "Choose Files…") "tests/fixtures/latin.txt")
+    (click (button "Inspect"))
+    (await-work)
+    (expect-work (file-read = 5) (file-read-bytes = 25))
+    (expect-visible (text "InvalidUtf8"))
+    (expect-visible (text "1 with 5 bytes, complete"))
+    (click (button "Clear"))
+    (files (file-button "Choose Files…") "tests/fixtures/empty.txt")
+    (click (button "Inspect"))
+    (await-work)
+    (expect-work (file-read = 0) (file-read-bytes = 0))
+    (expect-visible (text "0 bytes of text"))
+    (expect-visible (text "0 with 0 bytes, complete"))
+    (expect-visible (text "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" 2))))

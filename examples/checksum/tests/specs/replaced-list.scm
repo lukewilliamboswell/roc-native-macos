@@ -1,0 +1,25 @@
+; The job that reads a list stops when another list, an edit or Clear takes the
+; list's place. Files that arrive meanwhile find the new list.
+(test "replaced-list"
+  (expect-jobs :cancelled 3)
+  (steps
+    (drop "tests/fixtures/Guide.txt")
+    (await-work)
+    (hold-answers)
+    (drop "tests/fixtures/broken.sha256")
+    (drop "tests/fixtures/SHA256SUMS")
+    (drop "tests/fixtures/Archive.txt")
+    (await-work)
+    (expect-visible (text "2 match"))
+    (hold-answers)
+    (drop "tests/fixtures/SHA256SUMS")
+    (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
+    (await-work)
+    (expect-handles :file 0)
+    (expect-visible (text "1 matches, 1 does not match"))
+    (hold-answers)
+    (drop "tests/fixtures/SHA256SUMS")
+    (click (button "Clear"))
+    (await-work)
+    (expect-handles :file 0)
+    (expect-visible (text "No files"))))

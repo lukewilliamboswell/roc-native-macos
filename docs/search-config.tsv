@@ -1,0 +1,362 @@
+# Search guides and synonyms for the platform API reference.
+# document<TAB>category<TAB>title<TAB>href<TAB>path relative to this file
+# term<TAB>category<TAB>query alias<TAB>href<TAB>result title
+document	guides	Manual overview	../index.html	index.adoc
+document	guides	Get started	../get-started.html	get-started.adoc
+document	guides	Write an app	../first-app.html	first-app.adoc
+document	guides	Build and run while you work	../develop.html	develop.adoc
+document	guides	Work with the desktop	../desktop.html	desktop.adoc
+document	guides	Give an app commands and menus	../commands.html	commands.adoc
+document	guides	Lay out windows, sheets and panes	../windows.html	windows.adoc
+document	guides	Use controls and build forms	../controls.html	controls.adoc
+document	guides	Show lists, tables and trees	../lists.html	lists.adoc
+document	guides	Work with files and folders	../files.html	files.adoc
+document	guides	Connect to servers, databases and devices	../connections.html	connections.adoc
+document	guides	Run timers, workers and other programs	../background.html	background.adoc
+document	guides	Make an app accessible	../accessibility.html	accessibility.adoc
+document	guides	Declare what an app may do	../grants.html	grants.adoc
+document	guides	Test an app	../test.html	test.adoc
+document	guides	Record and read performance	../observatory.html	observatory.adoc
+document	guides	Ship your app	../ship.html	ship.adoc
+document	guides	The examples	../examples.html	examples.adoc
+document	guides	The app tool	../tool.html	tool.adoc
+document	guides	The Ui reference	../ui.html	ui.adoc
+document	guides	The effects and services reference	../services.html	services.adoc
+document	guides	The spec reference	../specs.html	specs.adoc
+document	guides	The capture reference	../captures.html	captures.adoc
+document	guides	Contributing	../contributing.html	contributing.adoc
+document	guides	Extend the platform	../extending.html	extending.adoc
+document	guides	Test and check a change	../checking.html	checking.adoc
+document	guides	Conventions and the gate	../conventions.html	conventions.adoc
+document	guides	Architecture	../architecture.html	architecture.adoc
+document	guides	How views are drawn	../architecture-views.html	architecture-views.adoc
+document	guides	How surfaces and sound work	../architecture-media.html	architecture-media.adoc
+document	guides	How effects, files and workers run	../architecture-services.html	architecture-services.adoc
+document	guides	How the platform is built and linked	../architecture-build.html	architecture-build.adoc
+document	guides	Releasing	../releasing.html	releasing.adoc
+term	api	vertical stack	Ui/#Ui.vstack	Ui.vstack
+term	api	reactive vertical stack	Ui/#Ui.vstack_s	Ui.vstack_s
+term	api	horizontal stack	Ui/#Ui.hstack	Ui.hstack
+term	api	reactive horizontal stack	Ui/#Ui.hstack_s	Ui.hstack_s
+term	api	wrap tag chips	Ui/#Ui.wrap	Ui.wrap
+term	api	wrap line alignment	Ui/#Ui.WrapAlign	Ui.WrapAlign
+term	api	font of controls	Ui/#Ui.font	Ui.font
+term	api	align controls of different heights	Ui/#Ui.LineAlign	Ui.LineAlign
+term	api	wrap spacing and padding	Ui/#Ui.WrapProps	Ui.WrapProps
+term	api	responsive card grid	Ui/#Ui.grid	Ui.grid
+term	api	table column width and alignment	Ui/#Ui.Column	Ui.Column
+term	api	list header sort arrow	Ui/#Ui.ColumnSort	Ui.ColumnSort
+term	api	named list columns and headers	Ui/#Ui.Columns	Ui.Columns
+term	api	native table style	Ui/#Ui.ListStyle	Ui.ListStyle
+term	api	fixed and automatic columns	Ui/#Ui.GridColumns	Ui.GridColumns
+term	api	grid spacing and padding	Ui/#Ui.GridProps	Ui.GridProps
+term	api	submit form	Ui/#Ui.form	Ui.form
+term	api	align form labels	Ui/#Ui.form_grid	Ui.form_grid
+term	api	form cells	Ui/#Ui.form_row	Ui.form_row
+term	api	form grid spacing	Ui/#Ui.FormGridProps	Ui.FormGridProps
+term	api	column alignment	Ui/#Ui.ColumnPlacement	Ui.ColumnPlacement
+term	api	align text baselines	Ui/#Ui.GridBaseline	Ui.GridBaseline
+term	api	rounded panel	Ui/#Ui.box	Ui.box
+term	api	reactive panel	Ui/#Ui.box_s	Ui.box_s
+term	api	titled group box	Ui/#Ui.group_box	Ui.group_box
+term	api	native toggle switch	Ui/#Ui.toggle_switch	Ui.toggle_switch
+term	api	mixed select all checkbox	Ui/#Ui.aggregate_checkbox	Ui.aggregate_checkbox
+term	api	derive aggregate checkbox state	Ui/#Ui.check_state	Ui.check_state
+term	api	checked unchecked mixed	Ui/#Ui.CheckState	Ui.CheckState
+term	api	exclusive radio buttons	Ui/#Ui.radio_group	Ui.radio_group
+term	api	disclosure triangle	Ui/#Ui.disclosure	Ui.disclosure
+term	api	dock tile	Ui/#Ui.dock_tile	Ui.dock_tile
+term	api	dock tile properties	Ui/#Ui.DockTileProps	Ui.DockTileProps
+term	api	dock badge	Ui/#Ui.DockBadge	Ui.DockBadge
+term	api	dock progress	Ui/#Ui.Progress	Ui.Progress
+term	api	menu bar item	Ui/#Ui.status_item	Ui.status_item
+term	api	status item icon	Ui/#Ui.StatusIcon	Ui.StatusIcon
+term	api	image description	Ui/#Ui.Description	Ui.Description
+term	api	PackagedFont	Ui/#Ui.TextFont	Ui.TextFont
+term	api	FontFace	Ui/#Ui.FontFace	Ui.FontFace
+term	api	PackagedFontProps	Ui/#Ui.PackagedFontProps	Ui.PackagedFontProps
+term	api	alert	Ui/#Ui.alert	Ui.alert
+term	api	window	Ui/#Ui.window	Ui.window
+term	api	windows	Ui/#Ui.windows	Ui.windows
+term	api	WindowActivate	Ui/#Ui.WindowActivate	Ui.WindowActivate
+term	api	WindowProps	Ui/#Ui.WindowProps	Ui.WindowProps
+term	api	WindowStatusBar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
+term	api	status_bar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
+term	api	WindowCommand	Ui/#Ui.WindowCommand	Ui.WindowCommand
+term	api	commands	Ui/#Ui.WindowCommand	Ui.WindowCommand
+term	api	WindowClose	Ui/#Ui.WindowClose	Ui.WindowClose
+term	api	open links and files	App/#App.events	App.events
+term	api	url scheme	App/#App.events	App.events
+term	api	open with	App/#App.events	App.events
+term	api	dock icon click	App/#App.events	App.events
+term	api	hide a window	Ui/#Ui.WindowVisibility	Ui.WindowVisibility
+term	api	keep running without a window	Ui/#Ui.WindowVisibility	Ui.WindowVisibility
+term	api	cancel quit	App/#App.cancel_quit	App.cancel_quit
+term	api	quit	App/#App.quit	App.quit
+term	api	continue quit	App/#App.continue_quit	App.continue_quit
+term	api	WindowAppearance	Ui/#Ui.WindowAppearance	Ui.WindowAppearance
+term	api	WindowScheme	Ui/#Ui.WindowScheme	Ui.WindowScheme
+term	api	WindowTitleBar	Ui/#Ui.WindowTitleBar	Ui.WindowTitleBar
+term	api	WindowBackground	Ui/#Ui.WindowBackground	Ui.WindowBackground
+term	api	Material	Ui/#Ui.Material	Ui.Material
+term	api	WindowFrame	Ui/#Ui.WindowFrame	Ui.WindowFrame
+term	api	WindowState	Ui/#Ui.WindowState	Ui.WindowState
+term	api	WindowStateChange	Ui/#Ui.WindowStateChange	Ui.WindowStateChange
+term	api	encode_window_state	Ui/#Ui.encode_window_state	Ui.encode_window_state
+term	api	decode_window_state	Ui/#Ui.decode_window_state	Ui.decode_window_state
+term	api	WindowStartup	Ui/#Ui.WindowStartup	Ui.WindowStartup
+term	api	WindowBounds	Ui/#Ui.WindowBounds	Ui.WindowBounds
+term	api	WindowTitle	Ui/#Ui.WindowTitle	Ui.WindowTitle
+term	api	WindowResizing	Ui/#Ui.WindowResizing	Ui.WindowResizing
+term	api	sheet	Ui/#Ui.sheet	Ui.sheet
+term	api	draggable divider	Ui/#Ui.split	Ui.split
+term	api	scroll axis	Ui/#Ui.ScrollAxis	Ui.ScrollAxis
+term	api	split axis	Ui/#Ui.SplitAxis	Ui.SplitAxis
+term	api	split divider style	Ui/#Ui.SplitDivider	Ui.SplitDivider
+term	api	collapse a pane	Ui/#Ui.SplitCollapse	Ui.SplitCollapse
+term	api	primary and secondary panes	Ui/#Ui.SplitPanes	Ui.SplitPanes
+term	api	split pane sizes	Ui/#Ui.SplitProps	Ui.SplitProps
+term	api	sidebar	Ui/#Ui.panes	Ui.panes
+term	api	inspector	Ui/#Ui.panes	Ui.panes
+term	api	sidebar and window panes	Ui/#Ui.PanesProps	Ui.PanesProps
+term	api	one side pane	Ui/#Ui.SidePane	Ui.SidePane
+term	api	sidebar opening and width	Ui/#Ui.SidePaneProps	Ui.SidePaneProps
+term	api	sidebar shown or collapsed	Ui/#Ui.PaneState	Ui.PaneState
+term	api	sidebar width	Ui/#Ui.PaneWidth	Ui.PaneWidth
+term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
+term	api	scrolling list	Ui/#Ui.list	Ui.list
+term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
+term	api	reorder rows by hand	Ui/#Ui.ordered_list	Ui.ordered_list
+term	api	drag rows	Ui/#Ui.ordered_list	Ui.ordered_list
+term	api	list of rows from a database	Ui/#Ui.paged_list	Ui.paged_list
+term	api	tree table disclosure triangles	Ui/#Ui.outline	Ui.outline
+term	api	tree row	Ui/#Ui.outline_row	Ui.outline_row
+term	api	tree table options	Ui/#Ui.OutlineProps	Ui.OutlineProps
+term	api	tree entry depth	Ui/#Ui.OutlineRowProps	Ui.OutlineRowProps
+term	api	expanded collapsed leaf	Ui/#Ui.Disclosure	Ui.Disclosure
+term	api	expand collapse request	Ui/#Ui.DiscloseRequest	Ui.DiscloseRequest
+term	api	scrolling tile grid	Ui/#Ui.tiles	Ui.tiles
+term	api	windowed tile grid	Ui/#Ui.table_tiles	Ui.table_tiles
+term	api	grid item	Ui/#Ui.tile	Ui.tile
+term	api	tile dimensions	Ui/#Ui.TileSize	Ui.TileSize
+term	api	tile settings	Ui/#Ui.TileProps	Ui.TileProps
+term	api	tile grid settings	Ui/#Ui.TilesProps	Ui.TilesProps
+term	api	tile table source	Ui/#Ui.TileSource	Ui.TileSource
+term	api	table row	Ui/#Ui.row	Ui.row
+term	api	rename edit in place	Ui/#Ui.editable_text	Ui.editable_text
+term	api	editable label properties	Ui/#Ui.EditableTextProps	Ui.EditableTextProps
+term	api	lock editable label	Ui/#Ui.EditingMode	Ui.EditingMode
+term	api	text label	Ui/#Ui.text	Ui.text
+term	api	reactive text label	Ui/#Ui.text_s	Ui.text_s
+term	api	focus name	Ui/#Ui.FocusName	Ui.FocusName
+term	api	push button	Ui/#Ui.button	Ui.button
+term	api	default button	Ui/#Ui.submit_button	Ui.submit_button
+term	api	visible control title	Ui/#Ui.LabelPlacement	Ui.LabelPlacement
+term	api	single-line input	Ui/#Ui.text_field	Ui.text_field
+term	api	format as you type	Ui/#Ui.caret_field	Ui.caret_field
+term	api	caret offset	Ui/#Ui.caret_at	Ui.caret_at
+term	api	selection range	Ui/#Ui.TextRange	Ui.TextRange
+term	api	text and selection	Ui/#Ui.TextState	Ui.TextState
+term	api	password input	Ui/#Ui.secure_field	Ui.secure_field
+term	api	search field	Ui/#Ui.search_field	Ui.search_field
+term	api	edit tags	Ui/#Ui.token_field	Ui.token_field
+term	api	token field options	Ui/#Ui.TokenFieldProps	Ui.TokenFieldProps
+term	api	suggest tag names	Ui/#Ui.TokenCompletions	Ui.TokenCompletions
+term	api	editable suggestions	Ui/#Ui.combo_box	Ui.combo_box
+term	api	multiline editor	Ui/#Ui.text_area	Ui.text_area
+term	api	check box	Ui/#Ui.checkbox	Ui.checkbox
+term	api	calendar date picker	Ui/#Ui.date_picker	Ui.date_picker
+term	api	time of day picker	Ui/#Ui.time_picker	Ui.time_picker
+term	api	picker date bounds	Ui/#Ui.DateLimit	Ui.DateLimit
+term	api	picker calendar and field styles	Ui/#Ui.DatePickerStyle	Ui.DatePickerStyle
+term	api	range input	Ui/#Ui.slider	Ui.slider
+term	api	slider tick marks	Ui/#Ui.SliderTicks	Ui.SliderTicks
+term	api	whole-number stepper	Ui/#Ui.stepper	Ui.stepper
+term	api	stepper endpoint behaviour	Ui/#Ui.StepperEnds	Ui.StepperEnds
+term	api	stepper props	Ui/#Ui.StepperProps	Ui.StepperProps
+term	api	level meter	Ui/#Ui.level_indicator	Ui.level_indicator
+term	api	level indicator style	Ui/#Ui.LevelStyle	Ui.LevelStyle
+term	api	level warning and critical thresholds	Ui/#Ui.LevelThreshold	Ui.LevelThreshold
+term	api	level indicator props	Ui/#Ui.LevelIndicatorProps	Ui.LevelIndicatorProps
+term	api	choice key and label	Ui/#Ui.Choice	Ui.Choice
+term	api	list of titles	Ui/#Ui.choices	Ui.choices
+term	api	pop-up menu	Ui/#Ui.dropdown	Ui.dropdown
+term	api	segmented control	Ui/#Ui.segmented	Ui.segmented
+term	api	tab bar	Ui/#Ui.tabs	Ui.tabs
+term	api	SF Symbol	Ui/#Ui.image	Ui.image
+term	api	reactive SF Symbol	Ui/#Ui.image_s	Ui.image_s
+term	api	packaged image	Ui/#Ui.asset_image	Ui.asset_image
+term	api	reactive asset image	Ui/#Ui.asset_image_s	Ui.asset_image_s
+term	api	picture in a file	Ui/#Ui.file_image	Ui.file_image
+term	api	task progress state	Ui/#Ui.Progress	Ui.Progress
+term	api	determinate progress bar	Ui/#Ui.progress_bar	Ui.progress_bar
+term	api	indeterminate progress spinner	Ui/#Ui.progress_spinner	Ui.progress_spinner
+term	api	keyboard shortcut	Ui/#Ui.shortcut	Ui.shortcut
+term	api	command chord	Ui/#Ui.command_key	Ui.command_key
+term	api	unmodified key	Ui/#Ui.plain_key	Ui.plain_key
+term	api	control chord	Ui/#Ui.control	Ui.control
+term	api	shift chord	Ui/#Ui.with_shift	Ui.with_shift
+term	api	option chord	Ui/#Ui.with_alt	Ui.with_alt
+term	api	file picker	Ui/#Ui.file_button	Ui.file_button
+term	api	file filter	Files/#Files.FileFilter	Files.FileFilter
+term	api	paste files	Ui/#Ui.paste_files	Ui.paste_files
+term	api	paste pictures	Ui/#Ui.paste_files	Ui.paste_files
+term	api	paste text	Ui/#Ui.paste_text	Ui.paste_text
+term	api	PasteFilesProps	Ui/#Ui.PasteFilesProps	Ui.PasteFilesProps
+term	api	drag and drop	Ui/#Ui.drop_zone	Ui.drop_zone
+term	api	drag a file out of the app	Ui/#Ui.drag_source	Ui.drag_source
+term	api	file promise	Files/#Files.finish_drop	Files.finish_drop
+term	api	pointer enter and leave	Ui/#Ui.hover	Ui.hover
+term	api	drawing canvas	Ui/#Ui.surface	Ui.surface
+term	api	text in a drawing	Ui/#Ui.SceneText	Ui.SceneText
+term	api	bar chart	Charts/#Charts.bars	Charts.bars
+term	api	line chart	Charts/#Charts.lines	Charts.lines
+term	api	downsample	Charts/#Charts.reduce	Charts.reduce
+term	api	graph of numbers	Charts/#Charts.view	Charts.view
+term	api	drag on a drawing	Ui/#Ui.SurfacePointer	Ui.SurfacePointer
+term	api	trackpad scroll	Ui/#Ui.SurfaceScroll	Ui.SurfaceScroll
+term	api	pointer over a drawing	Ui/#Ui.SurfaceHover	Ui.SurfaceHover
+term	api	pinch to zoom	Ui/#Ui.SurfaceZoom	Ui.SurfaceZoom
+term	api	describe a drawing	Ui/#Ui.GraphicDescription	Ui.GraphicDescription
+term	api	graphic label and details	Ui/#Ui.GraphicDescriptionProps	Ui.GraphicDescriptionProps
+term	api	accessible chart region	Ui/#Ui.Region	Ui.Region
+term	api	foreground layer	Ui/#Ui.overlay	Ui.overlay
+term	api	separator line	Ui/#Ui.divider	Ui.divider
+term	api	flexible space	Ui/#Ui.spacer	Ui.spacer
+term	api	empty element	Ui/#Ui.empty	Ui.empty
+term	api	typed effect request	Engine/#Engine.Ask	Engine.Ask
+term	api	nonzero duration	Engine/#Engine.Milliseconds	Engine.Milliseconds
+term	api	keyed list	Engine/#Engine.Rows	Engine.Rows
+term	api	filter and sort rows	Engine/#Engine.QueryPlan	Engine.QueryPlan
+term	api	fire and forget effect	Engine/#Engine.command	Engine.command
+term	api	HTTP response body	Engine/#Engine.Response	Engine.Response
+term	api	HTTP failure	Engine/#Engine.HttpFailure	Engine.HttpFailure
+term	api	refresh environment facts	Engine/#Engine.environment	Engine.environment
+term	api	platform facts	Engine/#Engine.Boot	Engine.Boot
+term	api	one-shot delay	Engine/#Engine.timer	Engine.timer
+term	api	repeating timer	Engine/#Engine.interval	Engine.interval
+term	api	follow-up turn	Engine/#Engine.again	Engine.again
+term	api	appearance and accessibility settings	SystemFacts/#SystemFacts.at_boot	SystemFacts.at_boot
+term	api	declared media query	Engine/#Engine.media_changes	Engine.media_changes
+term	api	read persistent preference	Engine/#Engine.storage_get	Engine.storage_get
+term	api	read session storage	Engine/#Engine.session_get	Engine.session_get
+term	api	write local or session data	Engine/#Engine.storage_set	Engine.storage_set
+term	api	remove stored value	Engine/#Engine.storage_remove	Engine.storage_remove
+term	api	file URL	Engine/#Engine.File	Engine.File
+term	api	file digest	Engine/#Engine.File	Engine.File
+term	api	digest progress	Engine/#Engine.File	Engine.File
+term	api	binary file contents	Engine/#Engine.File	Engine.File
+term	api	plain text file contents	Engine/#Engine.File	Engine.File
+term	api	audio playback	Audio/#Audio.send	Audio.send
+term	api	audio events	Audio/#Audio.events	Audio.events
+term	api	audio status	Audio/#Audio.status	Audio.status
+term	api	audio measurements	Audio/#Audio.analysis	Audio.analysis
+term	api	network request	Engine/#Engine.http	Engine.http
+term	api	upload a file	Engine/#Engine.upload	Engine.upload
+term	api	file handle	Engine/#Engine.File	Engine.File
+term	api	append to output file	Engine/#Engine.Builder	Engine.Builder
+term	api	effect plan	Engine/#Engine.watch	Engine.watch
+term	api	cancel stale effect	Engine/#Engine.watch_latest	Engine.watch_latest
+term	api	effect on changes	Engine/#Engine.watch_changes	Engine.watch_changes
+term	api	reactive effect result	Engine/#Engine.resource	Engine.resource
+term	api	parallel effect requests	Engine/#Engine.gather	Engine.gather
+term	api	bookmark a file	Files/#Files.remember	Files.remember
+term	api	reopen a file after a relaunch	Files/#Files.remembered	Files.remembered
+term	api	open a shipped or packaged file	Files/#Files.asset	Files.asset
+term	api	create worker output file	Files/#Files.build!	Files.build!
+term	api	save a file where the user chooses	Files/#Files.save_file	Files.save_file
+term	api	open a files panel from a menu or key	Files/#Files.pick_files	Files.pick_files
+term	api	choose a folder or directory	Files/#Files.pick_folder	Files.pick_folder
+term	api	list the files in a directory	Files/#Files.Folder.entries	Files.Folder.entries
+term	api	background job	Worker/#Worker.task	Worker.task
+term	api	ask for worker job	Worker/#Worker.Task	Worker.Task
+term	api	ask for prepared job	Worker/#Worker.PreparedTask	Worker.PreparedTask
+term	api	reactive worker result	Worker/#Worker.resource	Worker.resource
+term	api	conditional worker job	Worker/#Worker.resource_when	Worker.resource_when
+term	api	parallel worker jobs	Worker/#Worker.gather	Worker.gather
+term	api	worker pending or failed	Worker/#Worker.status	Worker.status
+term	api	reuse prepared state	Worker/#Worker.preparation	Worker.preparation
+term	api	popover	Ui/#Ui.popover	Ui.popover
+term	api	popover presentation	Ui/#Ui.PopoverPresentation	Ui.PopoverPresentation
+term	api	popover edge	Ui/#Ui.PopoverEdge	Ui.PopoverEdge
+term	api	tooltip	Ui/#Ui.tooltip	Ui.tooltip
+term	api	clickable link	Ui/#Ui.link	Ui.link
+term	api	colour picker	Ui/#Ui.color_well	Ui.color_well
+term	api	colour well style	Ui/#Ui.ColorWellStyle	Ui.ColorWellStyle
+term	api	initial list window rows	Ui/#Ui.ListView	Ui.ListView
+term	api	section header row	Ui/#Ui.RowKind	Ui.RowKind
+term	api	floating section headings	Ui/#Ui.SectionHeaders	Ui.SectionHeaders
+term	api	row selection change	Ui/#Ui.RowProps	Ui.RowProps
+term	api	select all matching rows	Ui/#Ui.TableRows	Ui.TableRows
+term	api	select a range of rows	Ui/#Ui.TableRows	Ui.TableRows
+term	api	select a range in a paged list	Ui/#Ui.PageSelecting	Ui.PageSelecting
+term	api	multiple row selection	Ui/#Ui.TableRows	Ui.TableRows
+term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection
+term	api	status_text	Ui/#Ui.status_text	Ui.status_text
+term	api	announce	Ui/#Ui.announce	Ui.announce
+term	api	Announcement	Ui/#Ui.Announcement	Ui.Announcement
+term	api	StatusTextProps	Ui/#Ui.StatusTextProps	Ui.StatusTextProps
+term	api	Politeness	Ui/#Ui.Politeness	Ui.Politeness
+term	api	AnnouncementEvent	Ui/#Ui.AnnouncementEvent	Ui.AnnouncementEvent
+term	api	toolbar	Ui/#Ui.toolbar	Ui.toolbar
+term	api	toolbar_button	Ui/#Ui.toolbar_button	Ui.toolbar_button
+term	api	toolbar_menu	Ui/#Ui.toolbar_menu	Ui.toolbar_menu
+term	api	toolbar_search	Ui/#Ui.toolbar_search	Ui.toolbar_search
+term	api	ToolbarSearchProps	Ui/#Ui.ToolbarSearchProps	Ui.ToolbarSearchProps
+term	api	toolbar_space	Ui/#Ui.toolbar_space	Ui.toolbar_space
+term	api	toolbar_flexible_space	Ui/#Ui.toolbar_flexible_space	Ui.toolbar_flexible_space
+term	api	toolbar_toggle_sidebar	Ui/#Ui.toolbar_toggle_sidebar	Ui.toolbar_toggle_sidebar
+term	api	toolbar_sidebar_separator	Ui/#Ui.toolbar_sidebar_separator	Ui.toolbar_sidebar_separator
+term	api	toolbar_toggle_inspector	Ui/#Ui.toolbar_toggle_inspector	Ui.toolbar_toggle_inspector
+term	api	toolbar_inspector_separator	Ui/#Ui.toolbar_inspector_separator	Ui.toolbar_inspector_separator
+term	api	ToolbarStyle	Ui/#Ui.ToolbarStyle	Ui.ToolbarStyle
+term	api	ToolbarDisplay	Ui/#Ui.ToolbarDisplay	Ui.ToolbarDisplay
+term	api	ToolbarProps	Ui/#Ui.ToolbarProps	Ui.ToolbarProps
+term	api	ToolbarMenuProps	Ui/#Ui.ToolbarMenuProps	Ui.ToolbarMenuProps
+term	api	ToolbarButtonProps	Ui/#Ui.ToolbarButtonProps	Ui.ToolbarButtonProps
+term	api	menu_bar	Ui/#Ui.menu_bar	Ui.menu_bar
+term	api	menu	Ui/#Ui.menu	Ui.menu
+term	api	menu_action	Ui/#Ui.menu_action	Ui.menu_action
+term	api	menu_toggle	Ui/#Ui.menu_toggle	Ui.menu_toggle
+term	api	menu_separator	Ui/#Ui.menu_separator	Ui.menu_separator
+term	api	edit_command	Ui/#Ui.edit_command	Ui.edit_command
+term	api	EditCommandProps	Ui/#Ui.EditCommandProps	Ui.EditCommandProps
+term	api	EditCommand	Ui/#Ui.EditCommand	Ui.EditCommand
+term	api	EditTitle	Ui/#Ui.EditTitle	Ui.EditTitle
+term	api	context_menu	Ui/#Ui.context_menu	Ui.context_menu
+term	api	menu_button	Ui/#Ui.menu_button	Ui.menu_button
+term	api	MenuButtonProps	Ui/#Ui.MenuButtonProps	Ui.MenuButtonProps
+term	api	Command	Ui/#Ui.Command	Ui.Command
+term	api	database	Sqlite/#Sqlite.open_app_db!	Sqlite.open_app_db!
+term	api	sql query	Sqlite/#Sqlite.Db.query!	Sqlite.Db.query!
+term	api	permission to open and save files	Grants/#Grants.files	Grants.files
+term	api	permission to copy	Grants/#Grants.clipboard	Grants.clipboard
+term	api	permission to notify	Grants/#Grants.notifications	Grants.notifications
+term	api	date format	Format/#Format.date	Format.date
+term	api	time format	Format/#Format.time	Format.time
+term	api	thousands separator	Format/#Format.integer	Format.integer
+term	api	decimal separator	Format/#Format.decimal	Format.decimal
+term	api	file size	Format/#Format.bytes	Format.bytes
+term	api	locale	Format/#Format.Region	Format.Region
+term	api	user's region	Format/#Format.Region	Format.Region
+term	api	notification	Notifications/#Notifications.post	Notifications.post
+term	api	reminder	Notifications/#Notifications.post	Notifications.post
+term	api	notification button	Notifications/#Notifications.Button	Notifications.Button
+term	api	take back a notification	Notifications/#Notifications.remove	Notifications.remove
+term	api	ask to notify	Notifications/#Notifications.ask_permission	Notifications.ask_permission
+term	api	clipboard	Clipboard/#Clipboard.copy_text	Clipboard.copy_text
+term	api	copy html	Clipboard/#Clipboard.copy_html	Clipboard.copy_html
+term	api	copy a picture	Clipboard/#Clipboard.copy_png	Clipboard.copy_png
+term	api	copy files	Clipboard/#Clipboard.copy_files	Clipboard.copy_files
+term	api	open a link in the browser	Workspace/#Workspace.open_url	Workspace.open_url
+term	api	open a file in another app	Workspace/#Workspace.open_file	Workspace.open_file
+term	api	reveal in finder	Workspace/#Workspace.show_in_finder	Workspace.show_in_finder
+term	api	quick look	Files/#Files.quick_look	Files.quick_look
+term	api	preview a file	Files/#Files.quick_look	Files.quick_look
+term	api	permission to open links	Grants/#Grants.open_urls	Grants.open_urls
+term	api	permission to open files in other apps	Grants/#Grants.open_files	Grants.open_files
+term	api	print	Print/#Print.show	Print.show
+term	api	print a table	Print/#Print.rows	Print.rows
+term	api	print a document	Print/#Print.of	Print.of
+term	api	print a long list	Print/#Print.build!	Print.build!
+term	api	permission to print	Grants/#Grants.print	Grants.print

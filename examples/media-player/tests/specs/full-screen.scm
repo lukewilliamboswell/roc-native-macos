@@ -1,0 +1,60 @@
+(test "full screen gives the picture and lyrics the entire window"
+  (setup
+    (audio-clock manual)
+    (screen-size 1080 760))
+  (steps
+    (await-work)
+    (expect-visible (segmented "Player panel"))
+    (expect-visible (button "Play"))
+    (toggle (checkbox "Lyrics"))
+    (click (button "Play"))
+    (set-window-state full-screen)
+    (frame)
+    (expect-absent (segmented "Player panel"))
+    (expect-absent (button "Play"))
+    (expect-absent (text "Presets"))
+    (expect-dump (window :width 1080 :height 760 :state full-screen :title _
+                   (vstack :views 1
+                     (vstack :views 3
+                       (drop-zone
+                         (overlay
+                           (surface "Visualizer, Orb Garden" :width 1080 :height 760 :pacing display :ticking #t :trail held :shader fallback
+                             (space :fit 0.0 0.0 1000.0 1000.0 :scale 0.760 :offset 160.0 0.0)
+                             (save)
+                             (transform 1.000 0.000 0.000 1.000 500.000 500.000)
+                             (transform 1.000 0.000 0.000 1.000 0.000 0.000)
+                             (transform 0.467 0.000 0.000 0.467 0.000 0.000)
+                             (opacity 1.000)
+                             (opacity 1.000)
+                             (stroke adaptive:ff3fc8:ff3fc8 24.0 0.0,-150.0 150.0,0.0 0.0,150.0 -150.0,0.0 0.0,-150.0 close)
+                             (restore)
+                             (save)
+                             (transform 1.000 0.000 0.000 1.000 500.000 500.000)
+                             (transform 1.000 0.000 0.000 1.000 0.000 0.000)
+                             (transform 0.462 0.000 0.000 0.462 0.000 0.000)
+                             (opacity 1.000)
+                             (opacity 1.000)
+                             (stroke adaptive:22e0d0:22e0d0 24.0 0.0,-130.0 130.0,0.0 0.0,130.0 -130.0,0.0 0.0,-130.0 close)
+                             (restore)
+                             (save)
+                             (transform 1.000 0.000 0.000 1.000 500.000 500.000)
+                             (transform 1.000 0.000 0.000 1.000 0.000 0.000)
+                             (transform 0.417 0.000 0.000 0.417 0.000 0.000)
+                             (opacity 1.000)
+                             (opacity 1.000)
+                             (stroke adaptive:ff9a2a:ff9a2a 24.0 0.0,-120.0 120.0,0.0 0.0,120.0 -120.0,0.0 0.0,-120.0 close)
+                             (restore))
+                           (vstack :views 1
+                             (hstack :views 2
+                               (spacer)
+                               (button "Read all")))))
+                       (shortcut)
+                       (shortcut)))))
+    (render 10000)
+    (expect-audio-status :state "Playing" :position 10000 :track 1)
+    (expect-visible (text "Three amps hum and the fourth one squeals."))
+    (set-window-state normal)
+    (expect-audio-status :state "Playing" :position 10000 :track 1)
+    (expect-visible (button "Pause"))
+    (expect-visible (segmented "Player panel"))
+    (expect-visible (text "Presets"))))

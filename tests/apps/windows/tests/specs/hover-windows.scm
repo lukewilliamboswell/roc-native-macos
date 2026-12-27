@@ -1,0 +1,16 @@
+(test "One pointer crosses windows and leaves its last target"
+  (setup (local-storage "window-start" "multi-hover"))
+  (steps
+    (activate-window (window "First"))
+    (hover (within (window "First") (button "Add")))
+    (expect-visible (within (window "First") (text "Ready First enter")))
+    (hover (within (window "Second") (button "Add")))
+    (expect-visible (within (window "First") (text "Ready First enter First leave Second enter")))
+    (leave)
+    (expect-visible (within (window "First") (text "Ready First enter First leave Second enter Second leave")))
+    (hover (within (window "Second") (button "Add")))
+    (move 0 0)
+    (expect-visible (within (window "First") (text "Ready First enter First leave Second enter Second leave Second enter Second leave")))
+    (hover (within (window "Second") (button "Add")))
+    (sweep 0 0 0 0 1 1)
+    (expect-visible (within (window "First") (text "Ready First enter First leave Second enter Second leave Second enter Second leave Second enter Second leave")))))

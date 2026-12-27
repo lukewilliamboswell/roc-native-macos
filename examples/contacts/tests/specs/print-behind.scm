@@ -1,0 +1,33 @@
+; Once the person has pressed Print the pages come, so there is no Stop for them. It
+; takes back only a list that waits behind, with what was said about that.
+(test "print-behind"
+  (setup (worker-pool 1) (database "book" "tests/fixtures/unreadable.db"))
+  (steps
+    (await-work)
+    (activate (within (window "Contacts") (list-row "Ada Bell")))
+    (await-work)
+    (activate-window (window "Ada Bell"))
+    (press "cmd+p" :heard true)
+    (expect-visible (within (window "Contacts") (button "Stop")))
+    (await-work)
+    (expect-absent (within (window "Contacts") (text "Printing…")))
+    ; The panel is on the card, so the directory still takes a click.
+    (activate-window (window "Contacts"))
+    (select (list-row "Ada Bell"))
+    (await-work)
+    (print-to-pdf)
+    (expect-visible (text "Printing…"))
+    (expect-absent (button "Stop"))
+    (hold-answers)
+    (press "cmd+p" :heard true)
+    (await-work 1)
+    (expect-visible (text "The pages lack 1 contact that could not be read."))
+    (expect-visible (text "Preparing the pages…"))
+    (click (button "Stop"))
+    (expect-absent (text "The pages lack 1 contact that could not be read."))
+    (expect-absent (text "Preparing the pages…"))
+    (expect-absent (button "Stop"))
+    (expect-visible (text "Printing…"))
+    (await-work)
+    (expect-absent (text "Printing…"))
+    (expect-printed "Ada Bell" :pages 1)))

@@ -1,12 +1,16 @@
-## A glue script for Swift hosts. It writes two files:
+## A glue script for Swift hosts. It writes four files.
 ##
 ## - `roc_swift_abi.h`, the C declarations Swift needs to call Roc with the
 ##   C ABI (Swift calls C functions only through a header clang imports): the
 ##   list and box types, each record a provided procedure returns, laid out
 ##   field by field from the compiler's committed layout and checked with
 ##   static assertions, the runtime symbols the host defines, and the
-##   provided symbols. Use it as the host's bridging header.
-## - `RocGlue.swift`, which adds what a header leaves to the host:
+##   provided symbols. The host's `RocABI` module includes it.
+## - `RocGlueCore.swift` carries the page and value helpers. The worker
+##   procedures live in `RocGlueWorkers.swift`. Compiled Roc can refer
+##   to the hosted callbacks even in a program with no workers. Keep the
+##   ABI exports in `RocGlueHosted.swift` so they cannot pull in the
+##   worker procedures. Together these files supply
 ##   - helpers for the platform's lists of bytes, which encode a list exactly
 ##     as Roc does (a refcount word before the bytes, the capacity shifted
 ##     left one bit, since the low bit marks a seamless slice) and read one
@@ -25,7 +29,7 @@
 ##   - for the hosted functions, the `RocHostedFunctions` protocol, one
 ##     typed static requirement per hosted function, and one `@_cdecl`
 ##     export per hosted symbol that forwards to the host's conformance,
-##     `RocHosted`, so the host implements each one with Swift types and
+##     the registered `RocHosted` type, so the host implements each one with Swift types and
 ##     never spells a C signature itself.
 ##
 ## Only the shapes this platform uses are supported: byte lists, opaque
@@ -50,13 +54,29 @@ make_glue = |types_list| {
 	var $hosted_protocol = ""
 	var $hosted_exports = ""
 	var $hosted_decls = ""
+	var $registration_decls = ""
+	var $wait_decls = ""
 	for func in input.hosted_functions {
 		h = hosted_glue(table, func.name, func.ffi_symbol, func.arg_type_ids, func.ret_type_id, func.type_str)?
-		$hosted_protocol = Str.concat($hosted_protocol, h.requirement)
-		$hosted_exports = Str.concat($hosted_exports, h.export)
-		$hosted_decls = Str.concat($hosted_decls, h.decl)
+		if func.ffi_symbol.starts_with("roc_grant_register_") {
+			# Each registration is implemented directly in its service's object
+			# file. A shared export would pull in every optional service.
+			if !h.decl.starts_with("uint8_t ${func.ffi_symbol}(void);") {
+				return Err("SwiftGlue: ${func.ffi_symbol} must take unit and return U8")
+			}
+			$registration_decls = Str.concat($registration_decls, h.decl)
+		} else if ["roc_wait_", "roc_stream_"].any(|prefix| func.ffi_symbol.starts_with(prefix)) {
+			# The worker runtime defines these in Zig. A Swift export would put
+			# a Swift frame on the stack of a job that waits.
+			$wait_decls = Str.concat($wait_decls, h.decl)
+		} else {
+			$hosted_protocol = Str.concat($hosted_protocol, h.requirement)
+			$hosted_exports = Str.concat($hosted_exports, h.export)
+			$hosted_decls = Str.concat($hosted_decls, h.decl)
+		}
 	}
 	var $wrappers = ""
+	var $worker_wrappers = ""
 	var $guards = ""
 	var $externs = ""
 	var $records = ""
@@ -74,7 +94,12 @@ make_glue = |types_list| {
 						Err(NotHandles) => {}
 					}
 				}
-				$wrappers = Str.concat($wrappers, procedure(table, entry.name, entry.ffi_symbol, func.args, func.ret)?)
+				wrapper = procedure(table, entry.name, entry.ffi_symbol, func.args, func.ret)?
+				if ["roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work"].contains(entry.ffi_symbol) {
+					$worker_wrappers = Str.concat($worker_wrappers, wrapper)
+				} else {
+					$wrappers = Str.concat($wrappers, wrapper)
+				}
 				$guards = Str.concat($guards, guarded_decl(table, entry.name, entry.ffi_symbol, func.args, func.ret)?)
 				$externs = Str.concat($externs, extern_decl(table, entry.name, entry.ffi_symbol, func.args, func.ret)?)
 				if is_record(table, func.ret) {
@@ -91,17 +116,21 @@ make_glue = |types_list| {
 			ProvidedData(_) => return Err("SwiftGlue: provided data (${entry.name}) is not supported")
 		}
 	}
-	hosted_header = if ($hosted_decls.is_empty()) "" else Str.concat("\n// Hosted symbols: the host defines them (RocGlue.swift exports each one\n// and forwards it to the host's `RocHosted`); compiled Roc calls them.\n", $hosted_decls)
-	header = Str.join_with([header_prelude, Str.join_with($handles.map(handle_asserts), ""), $records, runtime_decls, $externs, hosted_header, guard_prelude, $guards, "#endif\n"], "")
-	hosted_swift = if ($hosted_protocol.is_empty()) "" else Str.join_with([hosted_prelude, $hosted_protocol, "}\n\n/// The host's implementation must meet every requirement.\nprivate let rocHostedConformance: RocHostedFunctions.Type = RocHosted.self\n\n", $hosted_exports], "")
-	swift = Str.join_with([prelude, Str.join_with($handles.map(handle_helpers), ""), "\n/// The platform's provided procedures.\nenum Roc {\n", $wrappers, "}\n", hosted_swift], "")
-	Ok([{ name: "roc_swift_abi.h", content: header }, { name: "RocGlue.swift", content: swift }])
+	hosted_header = if ($hosted_decls.is_empty()) "" else Str.concat("\n// Hosted symbols: the host defines them (RocGlueHosted.swift exports each one\n// and forwards it through the worker hooks); compiled Roc calls them.\n", $hosted_decls)
+	registration_header = if ($registration_decls.is_empty()) "" else Str.concat("\n// Each optional service defines its own registration symbol.\n", $registration_decls)
+	wait_header = if ($wait_decls.is_empty()) "" else Str.concat("\n// Hosted functions that wait: the worker runtime defines them (host/zig).\n", $wait_decls)
+	header = Str.join_with([header_prelude, Str.join_with($handles.map(handle_asserts), ""), $records, runtime_decls, $externs, hosted_header, wait_header, registration_header, guard_prelude, $guards, "#endif\n"], "")
+	hosted_file = if ($hosted_protocol.is_empty()) "" else Str.join_with([hosted_prelude, $hosted_protocol, "}\n\n", $hosted_exports], "")
+	core = Str.join_with([prelude, Str.join_with($handles.map(handle_helpers), ""), "\n/// The page's provided procedures.\n@MainActor\npackage enum Roc {\n", $wrappers, "}\n"], "")
+	workers = Str.join_with(["// Generated by glue/SwiftGlue.roc from the platform's checked types. Do not edit.\n\nimport RocABI\n\n/// The worker's provided procedures.\nnonisolated extension Roc {\n", $worker_wrappers, "}\n"], "")
+	callback_glue = Str.concat("// Generated by glue/SwiftGlue.roc from the platform's checked types. Do not edit.\n", hosted_file)
+	Ok([{ name: "roc_swift_abi.h", content: header }, { name: "RocGlueCore.swift", content: core }, { name: "RocGlueWorkers.swift", content: Str.concat(workers.trim(), "\n") }, { name: "RocGlueHosted.swift", content: Str.concat(callback_glue.trim(), "\n") }])
 }
 
 header_prelude : Str
 header_prelude =
 	\\// Generated by glue/SwiftGlue.roc from the platform's checked types. Do not edit.
-	\\// The C ABI declarations for a Swift host; use as its bridging header.
+	\\// Swift imports these C ABI declarations as part of the module RocABI.
 	\\#ifndef ROC_SWIFT_ABI_H
 	\\#define ROC_SWIFT_ABI_H
 	\\
@@ -124,6 +153,17 @@ header_prelude =
 	\\_Static_assert(sizeof(RocList) == 24, "RocList size");
 	\\_Static_assert(offsetof(RocList, length) == 8, "RocList.length offset");
 	\\_Static_assert(offsetof(RocList, capacity_or_alloc_ptr) == 16, "RocList.capacity_or_alloc_ptr offset");
+	\\
+	\\// Only the Swift list helper calls this inline implementation.
+	\\// Zig cannot translate Clang's __atomic builtins into its C module.
+	\\#ifdef __swift__
+	\\// A zero count denotes static data. With a live reference the count
+	\\// cannot reach zero before our decrement. Only the last owner frees it.
+	\\static inline bool roc_refcount_dec_is_last(intptr_t *_Nonnull rc) {
+	\\    if (__atomic_load_n(rc, __ATOMIC_RELAXED) == 0) return false;
+	\\    return __atomic_fetch_sub(rc, 1, __ATOMIC_ACQ_REL) == 1;
+	\\}
+	\\#endif
 	\\
 	\\/// A box over a value only Roc can release: pass it back to Roc.
 	\\typedef void *_Nullable RocBox;
@@ -216,35 +256,43 @@ prelude : Str
 prelude =
 	\\// Generated by glue/SwiftGlue.roc from the platform's checked types. Do not edit.
 	\\//
-	\\// Requires `roc_swift_abi.h` (also from glue/SwiftGlue.roc) as the bridging header.
+	\\// Requires `roc_swift_abi.h` (also from glue/SwiftGlue.roc) in the `RocABI` module.
+	\\
+	\\import RocABI
 	\\
 	\\extension RocList {
 	\\    /// The empty list, with no allocation.
-	\\    static var empty: RocList { RocList(elements: nil, length: 0, capacity_or_alloc_ptr: 0) }
+	\\    package static var empty: RocList { RocList(elements: nil, length: 0, capacity_or_alloc_ptr: 0) }
 	\\
 	\\    /// A new `List(U8)` holding `bytes`, uniquely owned by whoever receives it.
 	\\    /// The allocation comes from `roc_alloc`: one refcount word (1, unique)
 	\\    /// then the bytes; the capacity is stored shifted left one bit, because
 	\\    /// the low bit of `capacity_or_alloc_ptr` marks a seamless slice.
-	\\    static func ownedBytes(_ bytes: [UInt8]) -> RocList {
-	\\        if bytes.isEmpty { return .empty }
+	\\    package static func ownedBytes(_ bytes: [UInt8], allocate: (Int, Int) -> UnsafeMutableRawPointer = { roc_alloc($0, $1) }) -> RocList {
+	\\        let list = unfilledBytes(bytes.count, allocate: allocate)
+	\\        bytes.withUnsafeBytes { list.elements?.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
+	\\        return list
+	\\    }
+	\\
+	\\    /// As `ownedBytes`, for a caller that writes all `count` bytes into
+	\\    /// `elements` before it hands the list on.
+	\\    package static func unfilledBytes(_ count: Int, allocate: (Int, Int) -> UnsafeMutableRawPointer = { roc_alloc($0, $1) }) -> RocList {
+	\\        if count == 0 { return .empty }
 	\\        let header = MemoryLayout<Int>.size
-	\\        let base = roc_alloc(header + bytes.count, header)
+	\\        let base = allocate(header + count, header)
 	\\        base.storeBytes(of: 1, as: Int.self)
-	\\        let data = base + header
-	\\        bytes.withUnsafeBytes { data.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
-	\\        return RocList(elements: data, length: bytes.count, capacity_or_alloc_ptr: bytes.count << 1)
+	\\        return RocList(elements: base + header, length: count, capacity_or_alloc_ptr: count << 1)
 	\\    }
 	\\
 	\\    /// A copy of a `List(U8)`'s bytes. Reading never changes ownership; a
 	\\    /// seamless slice reads its own window.
-	\\    var bytes: [UInt8] {
+	\\    package var bytes: [UInt8] {
 	\\        guard let base = elements, length > 0 else { return [] }
 	\\        return Array(UnsafeBufferPointer(start: base.assumingMemoryBound(to: UInt8.self), count: length))
 	\\    }
 	\\
 	\\    /// Whether this list is a seamless slice into another allocation.
-	\\    var isSeamlessSlice: Bool { capacity_or_alloc_ptr & 1 != 0 }
+	\\    package var isSeamlessSlice: Bool { capacity_or_alloc_ptr & 1 != 0 }
 	\\
 	\\    /// Release the host's one reference to a `List(U8)` it owns (a hosted
 	\\    /// function's list argument, or a list a provided procedure returned).
@@ -253,7 +301,7 @@ prelude =
 	\\    /// of its capacity); 0 marks static data, never freed. When the last
 	\\    /// reference goes the allocation is freed with `roc_dealloc`. Do not
 	\\    /// use the list afterwards.
-	\\    func releaseBytes() {
+	\\    package func releaseBytes() {
 	\\        let data: UnsafeMutableRawPointer
 	\\        if isSeamlessSlice {
 	\\            guard let at = UnsafeMutableRawPointer(bitPattern: UInt(capacity_or_alloc_ptr & ~1)) else { return }
@@ -263,10 +311,9 @@ prelude =
 	\\            data = elements
 	\\        }
 	\\        let word = MemoryLayout<Int>.size
-	\\        let count = (data - word).load(as: Int.self)
-	\\        if count == 0 { return }
-	\\        (data - word).storeBytes(of: count - 1, as: Int.self)
-	\\        if count == 1 { roc_dealloc(data - word, word) }
+	\\        let base = data - word
+	\\        guard roc_refcount_dec_is_last(base.assumingMemoryBound(to: Int.self)) else { return }
+	\\        roc_dealloc(base, word)
 	\\    }
 	\\}
 	\\
@@ -297,13 +344,13 @@ procedure = |table, name, symbol, args, ret| {
 	guarded_params = Str.join_with(["_ jump: UnsafeMutablePointer<jmp_buf>"].concat($params), ", ")
 	guarded = match table.get(ret) {
 		RocUnit =>
-			\\    static func ${camel(name)}Guarded(${guarded_params}) -> Bool {
+			\\    package static func ${camel(name)}Guarded(${guarded_params}) -> Bool {
 			\\        roc_guarded_${symbol}(jump${call_args})
 			\\    }
 		_ =>
-			\\    static func ${camel(name)}Guarded(${guarded_params}) -> ${ret_swift}? {
+			\\    package static func ${camel(name)}Guarded(${guarded_params}) -> ${ret_swift}? {
 			\\        var out: ${ret_swift} = ${zero}
-			\\        return roc_guarded_${symbol}(jump, &out${call_args}) ? out : nil
+			\\        return roc_guarded_${symbol}(jump, &out${call_args}) ? .some(out) : .none
 			\\    }
 	}
 	Ok(
@@ -311,7 +358,7 @@ procedure = |table, name, symbol, args, ret| {
 		\\    /// moves into Roc: do not use or release it after the call. The
 		\\    /// result is owned by the caller; an opaque box in it can only be
 		\\    /// released by passing it back to Roc.
-		\\    static func ${camel(name)}(${Str.join_with($params, ", ")}) -> ${ret_swift} {
+		\\    package static func ${camel(name)}(${Str.join_with($params, ", ")}) -> ${ret_swift} {
 		\\        ${symbol}(${Str.join_with($call, ", ")})
 		\\    }
 		\\
@@ -411,7 +458,8 @@ hosted_glue = |table, name, symbol, arg_ids, ret, type_str| {
 	export =
 		\\@_cdecl("${symbol}")
 		\\public func ${symbol}_export(${swift_params}) -> ${ret_swift} {
-		\\    RocHosted.${method}(${call})
+		\\    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`${symbol}` needs Grants.workers in the app's grants") }
+		\\    return hosted.${method}(${call})
 		\\}
 		\\
 		\\
@@ -421,10 +469,12 @@ hosted_glue = |table, name, symbol, arg_ids, ret, type_str| {
 hosted_prelude : Str
 hosted_prelude =
 	\\
+	\\import RocABI
+	\\
 	\\/// The platform's hosted functions, each a static requirement the host
 	\\/// meets in its `RocHosted` type; the exports below are the symbols
 	\\/// compiled Roc calls, and each forwards to it.
-	\\protocol RocHostedFunctions {
+	\\package protocol RocHostedFunctions {
 	\\
 
 ## `Hosted.append_file!` is `hostedAppendFile`.
@@ -641,15 +691,15 @@ handle_helpers = |h| {
 	\\/// `roc_dealloc(payload - headerBytes, alignment)` when its last reference
 	\\/// goes. A host that mints such boxes in a table of its own recognises
 	\\/// that address in `roc_dealloc` and must not free it.
-	\\enum RocBox${n} {
-	\\    static let headerBytes = Int(${upper}_HEADER_BYTES)
-	\\    static let alignment = Int(${upper}_ALIGNMENT)
+	\\package enum RocBox${n} {
+	\\    package static let headerBytes = Int(${upper}_HEADER_BYTES)
+	\\    package static let alignment = Int(${upper}_ALIGNMENT)
 	\\    /// One box, header and payload, rounded up to its alignment.
-	\\    static let stride = Int(${upper}_STRIDE)
+	\\    package static let stride = Int(${upper}_STRIDE)
 	\\
 	\\    /// Write a unique box holding `value` into the `stride` bytes at
 	\\    /// `allocation` (aligned to `alignment`) and return the box.
-	\\    static func initialize(at allocation: UnsafeMutableRawPointer, _ value: ${t}) -> UnsafeMutableRawPointer {
+	\\    package static func initialize(at allocation: UnsafeMutableRawPointer, _ value: ${t}) -> UnsafeMutableRawPointer {
 	\\        let payload = allocation + headerBytes
 	\\        (payload - MemoryLayout<Int>.size).storeBytes(of: 1, as: Int.self)
 	\\        payload.storeBytes(of: value, as: ${t}.self)
@@ -657,10 +707,10 @@ handle_helpers = |h| {
 	\\    }
 	\\
 	\\    /// The address `roc_dealloc` receives when Roc frees `box`.
-	\\    static func allocation(of box: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer { box - headerBytes }
+	\\    package static func allocation(of box: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer { box - headerBytes }
 	\\
 	\\    /// The value `box` holds.
-	\\    static func value(of box: UnsafeMutableRawPointer) -> ${t} { box.load(as: ${t}.self) }
+	\\    package static func value(of box: UnsafeMutableRawPointer) -> ${t} { box.load(as: ${t}.self) }
 	\\}
 	\\
 	\\extension RocList {
@@ -669,7 +719,7 @@ handle_helpers = |h| {
 	\\    /// allocation comes from `roc_alloc`: `${upper}_LIST_HEADER_BYTES`
 	\\    /// header bytes ending in the refcount word (1, unique), then the box
 	\\    /// pointers; the capacity is stored shifted left one bit.
-	\\    static func ownedBoxes${n}(_ boxes: [UnsafeMutableRawPointer]) -> RocList {
+	\\    package static func ownedBoxes${n}(_ boxes: [UnsafeMutableRawPointer]) -> RocList {
 	\\        if boxes.isEmpty { return .empty }
 	\\        let header = Int(${upper}_LIST_HEADER_BYTES)
 	\\        let width = MemoryLayout<UnsafeMutableRawPointer>.stride

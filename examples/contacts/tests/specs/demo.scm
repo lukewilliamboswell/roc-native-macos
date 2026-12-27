@@ -1,14 +1,19 @@
-; Record filtering contacts and opening the detail pane.
-; Used by scripts/record_demos.roc.
+; The address book opens on the sample directory. Browse, then edit a card.
 (demo "contacts demo"
-  (setup
-    (live-effects))
+  (setup (live-effects))
   (steps
-    (window)
-    (wait 1000)
-    (fill (text-field) "a") (wait 150) (fill (text-field) "ad") (wait 150) (fill (text-field) "ada") (wait 700)
-    (select (list-row "Ada A. Lovelace")) (wait 900)
-    (select (list-row "Ada A. Turing")) (wait 900)
-    (select (list-row "Ada A. Liskov")) (wait 1000)
-    (fill (text-field) "ada l") (wait 150) (fill (text-field) "ada li") (wait 150) (fill (text-field) "ada lis") (wait 1200)
-    (fill (text-field) "") (wait 1200)))
+    (wait 800)
+    (fill (toolbar-search) "Lisbon")
+    (wait 600)
+    (fill (toolbar-search) "Alma Ruiz")
+    (wait 400)
+    (select (list-row "Alma Ruiz"))
+    (wait 1100)
+    (click (button "Edit"))
+    (wait 750)
+    (choose (combo-box "City") "Paris")
+    (wait 650)
+    (click (button "Cancel"))
+    (wait 900)
+    (clear (toolbar-search))
+    (wait 1100)))

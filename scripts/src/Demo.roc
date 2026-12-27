@@ -1,47 +1,44 @@
 import Spec
 
-## The pure parts of `scripts/record_demos.roc`: an example's demo, a spec
-## written `(demo …)` in its `tests/specs/`, as the `ROC_SPEC` steps the host performs, the window
-## number a run prints, the frames' sizes and timings, and the ffmpeg
-## filters that turn the frames into a tile.
+## Lower a demo to the host's recording protocol and prepare the PNG
+## frame timings for the README's optional palette compression.
 Demo := [].{
 
 	## The width of every tile, in pixels.
 	tile_width : U64
 	tile_width = 400
 
-	## How often a frame is taken, in milliseconds (10 frames a second).
-	frame_ms : U64
-	frame_ms = 100
-
-	## A demo's steps as `ROC_SPEC`: a spec whose first step is `(window)`,
-	## so the recorder learns the window's number, and which ends, as every
-	## spec does, after its last step. A demo is a spec in the same grammar
-	## as the tests, usually with `(live-effects)`, so its timers tick and its
-	## requests go out in real time while it is recorded.
-	steps : Str -> Try(Str, [Unparsed(Str), NoWindowFirst])
-	steps = |text|
+	## The host captures the content view. The spec needs no window number.
+	steps : Str, Str, Str, U32 -> Try(Str, [Unparsed(Str), NotADemo])
+	steps = |text, directory, format, width|
 		match Spec.parse(text) {
-			Ok(parsed) =>
-				match parsed.steps.first() {
-					Ok({ op: Window, .. }) => Ok(Spec.lower(parsed))
-					_ => Err(NoWindowFirst)
-				}
+			Ok(parsed) if parsed.demo => Ok(Spec.lower_recording(parsed, directory, format, width))
+			Ok(_) => Err(NotADemo)
 			Err({ pos, message }) => Err(Unparsed("${pos.line.to_str()}:${pos.column.to_str()}: ${message}"))
 		}
 
-	## The window number in what the app printed: its `window <number>` line.
-	window_number : Str -> Try(U64, [NoWindow])
-	window_number = |printed| {
-		found = printed.split_on("\n").keep_oks(
-			|line|
-				if line.starts_with("window ") {
-					U64.from_str(line.drop_prefix("window ").trim()).map_err(|_| NoNumber)
-				} else {
-					Err(NotWindow)
-				},
-		)
-		found.first().map_err(|_| NoWindow)
+	## Accept the host's final count and duration only after a complete run.
+	report : Str -> Try({ frames : U64, ms : U64 }, [Incomplete])
+	report = |text| {
+		if !text.ends_with("@done\n") {
+			return Err(Incomplete)
+		}
+		match text.split_on("\n").keep_if(|line| line.starts_with("@record\t")) {
+			[line] =>
+				match line.split_on("\t") {
+					[_, count, duration] => {
+						frames = U64.from_str(count) ?? 0
+						ms = U64.from_str(duration) ?? 0
+						if frames == 0 or frames > 1200 or ms == 0 {
+							Err(Incomplete)
+						} else {
+							Ok({ frames, ms })
+						}
+					}
+					_ => Err(Incomplete)
+				}
+			_ => Err(Incomplete)
+		}
 	}
 
 	## A PNG's width and height, from its `IHDR` chunk.
@@ -73,26 +70,6 @@ Demo := [].{
 		tallest + tallest % 2
 	}
 
-	## The frames worth showing. The first frame after the window changed
-	## size can catch AppKit between resizing the window and redrawing it,
-	## so it is dropped when a later frame of the same size follows (the
-	## frame before is then shown 100 ms longer).
-	settled : List({ file : Str, at_ms : U64, size : { width : U64, height : U64 } }) -> List({ file : Str, at_ms : U64 })
-	settled = |frames| {
-		var $kept = []
-		var $index = 0
-		while $index < frames.len() {
-			frame = frames.get($index) ?? { file: "", at_ms: 0, size: { width: 0, height: 0 } }
-			before = if ($index == 0) frame.size else frames.get($index - 1).map_ok(|f| f.size) ?? frame.size
-			after = frames.get($index + 1).map_ok(|f| f.size)
-			if before == frame.size or after != Ok(frame.size) {
-				$kept = $kept.append({ file: frame.file, at_ms: frame.at_ms })
-			}
-			$index = $index + 1
-		}
-		$kept
-	}
-
 	## An ffmpeg concat list showing each frame from the time it was taken
 	## until the next one, and the last one until `end_ms`. Times are in
 	## milliseconds from the start of the recording.
@@ -103,7 +80,7 @@ Demo := [].{
 		while $index < frames.len() {
 			frame = frames.get($index) ?? { file: "", at_ms: 0 }
 			next = frames.get($index + 1).map_ok(|f| f.at_ms) ?? end_ms
-			shown = if (next > frame.at_ms) next - frame.at_ms else Demo.frame_ms
+			shown = if (next > frame.at_ms) next - frame.at_ms else 10
 			$lines = $lines.concat(["file '${frame.file}'", "duration ${Demo.seconds(shown)}"])
 			$index = $index + 1
 		}
@@ -142,12 +119,17 @@ Demo := [].{
 	gif_filter = "[0:v]split[a][b];[a]palettegen=max_colors=128:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
 }
 
-expect Demo.steps("(test \"d\" (setup (live-effects)) (steps (window) (wait 500) (click (button \"+\"))))") == Ok("roc-spec 1\n0\ttime\t0\n0\tlive\n1\twindow\n2\twait\t500\n3\tclick\t1\tbutton\t+\n")
-expect Demo.steps("(test \"d\" (steps (click (button \"+\"))))") == Err(NoWindowFirst)
-expect Demo.steps("click:+;quit").is_err()
+expect Demo.steps("(test \"d\" (steps (window)))", "/out", "png", 800) == Err(NotADemo)
+expect Demo.steps("(demo \"d\" (steps (wait 500)))", "/out", "png", 800)
+	== Ok("roc-spec 1\n0\tout\t/out\n0\trecord\tpng\t800\n0\ttime\t0\n1\twait\t500\n")
+expect Demo.steps("click:+;quit", "/out", "gif", 400).is_err()
 
-expect Demo.window_number("2026-11-23 app[1:2] note\nwindow 4711\n") == Ok(4711)
-expect Demo.window_number("key cmd+n\n") == Err(NoWindow)
+expect Demo.report("@record\t2\t900\n@done\n") == Ok({ frames: 2, ms: 900 })
+expect Demo.report("@record\t2\t900\n") == Err(Incomplete)
+expect Demo.report("@record\t0\t900\n@done\n") == Err(Incomplete)
+expect Demo.report("@record\t1\t0\n@done\n") == Err(Incomplete)
+expect Demo.report("@record\t1201\t1\n@done\n") == Err(Incomplete)
+expect Demo.report("@record\t1\t1\n@record\t1\t1\n@done\n") == Err(Incomplete)
 
 expect Demo.png_size([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 2, 0xd0, 0, 0, 2, 0x12, 8, 6]) == Ok({ width: 720, height: 530 })
 expect Demo.png_size([1, 2, 3]) == Err(NotPng)
@@ -155,23 +137,11 @@ expect Demo.png_size([1, 2, 3]) == Err(NotPng)
 ## A 720×530 window and a taller 720×600 one: the tile fits the taller.
 expect Demo.tile_height([{ width: 720, height: 530 }, { width: 720, height: 600 }]) == 334
 
-## A frame taken just after the window grew is dropped; one taken while it
-## was still growing again is kept.
-expect {
-	small = { width: 720, height: 530 }
-	big = { width: 720, height: 600 }
-	bigger = { width: 720, height: 700 }
-	kept = Demo.settled([
-		{ file: "a", at_ms: 0, size: small },
-		{ file: "b", at_ms: 100, size: big },
-		{ file: "c", at_ms: 200, size: big },
-		{ file: "d", at_ms: 300, size: bigger },
-	])
-	kept.map(|f| f.file) == ["a", "c", "d"]
-}
-
 expect (Demo.seconds(100), Demo.seconds(1050), Demo.seconds(7)) == ("0.100", "1.050", "0.007")
 
 expect
 	Demo.concat_list([{ file: "a.png", at_ms: 0 }, { file: "b.png", at_ms: 120 }], 300)
 		== "ffconcat version 1.0\nfile 'a.png'\nduration 0.120\nfile 'b.png'\nduration 0.180\nfile 'b.png'\n"
+
+expect Demo.steps("(demo \"d\" (steps (window) (screenshot \"named\")))", "/out", "png", 800)
+	== Err(Unparsed("1:27: a screenshot step belongs in a test spec"))

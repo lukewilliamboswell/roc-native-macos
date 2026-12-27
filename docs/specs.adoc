@@ -1,0 +1,1462 @@
+= The spec reference
+:form: reference
+:audience: author
+
+App authors can look up the forms, locators and expectations accepted in
+`tests/specs/`, and the fixture files those specs use. Specs and dumps accept up to 128
+nested lists, counting the outermost list. An
+xref:specs.adoc#accessibility-dumps[accessibility tree] has its own nesting
+limit. An error points to the opening parenthesis of a list beyond its limit.
+
+[#dumps]
+== Dumps
+
+The window is an S-expression too. `(expect-dump TREE)` requires one live
+document window and checks its entire tree, including any presented sheet.
+If several windows are open, use a title to check one of them.
+
+[source,scheme]
+----
+(expect-tree (window "Grace Hopper")
+  (window :width _ :height _ :title "Grace Hopper" _))
+----
+
+Each node starts with its kind (`vstack, button, text, list` and so on), then
+what it shows (a title, a text, a field's value), then keywords for what
+differs from the usual (`:color secondary-label`, `:enabled #f`,
+`:checked #t`, `:views 3`), then the nodes it holds. A list shows its
+visible rows and `(more)` when there are others. A row whose app-owned
+selection is set shows `:selected #t`. A list with multiple selection
+shows `:selected-count N` for the held native highlights.
+A section header has `:section #t`. While AppKit pins it, the list shows
+`:floating "Heading"` with the heading's text. `(expect-tree LOCATOR
+TREE)` expects the one node a locator finds, such as
+`(expect-tree (list-row "Ada A. Liskov") (row :views 2 (image _) _))`.
+
+An editable label prints `(editable-text "Buy milk")`. An open editor
+shows its draft with `:editing #t`. A read-only label has `:locked #t`.
+
+An `outline` dump counts all visible tree entries in `:rows` and the
+ones with native cells in `:with-views`. Each `outline-row` shows
+`:depth` and `:disclosure` (`leaf`, `collapsed` or `expanded`).
+For example, `(outline-row :depth 0 :disclosure collapsed (text "Project"))`
+is a closed top-level branch.
+
+A `tiles` dump shows the total `:tiles`, realized `:with-views` and
+the number of items per line in `:per-line`. A selected `tile` shows
+`:selected #t`. The visible endpoints count from zero.
+
+A token field prints its label and committed list, for example
+`(token-field "Tags" :tokens ("family" "work"))`. A disabled field
+also includes `:enabled #f`. Unfinished text stays outside `:tokens`.
+
+A window that is minimized, zoomed or in full screen shows
+`:state minimized`, `:state zoomed` or `:state full-screen` immediately
+after `:height`. A normal window omits `:state`.
+
+Window appearance follows the size and optional state. Dumps include
+the requested `:scheme light` or `:scheme dark`, a material such as
+`:material hud-window`, and `:title-bar transparent` or
+`:title-bar over-content`. They omit the defaults `FollowSystem`,
+`Opaque` and `Standard`. A transparent title bar preserves the usable
+`:height` of a standard one. With `OverContent` a surface in the window
+also shows its distance in points from the window's top edge. A picture
+flush with that edge has `:top-offset 0`.
+
+An edited window includes `:edited #t` on its `(window …)` line.
+A window with tabs includes their number, as in `:tabs 3`, and a tab behind
+another also `:behind #t`.
+A clean window omits the attribute.
+A window that the app hides includes `:hidden #t`.
+
+A control with a tint adds its colour, as in `(button "Publish" :tint purple)`. A dropdown adds a `:bezel` other than
+`push`, and a token field a `:style` other than `standard`. A field
+without a bezel adds `:border none`, and a `:color` and `:background` that the app gives it.
+
+Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
+For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
+
+A named-column list or outline also shows `:columns (name city email)`,
+`:headings ("Name" "City" "Email")` and `:widths (155 95 175)`, in whole
+points, in displayed order. The column that holds an outline's disclosure
+arrows grows with its text, so use `:widths _` there. Its rows show their
+cell children in the same order. A headerless list omits all three attributes.
+A sorted list includes `:sort (city ascending)` or `:sort (city descending)`
+for the active key. A key with spaces appears in quotes. A list without
+an arrow omits `:sort`.
+
+A visible control title appears as
+`(labeled "Name" :placement leading (text-field "Ada"))` or with
+`:placement above`. The same `(text-field "Name")` locator finds the
+field with any title placement.
+
+A disabled text area includes `:enabled #f`.
+
+A focused `Ui.caret_field` includes its selection, for example
+`(text-field "1234 5" :selection (6 6))`. Other fields omit that attribute.
+
+A search field or combo box shows its current text. A secure field shows
+its label and whether it contains text. Use
+`(expect-tree (secure-field "Password") (secure-field "Password" :filled #t))`
+or `:filled #f` for an empty field. The parser rejects `expect-text` on a
+secure field. Use dummy input in `fill`, `type`, `compose` and `commit`. The fixture and the instructions
+sent to the app contain the literal, even though work reports redact it.
+
+A wrap appears as `(wrap :lines 2 …)` and a grid as
+`(grid :columns 3 …)`. Each mounted child has a
+`:frame (X Y WIDTH HEIGHT)` giving its frame in whole points, measured
+from the flow's top-left corner.
+
+A scroll area reports its `:axis` (`vertical`, `horizontal` or `both`),
+`:content-width` and `:content-height` in points, and `:visible (X Y W H)`.
+The last tuple is the visible rectangle in the document, measured from
+the document's top-left corner.
+
+A split appears as `(split :axis side-by-side :primary 220 :collapsed expanded …)`.
+The axis is `side-by-side` or `stacked`. The primary size is in whole points.
+The collapse state is `expanded`, `first` or `second`.
+
+A window with side panes shows `(panes (sidebar …) (content …) (inspector …))`. A hidden
+sidebar is `(sidebar :collapsed #t)`, and a locator doesn't find its controls.
+`(click (toolbar-item "Sidebar"))` and `(press "ctrl+cmd+s")` show and hide it, and
+`(click (toolbar-item "Inspector"))` and `(press "ctrl+cmd+i")` the inspector.
+`(window-size W H)` drags the corner of such a window with the mouse, because
+a pane hides for lack of room only while a person resizes the window. The mouse
+is up again when the window has that size or no longer moves. macOS holds an edge dragged so at that of another
+window near it, so during the drag the window is one level below the others, where macOS doesn't do so. The step fails when
+the window stops at another width than its limits allow. The edge of the Mac's screen
+also stops the mouse, and a window under a sheet can't be resized. To see what AppKit asked for in a
+`Stopped drag`, record the spec and run `roc run macos observe CAPTURE logs`.
+
+A mounted Dock tile appears directly under the window, for example
+`(dock-tile :badge "3" :progress "determinate 40 100")`. The `:badge`
+attribute is omitted for a clear badge. The `:progress` attribute is
+omitted for idle progress. Specs track this state without making changes
+to the real Dock or starting the redraw timer.
+
+Status items follow in the order in which they were mounted, for example
+`(status-item "Stopwatch" :icon "symbol:stopwatch" :title "0:42" :items ("Stop" "Lap" "Reset"))`.
+An item that is pressed has no `:items`, and `:key` shows a key other than `main`. A spec puts
+nothing into the menu bar.
+
+Mounted alerts appear directly under the window. An alert includes its
+message, style and ordered buttons with their roles.
+
+[source,scheme]
+----
+(alert "Clear the queue?" :style warning
+  (button "Cancel" :role cancel)
+  (button "Clear" :role destructive))
+----
+
+The presented sheet appears as the last child of its owner window.
+The dump shows `(sheet "New Contact" :width W :height H …)` with
+the sheet's content below it. An empty label is omitted.
+
+A popover's dump places the anchor first and its content second.
+When `presentation` is `dismissed`, only the anchor appears.
+
+[source,scheme]
+----
+(popover :presentation presented
+  (button "Details")
+  (vstack :views 1
+    (text-area "Bring a mug")))
+----
+
+A tooltip appears in the tree as `(tooltip "Remove this item" (button "Remove"))`.
+A driven pointer does not display AppKit's tooltip bubble. A help button
+appears as `(button "Help")`, using the title supplied by the app.
+
+A spec's window is on the same virtual screen on every Mac, with room for
+1440 × 840 points of content (a 1440 × 900 screen less its menu bar and
+title bar), whatever display the run has; `(screen-size W H)` gives it
+another. Content that needs more room than the window has scrolls, and the
+window's node then says how big the content is:
+`(window :width 600 :height 400 :content-height 912 …)`.
+A `Ui.window` adds `:title "…"` and, when present, `:subtitle "…"`.
+If it opens at `At({ x, y })`, the dump shows the frame’s actual
+`:position (X Y)` in points from the virtual screen's top-left.
+A dump with an app title can use `:title _` when the process name varies.
+A mounted status bar appears as `(status-bar …)` after the page subtree, and a backdrop as `(backdrop …)` before it.
+The window's `:height` includes the bar. When the page overflows,
+`:content-height` reports the page document's height.
+
+The comparison is node by node. `_` matches anything, a node or a word, so
+a hand-written tree can say only what matters. A `:width` or `:height`
+(and a `:content-width` or `:content-height`) may differ by up to 4
+points, since sizes depend on the system's fonts.
+Where a dump holds the app's directory (a file's URL, say), the directory is
+written `<app>`, and the window's size, which depends on it, `_`. A
+mismatch names the first node that differs by its path, its kind and place
+among its parent's nodes from 1:
+
+----
+tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: expected "Rest", saw "Reset"
+----
+
+`roc run macos test --update` rewrites each `expect-dump` that no longer
+matches with what the app shows now, a node a line from where the tree
+starts. A tree that matches stays as you wrote it, with its `_`. Write
+`(expect-dump _)` for it to fill in, and review the change before you commit
+it. `--update` also lowers <<allocations,allocation bounds that are
+loose>>: those given with `:dev` in a dev build, and the others with
+`--profile speed`.
+
+A progress control's tree includes its label followed by its state, as in
+`(progress "Render progress" 3/8)` and `(spinner "Request" busy)`.
+Use `(expect-text (spinner "Request") "idle")` to check that the task ended.
+
+[#menu-bar-dumps]
+=== Menu bars
+
+`(expect-menu-bar (menu-bar …))` compares the host's menu bar in order.
+The bare executable supplies the first menu's name. The test tool names
+it from the project directory, so a project in `My App` has a `my-app`
+menu during a spec. A bar contains `(menu "Title" …)` forms. Each menu holds items,
+`(separator)` forms or nested menus. Submenus may nest up to 16 levels.
+Titles and key equivalents are quoted strings.
+
+An item can be written `(item "Copy" :key "cmd+c")`. Omit `:key` for
+an item without a shortcut. Keys use the modifier words accepted by
+`press` and are written in the order `ctrl, opt, shift, cmd`.
+Modifier order, repetition and `alt` for `opt` are equivalent. Single ASCII
+letter keys are compared in lowercase. Items default to enabled and
+without a check state. Write `:enabled #f` for a disabled item and
+`:checked #t` or `:checked #f` for a checkable item.
+
+The observation records the host's items before AppKit validates them
+against the focused responder. AppKit supplies Services entries, the
+window list, Start Dictation, Emoji & Symbols and the Help search field
+at runtime. Those additions are outside the recorded bar.
+Undo, Redo and Delete have the title that the user sees at that moment, such as "Undo Typing"
+or the one that xref:ui.adoc#edit-commands[the app gives].
+
+`roc run macos test --update` replaces the entries that differ from the
+observation and leaves the others as you wrote them.
+Start with `(expect-menu-bar _)` to record it for the first time.
+Use `(expect-menu-bar :contains (menu-bar …))` to check one or more complete
+menus in order while allowing other top-level menus. A menu matches by its
+title and all its contents, so an earlier menu with the same title can be
+skipped. Updating a spec leaves these partial checks as written.
+
+[#element-menu-dumps]
+=== Context menus and menu buttons
+
+In a view dump, a context menu wraps its content, as in
+`(context-menu :items ("Play" "Remove from Queue") (row …))`.
+A pull-down button shows its title and entries, as in
+`(menu-button "Add Layer" :items ("Bars" "Wave"))`.
+An empty menu has `:items ()`. A disabled menu button includes `:enabled #f`.
+
+[#toolbar-dumps]
+=== Toolbars
+
+A window with a toolbar includes its style and ordered children.
+For example, `(toolbar :style unified (item "New Note") (flexible-space)
+(menu "Sort" :items ("By Name" "By City")))` shows a button, flexible gap
+and menu. A search field is `(search "text")`, with `:placeholder "…"` unless that is "Search".
+A fixed gap is `(space)`. The items for the panes are `(toggle-sidebar)`,
+`(sidebar-separator)`, `(toggle-inspector)` and `(inspector-separator)`. A nonstandard display adds
+`:display icon-only`, `:display icon-and-label` or `:display label-only`.
+
+[#accessibility-dumps]
+=== Accessibility trees
+
+`(expect-accessibility (window …))` records the accessibility hierarchy
+AppKit exposes for the window's content. Each node starts with its role
+(`AXButton` becomes `button`, and `AXStaticText` becomes `static-text`), then
+its quoted name if AppKit provides one. The name comes from the title, the
+accessibility label, or the title element's value or title, in that order.
+Use `(window _ …)` to accept the app title in both a bare process and a bundle
+and compare the rest of the accessibility tree.
+A node can hold `:value` (a number or quoted text, or what a slider's `spoken` says), `:help` (quoted text),
+`:enabled #f`, `:selected #t` or `:focused #t`, followed by child nodes.
+A role without the `AX` prefix is lowercased as written. A missing role
+is `unknown`.
+
+A table reports its total `:rows` and the rows in sight. A named-column
+table includes its header and native heading cells in displayed order
+before those rows. A sorted heading includes `:sort ascending` or
+`:sort descending`. When a request is refused, the heading still reports
+the direction the app displays. An unrealized visible row is `(placeholder)`, and `(more)` marks rows out of sight. Reading a
+tree does not create row views. A tree can contain up to 4,096 nodes and
+nest up to 256 levels. A mismatch identifies the first differing node.
+
+Write `(expect-accessibility _)` and run `roc run macos test --update` to
+record the tree, one node a line. Review the recorded tree before
+committing it. Individual `expect-accessible` assertions keep their
+hand-written values when you update.
+
+[#locators]
+== Locators
+
+A locator finds windows and controls by title, kind, text or position.
+Unscoped locators search all live windows. An action must find exactly one
+match. If it fails, the report gives the nearest matching texts or the
+number of matches. Control positions `K` start at 1 and follow
+tree order within the current scope. Brackets in a locator mark an
+optional argument. For controls with a required `label` prop, the named locator takes a
+nonempty label. Use the bare kind to find the only control of that kind,
+or use position where `K` is supported.
+
+[cols="1,3",options="header"]
+|===
+| Locator | Finds
+
+| `(toolbar-item "New Note")` | a toolbar button or menu with this title. Use `expect-visible` and `expect-disabled` to check it. Use `within` to scope an item to a sheet.
+| `(toolbar-search)` | the search field of a toolbar that shows. It takes the steps of a text field, and `clear`
+| `(menu-button "Sort")` | a pull-down menu button with this title
+| `(status-item "Stopwatch")` | an item of the app in the menu bar, by its name. `expect-text` reads its title
+| `(button "Save")` | the button with that title, including a help button
+| `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
+| `(alert "Clear the queue?")` | a mounted alert with that message
+| `(window "Grace Hopper")` | an open document window with exactly this title
+| `(sheet), (sheet "New Contact")` | the presented sheet, or a presented sheet with exactly that label
+| `(status-bar)` | a mounted status bar. Use `(within (status-bar) (text "12 of 204"))` to find a child.
+| `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
+| `(checkbox "Done")` | the checkbox with that title
+| `(disclosure), (disclosure K), (disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
+| `(group-box), (group-box K), (group-box "Equalizer")` | the only or K-th group box, or a group box with that title
+| `(text "Ready")` | the innermost element showing exactly that text: a text, a button's title, a text field's value
+| `(text-field), (text-field "Search")` | the only text field or the one with that accessibility label
+| `(secure-field), (secure-field "Password"), (secure-field K)` | every secure field, one with that label, or the K-th
+| `(search-field), (search-field "Search contacts"), (search-field K)` | every search field, one with that label, or the K-th
+| `(editable-text "Buy milk"), (editable-text "Buy milk" K)` | the label with that committed value, or its K-th match. During an edit, locate the label by the value supplied by the app
+| `(token-field), (token-field "Tags"), (token-field K)` | the only token field, one with that label, or the K-th
+| `(combo-box), (combo-box "City"), (combo-box K)` | every editable combo box, one with that label, or the K-th
+| `(text-area), (text-area "Notes")` | the only text area or the one with that accessibility label
+| `(outline "Files"), (outline [K])` | the outline with that accessibility label, or the only or K-th outline
+| `(outline-row "Project"), (outline-row 3)` | the visible tree entry containing that text, or the third entry counting from 1 in the scoped outline. Collapsed descendants do not count
+| `(list-row "Ada"), (list-row 3)` | the list row holding an element whose text is exactly that (built to be searched, if the list has not shown it yet), or the k-th row from 1 of the one list
+| `(scroll [K]), (split K)` | the only or K-th scroll area, or the K-th split
+| `(hover-target 3)` | the k-th element, from 1 in tree order, that listens for hover
+| `(switch [K]), (switch "Wi-Fi")` | the only or K-th switch, or the switch with that accessible label
+| `(radio-group [K]), (radio-group "Method")` | the only or K-th radio group, or the group with that label
+| `(dropdown [K]), (dropdown "Theme")` | the only or K-th pop-up menu, or the menu with that label
+| `(segmented [K]), (segmented "Mode")` | the only or K-th segmented control or tab bar, or the group with that label
+| `(slider [K]), (slider "Volume")` | the only or K-th slider, or the slider with that label
+| `(stepper), (stepper K), (stepper "Minutes")` | the only or K-th stepper, or a stepper with that accessible label
+| `(level), (level K), (level "Rating")` | the only or K-th level indicator, or a level indicator with that accessible label
+| `(date-picker), (date-picker K), (date-picker "Due date")` | the only or K-th date picker, or a date picker with that label
+| `(time-picker), (time-picker K), (time-picker "Remind at")` | the only or K-th time picker, or a time picker with that label
+| `(color-well), (color-well K), (color-well "Layer colour")` | the only or K-th colour well, or a well with that label
+| `(progress [K]), (progress "Upload")` | the only or K-th progress bar, or the bar with that label
+| `(spinner [K]), (spinner "Fetch")` | the only or K-th spinner, or the spinner with that label, including an idle spinner
+| `(image), (image K), (image "label")` | the only or K-th SF Symbol, asset image or picture of a file, or any of them with that accessible label
+| `(file-button), (file-button K), (file-button "title")` | the only or K-th file button, or a file button with that title
+| `(drop-zone [K])` | the only or K-th drop zone
+| `(tiles [K]), (tiles "Samples")` | the only or K-th tile grid, or the grid with that accessible label
+| `(tile "Elm"), (tile 3)` | a held tile containing that text, or the K-th tile from one. Use `(within (tiles "Samples") (tile 3))` to choose a grid
+| `(list [K]), (list "Contacts")` | the only or K-th list, or the list with that label
+| `(surface "Visualizer, Orb Garden")` | the drawing surface with that current label. Use `(surface "")` for a decorative surface in a drawing probe, and `(surface "" 2)` for the second of several
+| `(button "Remove" 2)` | the k-th, from 1 in tree order, of several buttons, checkboxes, texts or surfaces with that title, text or label
+| `(within OUTER INNER)` | INNER, looked for inside the one thing OUTER finds
+|===
+
+Write `(text-field)` to locate the only field. The parser rejects
+`(text-field "")` at the empty string.
+
+Use `within` to find a button inside a named alert or window.
+
+[source,scheme]
+----
+(within (alert "Clear the queue?") (button "Cancel"))
+(click (within (window "Grace Hopper") (button "Delete")))
+----
+
+[#steps]
+== Steps
+
+Use `(menu "File" "New To-Do")` to choose an app item by its exact title.
+Include each submenu title between the top-level menu and final item.
+The path must identify one enabled app command. System items and commands
+under an active sheet or alert are unavailable.
+
+The `context-menu` and `menu-button` steps choose an item from the menu.
+Give quoted titles, starting with any submenu titles and ending with the
+item's exact title. A missing or disabled choice fails the step. Without a
+title the menu opens and stays open, so later steps can change the page behind
+it. Choose from it with `(menu-item "Rename")`, which fails if it has closed.
+Use `(menu-button (status-item "Stopwatch") "Lap")` for the menu of a status item, and `click`
+for one that is pressed.
+A menu for a row that has not loaded, as in `(context-menu (list-row 701))`, opens when the
+row is there, so use `await-work` before `menu-item`.
+Meanwhile only time and answers can come. A step for other input fails, except
+`(press "Escape")`, which closes the menu. A spec doesn't draw the menu.
+
+`(close-window (window "Grace Hopper"))` requests the same native close as
+the close button or Command-W for that window. With one open window,
+`(close-window)` also works. `(activate-window (window "Grace Hopper"))`
+makes that window the app's main window, so subsequent `press` steps send
+keys there. `(merge-windows)` chooses Merge All Windows for the main window,
+which makes tabs of the windows of its kind, and
+`(move-tab-to-window (window "Ada"))` moves one out again. Windows never open
+as tabs in a spec, whatever this Mac's setting is. Input to a tab behind fails
+until `activate-window` chooses it. So does input to a hidden window until the app shows it. `(reopen)`
+clicks the app's icon in the Dock. With a window on the screen or in the Dock the app hears nothing of it. `(quit)` requests the same termination as
+Command-Q and can open the app's unsaved-work alert. If something could not be saved, the host asks in an alert of the active
+window, as in `(click (within (alert "Your changes could not be saved.") (button "Quit Anyway")))`. Use `(expect-exit)` when closing the last
+window or quitting should end the run.
+
+The driver finishes posted callbacks and lays out the windows before the
+next step. You can still act while a worker job or file load runs. For
+example, a spec can start a job, click Cancel and then use `(await-work)`
+to check the outcome. Use `(wait MS)` only to let real time pass, as in
+a recording or a frame pacing measurement.
+
+Specs keep alert nodes in the tree and answer them without opening a
+native sheet. Use `click` with a button locator scoped to the alert.
+While an alert is up, actions such as `click, fill, toggle`,
+`choose`, `select` and `press` aimed at the covered window fail with
+a message naming the alert. Expectations can still inspect the tree.
+
+The driver lays out a sheet without native animations. Use
+`(within (sheet "New Contact") (text-field "Name"))` to target its
+controls. The owner window's controls reject input while a sheet is
+presented. Key chords go to the sheet. A queued sheet becomes available
+after the current sheet closes. Expectations can still inspect the
+underlying window. Locators skip the controls of queued sheets until they
+are presented. A detached sheet has accessibility role `window` and the
+label supplied to `Ui.sheet`. While a sheet is presented,
+`expect-accessibility` reads that sheet's accessibility tree.
+
+Use `(dismiss (popover "Details"))` to request dismissal through the same
+handler as Escape or an outside click. The app can keep the popover open.
+With `within`, the locator scopes actions to the popover's content.
+
+[source,scheme]
+----
+(fill (within (popover "Details") (text-area)) "Bring a mug")
+(dismiss (popover "Details"))
+----
+
+The spec keeps presented content in an off-window AppKit holder.
+`expect-visible` counts what the holder shows as visible.
+An empty popover body matches no popover locator.
+`expect-visible`, `expect-absent` and `expect-accessible` can check the
+popover by its locator without affecting the user's key window.
+Use `fill` and `click` to interact directly with controls in this holder.
+A `fill` sends the whole replacement to the app without changing focus.
+The app can reject or rewrite it. Typing, composition and text selection
+require an editor in a window.
+`focus` and `press` use the containing window's native focus and keyboard
+loop, so keyboard navigation inside a popover is checked in a running app.
+
+A spec can read the native alert's accessibility properties before it
+appears as a sheet. The detached AppKit window has role `window` and
+label `alert`. In a running app the attached sheet has role `sheet`.
+Check the question with the alert locator and each answer by its title.
+
+[source,scheme]
+----
+(expect-accessible (alert "Reset the count?") :role window :label "alert")
+(expect-accessible (within (alert "Reset the count?") (button "Reset"))
+  :role button :label "Reset")
+----
+
+[cols="1,3",options="header"]
+|===
+| Step | Does
+
+| `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
+| `(context-menu LOC "Rename")` | runs a context menu item by title, for example `(context-menu (list-row "Ada") "Rename")`. Use `within` to scope the row to a particular list
+| `(menu-button LOC "By Date")` | runs a pull-down menu item by title, for example `(menu-button (menu-button "Sort") "By Date")`
+| `(menu-item "Rename")` | chooses from the menu that a `context-menu` or `menu-button` step without a title left open
+| `(toolbar-menu LOC "By City")` | chooses a direct entry by title, for example `(toolbar-menu (toolbar-item "Sort") "By City")`. A disabled or missing choice fails the step
+| `(click LOC)` | clicks the button, toolbar button or link, or toggles a checkbox. A disabled control fails the step
+| `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor. For an editable label, first use `focus` or Return to open the editor. Then `fill` changes only the draft
+| `(type LOC "text")` | focuses the control and inserts text at the caret or replaces the selection. In a token field this edits the draft and requests completions
+| `(edit LOC "text")` | opens an editable label, replaces its draft and presses Return. Use `(edit LOC "text" :cancel)` to press Escape instead
+| `(add-token LOC "work")` | asks to append a nonblank token. Use this in place of `fill` for a token field
+| `(remove-token LOC "work")` | asks to remove the first matching token
+| `(move-token LOC "work" 0)` | asks to move the first matching token to a zero-based position in the resulting list
+| `(select-text LOC START END)` | sets a selection in Unicode scalars from offset zero. Equal offsets place the caret.
+| `(compose LOC "text")` | starts or updates marked text. Use `""` to cancel it and restore the selection, applying any deferred app update.
+| `(commit LOC "text")` | replaces the marked text with the committed text
+| `(clear (search-field "Search contacts"))` | activates the search field's clear action. Clearing a nonempty query sends one empty edit. Clearing an empty field sends none
+| `(submit LOC)` | submits the form from a text field or token field, or presses Return in the search field of a toolbar
+| `(toggle LOC)` | toggles the checkbox, switch or disclosure triangle. A disabled control fails the step
+| `(choose LOC "title")` | chooses an item in a dropdown, segmented control or radio group, a suggestion in a combo box or a completion in a token field. For example, `(choose (combo-box "City") "Paris")`
+| `(choose "title")` | chooses by title when exactly one dropdown or segmented control offers it. A radio group, combo box or token field always needs its locator.
+| `(expand LOC)`, `(collapse LOC)` | request that the app open or close an outline row. A leaf or a row already in the requested state sends nothing. The app can decline
+| `(select LOC)` | requests one tile or replacement with one row, and gives the list the focus as a click does. Use `(list-row "text")` or `(list-row K)`, counting from one. Section headers count as rows and can be located by text. Selecting one fails with `section headers cannot be selected`
+| `(select (within (outline "Files") (outline-row "Project")))` | select a tree entry. `activate` also accepts an outline row
+| `(select LOC :command)` | toggles a row in a list with multiple selection
+| `(select LOC :shift)` | requests the range from the anchor to this row. The list sends it as one event at any size
+| `(at-once STEP STEP …)` | gives two or more steps without waiting for the app between them, as a person who is faster than it does. The steps can be `hover`, `click`, `press`, `select`, `select-all`, `deselect`, `activate`, `type`, `fill`, `drag`, `wheel` and `pinch`. The spec waits as usual before the first and after the last
+| `(select-all)` | sends Edit > Select All to the list with the focus in the active window or sheet, including an empty list. The step fails if no list has the focus, or if the list has no multiple selection. Select a row first, or press into the list with `(focus (list 1))`
+| `(select LOC :while STEP)` | gives the list the focus, presses its row with the mouse, does STEP while the button is down, and lets go. It shows what a click means when the rows change in the meantime. STEP is what the app does by itself: `tick-interval`, `fire-timer`, `advance-time` or `await-work`
+| `(activate LOC)` | activates a held list row or tile, as a double-click does
+| `(deselect)` | requests that the list, outline or tile grid with the focus in the active window or sheet clear its selection. The step fails if none has the focus
+| `(slide LOC VALUE)` | moves the slider or editable level indicator LOC finds to that whole value, as a drag ending there would
+| `(increment LOC), (decrement LOC)` | steps the stepper LOC finds and respects its range and end behaviour. An editable level moves by one, and a slider as an arrow key moves it. A disabled or read-only control fails the step
+| `(set-date LOC (date 2028 2 29))` | edits the enabled date picker, clamping a valid date to the current range before sending the change
+| `(set-time LOC (time 9 15))` | edits the enabled time picker at its configured precision. A fourth item supplies seconds, as in `(time 9 15 20)`
+| `(pick LOC "ff9500")` | sends a colour change to the enabled colour well LOC finds without opening the colour panel. Use exactly six ASCII hex digits in either case.
+| `(press-column "KEY")` | presses that column's header on the one list with columns in the active window or sheet. The step fails if two lists have columns, and names them. A sortable header requests ascending order first and the opposite direction on a repeated press. An unsortable header leaves the order unchanged.
+| `(move-column "KEY" INDEX)` | moves the named column to a zero-based displayed index, as a header drag does. The active window or sheet must have one list with columns, and it must be reorderable.
+| `(drag (surface "label") X0 Y0 X1 Y1), (drag (surface "label") X0 Y0 X1 Y1 MOVES)` | presses the main button on a drawing surface, moves along a line in one movement or in MOVES, and lets go. The places are whole points from the surface's top left corner, and the last can be outside it. A drag that ends where it began is a click. The step fails if something covers the surface where the press is
+| `(wheel (surface "label") X Y DX DY)` | scrolls with two fingers on a trackpad, with the pointer at `X`, `Y`. A positive `DX` takes the picture to the right, and a positive `DY` takes it down. With `:lines` it is a wheel with notches, and with `:flick` it is what follows when the fingers of the scroll before it have left the trackpad
+| `(pinch (surface "label") X Y PERCENT)` | pinches at that place. 200 makes the picture twice as large
+| `(drag-divider LOC POINTS)` | drags the divider to an absolute position in whole points from the primary edge. A drag beyond an edge can request collapse when the split handles it. Otherwise the pane sizes clamp to the available space.
+| `(drag-row ROW (before ROW))`, `(drag-row ROW last)`, `(drag-row ROW (last LIST))` | drags a row above another one, to the end of its list, or to the end of the list LIST finds, which can be empty. All the selected rows that its list shows go with it if it is one of them. The step checks whether the lists allow the drag, and then sends what they send where it begins and ends. It tests neither what they answer AppKit on the way nor how AppKit follows the pointer. It fails if the row can't be dragged, or if the other list doesn't take it (xref:lists.adoc#keep-the-users-order[Keep the user's order]).
+| `(drag-out LOC)` | drags a list row or something in a `Ui.drag_source` out of the app, and somebody takes it there and waits for the file. It goes into the folder of `save-file-at`, under the name that the drag has. Follow it with `(await-work)`. With `:cancel` nobody takes the drag. The step starts no real drag, so it doesn't test which programs take the file
+| `(scroll LOC ROW), (scroll ROW)` | scrolls the list, outline or tile grid LOC finds to that position, numbered from 0. The short form picks the first list, or the first outline or tile grid if there are no lists.
+| `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll`, or the page of its window, sheet or popover if it is in none, while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
+| `(focus LOC)` | makes the control the window's first responder and brings it into view
+| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers `ctrl, opt, shift, cmd` appear in any order. `alt` is an alias for `opt`. An unknown modifier or key name fails when the spec is read. Use `:heard true` to check that an app menu item ran or a key handler prevented native delivery. Use `:heard false` when neither occurred. Neither works while the key waits behind a click whose row has not loaded, so use `(await-work)` first. The key types what it types on a US keyboard, except with Option: then it types its plain character, because the characters that Option gives, such as `å`, depend on the keyboard layout. A key that nothing takes makes no sound. A key that would run a standard menu item outside the app, open the Character Viewer or open Look Up fails the step
+| `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The step fails if the control is in a row or tile that is not drawn, so scroll to it first. It also fails for files that a person could not choose in the button's panel: a file that no filter takes, judged by its ending alone, or several files without `MultipleFiles`. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory. End the step with `:times N` to give the paths `N` times over, for a large selection, or with `:times size` for as many times as the size of the run (xref:specs.adoc#growth[Growth]).
+| `(files "path" …)` while a files panel is open
+| chooses these files in the panel that `Files.pick_files` or a click on a file button opened in the active window, or in the only one. The step fails for files that the panel would refuse, as for a file button. Without an open panel it goes to the only file button or drop zone, so it does not show that a command opened one. `cancel-files` does
+| `(folder "path")` | chooses this folder in the panel that `Files.pick_folder` opened, and fails when none is open. The path is relative to the app's directory. End the step with `:times N` or `:times size` to choose a folder that holds each thing in this one `N` times, with `N` up to 100,000. The copies of `a.txt` are named `1 a.txt`, `2 a.txt` and so on. End it with `:odd` to choose a copy of the folder that also has `link`, a symbolic link to the folder itself, and `closed`, a folder that nobody can read, because a repository can keep neither
+| `(cancel-files)` | closes the panel for files or a folder without a choice, as its Cancel button does, and fails when none is open
+| `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds, which must be drawn as for `files`. A path can lead to a folder. The short form needs exactly one drop zone. `:times` works as in `files`. A path can also be `(promise "path")`: a file that the other app has promised, such as an attachment in Mail, and writes only after the drop
+| `(deliver-promise "path" …)` | the other app writes the oldest file that it promised under each path and has not sent yet. The app gets a drop once all of its files are there. `:times` works as in `files`
+| `(fail-promise "path" …)` | the other app can't write that file, so it counts in `refused`
+| `(stop-drop), (stop-drop LOC)` | waits until the drop zone shows its Stop button, half a second after the drop, and presses it. The app gets the files that have come. The short form needs exactly one drop zone. The step fails when no drop is on its way there
+| `(open-url "scheme:…")` | has macOS ask the running app to open this link. `macos.json` must declare the scheme, because otherwise nobody could follow it
+| `(open-files "path" …)` | has macOS ask the running app to open these files, as from Finder. `macos.json` must declare `document_types`. `:times` works as in `files`. Folders and missing files arrive in `refused`
+| `(scratch-file "path")` | copies a fixture to a temporary directory of this run. From then on `files` and `drop` give the copy in place of the fixture at that path, so the spec can change it
+| `(rename-scratch "path" "new name")` | renames the copy, as the user might in Finder while the app holds it
+| `(rewrite-scratch "path" "text")` | replaces the copy's contents in place, as an editor that keeps the file does
+| `(fail-store "key" disk-full)` | makes every later `Files.store` of that key fail with `DiskFull`. Use `unavailable` for `Unavailable`, and `none` to let it work again
+| `(save-file-at "name")` | answers the save panel that `Files.save_file` opened: saves the file under that name in a temporary directory of this run. The app gets the file, or the reason that the disk refused it. Follow it with `(await-work)`
+| `(cancel-save-file)` | closes the save panel without saving, as its Cancel button does
+| `(fail-save-file disk-full)` | answers the save panel, and the disk then fails with `DiskFull`. Use `access-denied` for `AccessDenied` and `unavailable` for `Unavailable`
+| `(print-to-pdf)` | answers the print panel that `Print.show` opened: draws the pages as Print does, into a PDF in memory. The paper is `letter`, or `(print-to-pdf :paper a4)`. Nothing goes to a printer, and the pages have no header or footer. Follow it with `(await-work)`, which makes the pages. The steps before that see the app while it prints
+| `(cancel-print)` | closes the print panel, as its Cancel button does
+| `(fail-print)` | closes the print panel, and macOS then can't print, which answers `NotPrinted`
+| `(answer-notifications allowed)` | answers the dialog in which macOS asks whether the app may post notifications. Use `denied` for a No, and `later` for closing it without a choice. The step fails when the app has not asked
+| `(notifications allowed)` | the person leaves the app and changes the permission in System Settings. Use `denied` for turning it off. Coming back to the app is `(activate-window LOC)`
+| `(click-notification "tag")` | clicks a notification that is shown, which takes it away. The step fails when none with this tag is. `(click-notification "tag" "button")` presses the button with this `id` and leaves the notification there. It fails when the notification has no such button
+| `(clipboard-busy)` | makes the clipboard refuse the next copy, which answers `Unavailable`. The clipboard of a spec is its own, starts empty and never touches the person's
+| `(copy-files "path" …)` | copies files as Finder does, to the clipboard of the spec. `(press "cmd+v")` then pastes them for `Ui.paste_files`. `:times` works as in `files`
+| `(copy-other-text "text")` | copies a text as another app does, to the clipboard of the spec. `(press "cmd+v")` then pastes it for `Ui.paste_text`. With `:times N` or `:times size` the text stands there that many times over
+| `(copy-pictures "path" …)` | copies the pictures in these files as another app does, to the clipboard of the spec. A `.png`, `.jpg` or `.tiff` file is copied in its own form. End the step with `:text "text"` to put a text beside the first one, as a spreadsheet does. `:times` comes before it and works as in `files`
+| `(fail-open)` | makes the next `Workspace.open_url` or `Workspace.open_file` answer `NotOpened`. No spec ever opens another app, a browser or Finder
+| `(close-quick-look)` | closes the Quick Look panel, as the person does. It fails when none is open
+| `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
+| `(hover (surface "label") X Y)` | moves the pointer to that place of a surface with `on_hover`, in points from its top-left corner
+| `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
+| `(leave)` | moves the pointer out of whichever window or sheet it last entered
+| `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in the active window in `MOVES` steps, one every `MS`. The next step follows the last move.
+| `(stats), (phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
+| `(screenshot "name")` | saves a picture of the window as `.macos/specs/<spec>/name.png` and reports the path. The window looks active, with its title bar, toolbar, sheet and popovers
+| `(screenshot "name" :inactive)` | saves a picture of the window as it looks behind the window of another app
+| `(window)` | prints `window <number> id <id>` on standard error for each live document window. Use the native number with `screencapture -l<number>`. The host assigns each new window an increasing ID, including new windows created on reload.
+| `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were. `(prefers-reduced-motion: reduce)` needs no declaration, because `Ambient` surfaces follow it too
+| `(set-region "de-DE")` | changes the user's region, as a person does in System Settings. The pickers follow at once. The app reads it with its next `Engine.environment({})`
+| `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
+| `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]). Later steps drive the fresh engine and view tree. While a print panel is open, the reload comes after the step that answers it. Apps using `Ui.windows` mount fresh windows.
+|===
+
+A screenshot name has 1 to 64 ASCII letters, digits, hyphens or underscores.
+The name `failure` is reserved. Screenshot names in a spec must be unique.
+The reserved name and uniqueness are checked without regard to case.
+
+Picker steps use whole numbers for date and time fields. The spec parser
+checks months 1–12, days 1–31, hours 0–23, and minutes and seconds 0–59.
+The host checks the exact Gregorian date and fails the step for an
+impossible date such as 2027-02-29. A picker value in a dump shows the
+effective date or time, for example `(date-picker "Due date" :date 2028-02-29)`
+or `(time-picker "Remind at" :time 09:15 :enabled #f)`.
+
+Use screenshot steps in `(test …)` specs. The demo recorder captures its own frames, which show the active window.
+
+The pointer steps drive the same hit test the mouse does, and a driven run
+ignores the real mouse, so where your pointer happens to be never changes a
+run. A spec ends after its last step, through the same teardown as quitting.
+
+[#what-a-screenshot-shows]
+=== What a screenshot shows
+
+A screenshot is drawn without a window on the screen, and needs no permission to record the
+screen. The app doesn't hear of it: the window becomes neither active nor inactive for the app.
+To see the other colour scheme, run the spec with `ROC_APPEARANCE=dark` or `ROC_APPEARANCE=light`, or have
+the app choose the window's scheme.
+AppKit shows a few things only on a screen, and the picture has these instead:
+
+* A material, such as that of a sidebar or `Material(HudWindow)`, is one flat colour, because nothing is
+  behind the window.
+* A sheet stands in the middle under the title bar, and a popover on its side of the anchor.
+  Each has a thin line around it, and no shadow or arrow. A popover isn't moved to stay on the screen. The
+  picture grows when one reaches past the window.
+* Alerts, file and print panels, open menus, tooltips and focus rings are not in the picture.
+* The picture has square corners, filled around the round ones of the window.
+
+[#expectations]
+== Expectations
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-text LOC "text")` | the one thing LOC finds shows exactly that text: a button, checkbox, disclosure or group box title, a field's value (except a secure field), the chosen label in a dropdown, segmented control or radio group, a slider's, stepper's or level indicator's integer value, a colour well's six lowercase hex digits, a bar's or spinner's `idle`, `busy` or exact count pair such as `3/8`, or a text
+| `(expect-exit)` | the app exited cleanly by the final step. Use it only as the final step. A crash, an earlier exit or a window that stays open fails the spec.
+| `(expect-visible LOC)` | LOC finds exactly one thing, and a person could see it if no other app's window covered it. Its view must be on a window, not hidden, and at least partly inside the visible area, and the window must not be a tab behind another. To check the text of a tab behind, use `expect-text`
+| `(expect-absent LOC)` | LOC finds nothing
+| `(expect-tokens LOC "family" "work")` | the committed tokens match in order. Omit the strings to expect an empty list
+| `(expect-completions LOC "work" "workshop")` | the offered completions match in order, including an empty list when no strings follow the locator
+| `(expect-window LOC visible)` | the window is on the screen, in the Dock or a tab. Use `hidden` for one that the app hides. `(expect-window visible)` is for the only window
+| `(expect-date LOC (date 2028 2 29))` | the date picker displays this Gregorian date
+| `(expect-time LOC (time 9 15))` | the time picker displays this time. Omitted seconds mean zero
+| `(expect-split LOC :primary 220)` | the primary pane is 220 points wide for a side-by-side split or 220 points tall for a stacked split
+| `(expect-split LOC :collapsed first)` | the first pane is hidden. Use `second` for the second pane or `expanded` for both panes visible.
+| `(expect-checked LOC STATE)` | `true` or `false` for a checkbox, switch or disclosure. An aggregate checkbox can also show `mixed`
+| `(expect-disabled LOC true)` | the control is disabled (`false`: enabled)
+| `(expect-sort "KEY" ascending)` | checks the native arrow of the one list with columns by column key and direction. Use `descending` for the reverse order and `(expect-sort "")` for no arrow.
+| `(expect-expanded LOC true)` | the outline row is open in AppKit. Use `false` for a closed branch or a leaf
+| `(expect-selected LOC true)` | AppKit has selected the row or tile (`false` checks that it is unselected)
+| `(expect-text-range LOC START END)` | the focused editor's selection begins and ends at these Unicode scalar offsets
+| `(expect-focused LOC)` | the control owns keyboard focus, including a text field's field editor
+| `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
+| `(expect-aligned LOC LOC …)` | the views begin at one leading edge of their window, such as the titles in a sidebar. It compares their frames exactly, not the drawn letters, and from the right in a right-to-left layout. Supply at least two locators. All views must be in one window, and a person must be able to see each, as for `expect-visible`
+| `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
+| `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
+| `(expect-handles :file N :connection N :process N :database N :rows N :kept N :folder N :listing N :place N)` | the page and its workers hold this many open files and builders, TCP connections, programs, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], folders or listings of a folder, together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
+| `(expect-no-saved-file "name")` | no file was saved or dragged out under that name
+| `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
+| `(expect-no-stored-file "key")` | nothing is stored under the key
+| `(expect-notification "tag" "title" "body")` | macOS shows this notification of the app. The notifications of a spec are its own, and nobody sees them
+| `(expect-waiting-notification "tag" "title" "body" (date YEAR MONTH DAY) (time HOUR MINUTE [SECOND]))` | this one waits for its time. It is shown once `advance-time` has reached it
+| `(expect-no-notification "tag")` | none with this tag is shown or waits
+| `(expect-clipboard "text")` | the clipboard holds this plain text. A failure also says whether something other than the app changed the clipboard after the app's last copy
+| `(expect-clipboard-types text html)` | the clipboard has just these forms of `text`, `html`, `png` and `files`. Without a form, it has none of them. A TIFF that macOS adds to a PNG doesn't count
+| `(expect-printed "title")` | the last document that was printed has this title. `:pages 2` also compares how many pages it has. Use it only for a document that is short or breaks its pages itself, because the fonts of macOS can change
+| `(expect-page 2 "text" …)` | that page of the last printed document has each of these texts as a whole line of a cell or paragraph
+| `(expect-opened "https://…" "a.txt" …)` | the app opened just these URLs and files in other apps since the last `expect-opened`, in any order. Each counts as often as it was opened. A file is written as its name. Without a string, the app opened nothing
+| `(expect-shown-in-finder "a.txt" …)` | the app showed just the files with these names in Finder since the last `expect-shown-in-finder`, in any order. Without a string, it showed none
+| `(expect-quick-look "a.pdf")` | `Files.quick_look` shows the file with this name now. Without a string, it shows none. No spec opens the panel. The app looks the file up first, so put `(await-work)` after the step that asks
+| `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
+| `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
+| `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window
+| `(expect-accessible LOC :role button :label "Save")` | LOC finds exactly one accessible element whose named properties match
+| `(expect-announcement N "text" :politeness polite)` | announcement number `N` matches the quoted text and priority. Use `assertive` for urgent speech. Omit `:politeness` to expect `polite`.
+| `(expect-announcements N)` | exactly `N` announcements have been emitted in the driven run
+| `(expect-accessibility (window …))` | AppKit exposes this xref:specs.adoc#accessibility-dumps[accessibility tree] for the window
+|===
+
+`expect-workers` names any of the pool's counts. For workers they are `:limit`,
+`:live` and `:started`. For jobs they are `:running, :waiting, :queued`, then
+`:answered, :lost, :stopped` and finally `:timed-out, :dropped`. `:prepared`
+counts the preparations that began, those that failed or were stopped too. A job that finds its state in a worker adds none. `:preempted` counts how often a job
+<<slices-in-a-spec,gave way>> after its slice. The jobs that
+`:waiting` counts are running too. They wait in an effect such as `System.sleep!`.
+`:peak-mib-at-most N` bounds the memory of the job that used the most so far,
+in MiB rounded up, as `memory_limit` counts it. A job that passed its limit counts
+with the size that it asked for.
+
+Use `:label ""` in `expect-accessible` to check for an unnamed control.
+An `expect-accessible` step checks any of `:role, :label, :value, :help`,
+`:enabled` and `:selected`. Write a role by name, labels and help in quotes,
+values as numbers or quoted text, and the enabled and selected states as
+`true` or `false`. A locator for an element AppKit ignores fails if no
+single accessible descendant represents it. A text-area locator reads
+the document text view, and a list locator reads the table inside its
+scroll area.
+
+A driven run records what the host would post for VoiceOver, numbered
+from 1 in the order posted. Use `expect-announcements 0` to check silence.
+`(expect-accessible (toolbar-item "New Note") :role button :label "New Note")`
+reads the control in AppKit's toolbar. A pull-down has role `menu-button`.
+Only visible controls have a position in that accessibility group. The
+page's `expect-tab-order` excludes window chrome, including the toolbar.
+Use `expect-focused` on a page control to check focus across toolbar
+changes and `press` to test a shortcut installed by the menu bar.
+
+`Ui.status_text` is static text to `expect-accessible` and appears as
+`(status-text "…")` in a dump.
+
+The spec sets focus in its own window while the user's key window stays
+as it was. `expect-tab-order` uses the order available with macOS
+Keyboard navigation on, independent of the machine's setting. Use the
+expectation to check Tab order and `focus` to move to a named control.
+`(press "Tab")` and `(press "shift+Tab")` move through that same loop
+and wrap at either end. With no current control they start at the first
+or last stop. In a text area Tab types a tab and Shift-Tab does nothing, and
+`(press "ctrl+Tab")` and `(press "ctrl+shift+Tab")` move on. A key handler that consumes the press prevents the move.
+`press` uses ANSI key positions and a fixed Shift mapping for printable
+keys. For example, `(press "shift+x")` types `X`, and `(press "cmd+/")`
+delivers the `Slash` key position. The focused control's keymap gets
+first chance. An eligible app-declared menu item gets the next chance
+before document shortcuts. AppKit's responder chain gets plain keys before
+a window shortcut, and text editors get Control keys before a window
+shortcut. A shortcut hears a Control key that the editor has no use for. Use `Space` or a literal space for the space bar.
+A key chooses the first available item in the menu bar that has it, as it
+does for a person. That can be a standard item. When the app answers it with
+`Ui.edit_command`, the app's code runs. Otherwise a `press` that chooses one
+fails and names it, because running it would use the person's clipboard,
+screen or other apps. Choose another key for your command. To test the
+standard item, use `quit`, `close-window` or `set-window-state`. Only Undo,
+Redo, Select All, Find, Show Sidebar and Show Inspector run, on the spec's window.
+
+A `Ui.shortcut` cannot have the key of a standard item that is available when
+the shortcut appears, such as Hide, Quit or Close Window. It can have the key
+of one that its window lacks: a window of a fixed size has no full screen, and
+a sheet does not close. A menu item of the app cannot have the key of any
+standard item, because macOS removes it. A spec of an app that asks for such a
+key fails at its next step, with a sentence that names the key, the command
+and the standard item, until the app changes the key. A spec
+ignores the keys that you chose for menu items in System Settings.
+Use `(files …)` for a file button or a files panel, `(menu-button …)` for a menu button and
+`(choose …)` for a dropdown or a combo box suggestion. Those steps supply the selection without starting
+a live dialog or menu. A focused combo box accepts text through `press`,
+but Up and Down would open the live menu, so use `choose` for those.
+
+[#effects-in-a-spec]
+== Effects
+
+Use `stub-http` to exercise a response without opening a connection.
+xref:connections.adoc#fetch-web-api[Release Explorer] checks a decoded list
+in `examples/release-explorer/tests/specs/loaded.scm`. The raw request and
+cancellation fixtures live in `tests/apps/http`.
+The body of an answer is a file, which a worker job reads, so a step that waits for the job comes after `run-effect`.
+
+A spec holds HTTP requests, timers (`Engine.timer`) and intervals
+(`Engine.interval`) by default and numbers held effects in issue order
+from 1. The virtual clock starts at `(initial-time MS)` (0 by default) and
+moves with `advance-time`. A reload restarts effect numbering and keeps
+the clock.
+
+The host checks xref:services.adoc#grants[grants] before holding a
+request. Every HTTP request takes a number. A denied request stays
+`denied` and a request sent to the network is marked `live`. Neither can
+consume a stub or run through `run-effect`. This keeps later effect
+numbers stable when the HTTP grant changes. Timers and intervals using
+the real clock take no number. A step for a service the app did not grant fails with
+a message such as `stub-http needs Grants.http in the app's grants`.
+
+Worker jobs, file operations and audio loads run for real. `(await-work)`
+waits for these requests and their callbacks, including work the callbacks
+start. Held effects stay available for later steps. Use `(worker-pool 1)`
+to finish worker jobs in the order they started. To exercise cancellation
+or supersede a job before the app receives its answer, put
+`(hold-answers)` before starting the job. It also holds the digests that
+`Engine.sha256` asks for. An app that starts jobs
+when it mounts can have their answers before the first step, so hold those
+in xref:specs.adoc#setup[the setup]. A spec that counts cancelled jobs
+without a hold depends on the speed of the Mac, unless its jobs can't end by
+themselves. Workers still execute the
+jobs. A held answer keeps no worker busy, and its job can't time out any more. The
+app can still cancel it. A stream's job sends until it has the most that can be
+unread, and waits. The next `(await-work)` without a number waits until every job has
+ended, or is a stream's that has no more room or sleeps by the held clock. It then gives the app the held answers, and what each open stream has sent, in the
+order in which the app asked for them, because which job ends first depends on the
+Mac. With an `(await-work)` between two actions, the app has the answers to the first
+before it asks for more.
+
+The answers that `(await-work)` gives together share a turn, as answers that arrive
+together do in the app. The digests of one request come in as few answers as can hold
+them, each in a turn of its own. In a spec every other answer has a turn of its own too. A stream can send more afterwards, and
+`(await-work)` waits for that too.
+
+With a stream open, `(await-work)` ends when nothing more can arrive: the app has all
+that the job sent, and the job sleeps by the spec's clock. When that clock runs,
+with `(live-effects)` or `(live-effects time)`, it waits until the stream has ended.
+`(advance-time MS)` ends the sleep, and the `(await-work)` after it waits until the
+page has what the job sent then.
+Reload discards the old worker pool and its held answers. Storage reads
+answer automatically.
+
+[cols="1,3",options="header"]
+|===
+| Step | Does
+
+| `(stub-http "label" :status 200 :body "…")` | stages the answer the next `run-effect` of an HTTP request gives: a status from 100 to 999 (200 by default), a body, or `:file "path"` for the bytes of a file, `:times N` over if you add it, `:headers (("name" "value") …)`, and with `:url "…"` the URL the request must have. One answer is staged at a time
+| `(fail-http "label" :kind unreachable)` | stages a failure instead. The kinds are `timeout`, `offline`, `name-not-found`, `unreachable`, `connection-lost`, `unknown-issuer`, `expired`, `handshake-failed`, `too-many-redirects`, `too-large`, `disk-full`, `too-many-handles` and `file-unreadable`, for the xref:services.adoc#http-requests[failures of `Engine.http`]. `NotGranted`, `InvalidUrl` and `RefusedHeader` need no step, because the host answers such a request itself. `Unavailable` can't be staged
+| `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
+| `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
+| `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
+| `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
+| `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds. A xref:services.adoc#report-progress[report of how far a job has come] whose interval is over reaches the app, as it was before the step
+| `(advance-time MS :computing N)` | does so while exactly `N` jobs <<slices-in-a-spec,compute without end>>, and then waits until nothing more changes at the new time
+| `(hold-answers)` | delays acceptance of the real answers of worker jobs and digests until the next `(await-work)` without a number. It doesn't hold what a job reports about how far it has come. Before the first action or `await-work` it belongs in the setup
+| `(database-pages "name" N)` | lets the app's database of that name grow to `N` pages from its next statement, so a spec can fill the disk and make room again
+| `(await-work N)` | gives the app the answer of the `N`th open request that `hold-answers` covers, and <<give-one-held-answer,keeps the others held>>. It waits up to 30 seconds for that one
+| `(await-work :computing N)` | waits up to 30 seconds until `N` jobs compute and nothing else changes until the clock moves. Jobs that the pool has not started do not count
+| `(await-work)` | releases held answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks, for handles that close and for messages of workers that are on their way. When that takes longer, the message names what is left
+|===
+
+A delay runs from the time the app issued the effect. Answers use the
+clock's new time. An earlier answer can cancel an effect later in the
+batch. A timer issued during a delivery waits for the next
+`advance-time`, even with a zero delay. Tick held intervals with
+`tick-interval`. The clock and the advance amount must fit in signed
+64-bit milliseconds. The Stopwatch example's
+link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/stopwatch/tests/specs/timer.scm[`timer.scm`]
+advances an interval across its countdown deadline and checks that the
+app cancels it at zero.
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-pending-effects N)` | `N` HTTP requests, timers, worker jobs and file operations are waiting to be answered (intervals are not counted: see `expect-interval`)
+| `(expect-waiting-effects N)` | `N` posts wait until another request ends, because as many are in flight as the program's `max_inflight` allows
+| `(expect-interval MS N)` | `N` intervals of that period are live
+| `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method, :url, :body` and `:timeout` (in milliseconds, 0 for none). An upload has the name and the length of its file, `:file "report.csv"` and `:size 1204`, in place of `:body`
+| `(expect-cancelled N)` | the app cancelled effect `N`
+| `(expect-denied N)` | the host refused effect `N` before holding it
+|===
+
+[source,scheme]
+----
+(test "a refused connection says why"
+  (steps
+    (fill (text-field) "http://127.0.0.1:9/")
+    (click (button "Fetch"))
+    (expect-request 1 :method "GET" :url "http://127.0.0.1:9/")
+    (fail-http "refused" :kind unreachable)
+    (run-effect 1)
+    (expect-visible (text "#1: Unreachable"))
+    (expect-pending-effects 0)))
+----
+
+[#give-one-held-answer]
+=== Give one held answer
+
+To let a later request overtake an earlier one, give one held answer with
+`(await-work N)`:
+
+[source,scheme]
+----
+(hold-answers)
+(fill (text-field) "a")     ; the slow search
+(fill (text-field) "ab")    ; the newer one
+(await-work 2)              ; only the newer one is answered
+(expect-visible (text "Results for ab"))
+(await-work)                ; now the slow one, and the hold ends
+(expect-visible (text "Results for ab"))
+----
+
+`N` counts the open requests of the hold, from 1, in the order in which the app
+asked. Jobs and digests count together. One that is answered or cancelled leaves the
+row, and those after it move up. The step waits for that request alone, until it has
+its answer or its stream has no more room, and gives the app all that it has. A stream
+that sleeps by the held clock is given once no other job can go on. Given again before
+the clock moves, it has nothing new. The others stay held, and so does what the app asks
+for next. When there is no such request, the message lists the open ones with their
+tasks. The step also fails when the app cancels the request during the wait. A `Timeout`
+that `(advance-time …)` brings is never held.
+
+Begin the hold before the app asks. When it asked for work before `(hold-answers)` and
+no `(await-work)` came between, the Mac's speed decides what is still open, so
+`(await-work N)` fails and says so.
+
+`(hold-answers)` doesn't hold the answers of files and storage. If the app starts a job
+or a digest when such an answer comes, its place in the row, or whether it is there
+yet, depends on the Mac. Let the app finish loading with `(await-work)` first, then hold
+and act. If the action itself loads a file, give all the answers together with a plain
+`(await-work)`.
+
+[#job-time]
+=== Worker jobs and time
+
+Worker jobs compute for real, and time passes for them only by `(advance-time …)`:
+`System.sleep!`, a task's `timeout` and the 10 seconds after which `Sqlite`
+answers `StillBusy` never end because the Mac is slow. One step is one
+jump, so a job that sleeps twice needs two. `(await-work)` fails at once when
+only sleeping jobs are left. A job that computes without end never lets
+`(advance-time MS)` move the clock, so say how many do with `:computing`.
+
+The wall clock and the marks that a job reads through `System` are the virtual
+clock too. Each read moves the job's own time on by a microsecond, so a loop
+that reads until time has passed still ends. A job's random bytes follow from
+what asked for it, which is the answers that share a turn, or else input or the
+start, from its place among what that asked for, and from how many bytes it has
+drawn. They are not secret.
+
+So every run reads the same for the jobs that input or the start asks for, and
+for those that one answer or one stream asks for, however the jobs overlap. Two
+things can differ. A job that is asked for after an answer or an update never
+starts before the time of what the page already has, so where overlapping jobs
+answer, or a stream sends several updates without a sleep between them, its time
+depends on which arrived last or on how the updates fell into turns. A job that
+the page asks for only once several have answered is asked for by whichever
+answers last, so its random bytes differ too, such as the id in a report on two
+scans. A spec that needs such a job to read the same holds the answers with
+`(hold-answers)`, which gives what it holds in one turn. That covers what
+a stream sent before the release, so a spec holds again for what it sends
+afterwards.
+
+[#slices-in-a-spec]
+==== Jobs that compute without end
+
+A job that is not done after xref:architecture-services.adoc#slices[a slice of 10 ms] lets
+short ones run. A slice ends by the spec's clock, so a job stays in its slice until the
+clock moves, however slow the Mac is. With jobs that compute until they are
+cancelled, a spec shows step by step what happens. On a pool of one, with two such jobs and then a short one:
+
+[source,scheme]
+----
+(await-work :computing 1)                     ; the first computes, the others wait
+(advance-time 10 :computing 1)                ; its slice is over, so the second starts
+(await-work :computing 2)
+(advance-time 10 :computing 2)                ; and now the short one passes it
+(await-work :computing 2)
+(expect-workers :answered 1 :preempted 1)
+----
+
+`:computing N` counts jobs that have started and neither wait nor have ended, on a thread or
+in line for one. Count only jobs that cannot end by themselves. When one of them
+answers during the step, it fails, because the number was then right only by luck. When one jump passes
+both a slice and a timeout, it is open whether the job gave way first, so use two. Begin such a spec with
+`(require-slices)`, because jobs do not give way on every Mac.
+
+`(live-effects)` and `(live-effects time)` give jobs the system's clocks, and
+`(live-effects)` and `(live-effects entropy)` the system's random bytes.
+
+[#work-metrics]
+== Work metrics
+
+The engine counts the work each turn does, and returns the counts with it.
+`(mark-metrics)` notes them, and each later
+`(expect-metric-delta METRIC N)` expects a metric to have changed by
+exactly `N` since, `(expect-metric-delta-at-most METRIC N)` by at most
+`N`. Expect structural work exactly, since it is what the window shows, and
+bound incidental work, such as how many of the app's functions ran, with
+`-at-most`, so that a faster engine does not fail the spec. With no mark
+before it, a change is measured from the window's mount. A reload starts the
+counts again, so mark after it.
+
+[source,scheme]
+----
+(test "a click writes one text"
+  (steps
+    (mark-metrics)
+    (click (button "Increase"))
+    (expect-metric-delta set_text 1)
+    (expect-metric-delta create_element 0)
+    (expect-metric-delta-at-most derived_calls_into_roc 2)))
+----
+
+The metrics are roc-signals': `rows_created, branches_filled`,
+`rows_removed, rows_reused`,
+`rows_updated, rows_moved, create_element, set_text`, `set_value`,
+`set_checked, bind_event, registrations_released`, `service_commands`,
+`patches_emitted, derived_calls_into_roc`, `scopes_created`,
+`scopes_disposed, dirty_source_roots, each_key_hashes`,
+`each_key_compares`, `turns`, the effect counts `effects_issued`,
+`effects_delivered, effects_stale, effects_refused`,
+`effects_cancelled, effects_reparented`, `effects_skipped` and
+`effects_progress, view_transitions, startup`, `startup_ack`,
+`startup_complete`, and `opportunity_commands`, `opportunity_requested`,
+`opportunity_cancelled`, `opportunity_delivered` and `opportunity_stale`.
+`effects_issued` counts requests sent to services (`SERVICE_FX`).
+`service_commands` counts commands that need no answer (`SERVICE_CMD`).
+`branches_filled` counts the branches of rows, from `Engine.when` and
+`Engine.switch`, that were filled in from the template their list keeps.
+`derived_calls_into_roc` counts signal reads made to propagate changes.
+The roc-signals testing guide describes the other counters.
+
+[#native-work]
+=== Native work
+
+`(expect-work (COUNTER BOUND N) …)` bounds the native work of the
+previous action across all windows and sheets, including any it opens
+or closes. It takes one or more clauses. Use `<=` for at most, `=`
+for exactly, or `>=` for at least, with an unsigned 64-bit count.
+
+[source,scheme]
+----
+(click (button "Increase"))
+(expect-work (view-create = 0) (attr-apply <= 2) (window-resize = 0))
+----
+
+See the xref:captures.adoc#capture-sync-work[native counter table] for
+the available counter names.
+
+Asserting before the first action measures the mount. Successive assertions
+measure the same action. Put `(await-work)` between the action and the
+assertion to include the work done when its pending jobs or file operations
+complete. Each action starts a fresh native count. The engine metrics
+above still use `(mark-metrics)`.
+
+A failure names the action, the bound, the observed count and every
+counter that moved.
+
+[source,text]
+----
+expected view-create = 0 for (click (button "Increase")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
+----
+
+[#request-work]
+=== Work of requests
+
+`expect-work` also bounds what the action's requests did: `file-open`,
+`entry-scan`, `file-read`, `file-read-bytes`, `update-sent`, `update-given`, `update-wait`,
+`progress-made`, `progress-given`, `database-step`, `database-prepare`,
+`database-row`, `tcp-receive`, `tcp-receive-bytes`, `tcp-send`, `tcp-send-bytes`,
+`line-copy-bytes`, `line-search-bytes`, `print-word`, `print-page` and `main-wake`. Work counts
+when the main thread hears of it, with an answer, an update or the end of the
+request, for the action that is running then. What another thread has done for a
+request that has yet to answer is in no action, because that would depend on how
+fast it is. A cancel, each update of a stream and each report of how far a job
+has come bring all that was done by then, which depends on the Mac. So an action answers for what an earlier one
+left running, and for what was heard of between the last assertion and the
+action itself. When the spec ends, the tool checks the last assertions again,
+with what requests did since. That includes a request that has yet to answer.
+Put `(await-work)` before the assertion, and all of the work is in it. A file
+read that was cancelled is part of what `(await-work)` waits for, until the call
+to the system has returned.
+
+[source,scheme]
+----
+(click (button "Inspect"))
+(await-work)
+(expect-work (file-open = 0) (file-read-bytes <= 42))
+----
+
+xref:specs.adoc#growth[`expect-growth`] judges them too. A recording keeps the
+counts as they were at that step, so the spec fails when requests go on after
+the last one.
+
+[#growth]
+=== Growth
+
+A cost that looks harmless at one size can still grow too fast. Run a spec
+at three sizes and say what each action's cost may depend on.
+
+[source,scheme]
+----
+(test "contacts"
+  (setup (sizes "contact-count" 100 400 1600))
+  (steps
+    (select (list-row 3))
+    (expect-growth constant)
+    (click (button "Select All"))
+    (expect-growth linear)))
+----
+
+`(sizes "key" SMALL MEDIUM LARGE)` runs the spec once at each size, and puts
+the size in local storage under `key` before the app starts. The app reads it
+as it reads any stored value and prepares that much data. Each size is at
+least double the one before. Four times apart shows growth well. A list
+doubles its room when it is full, so choose sizes that sit alike between two
+doublings, such as 8, 32 and 128. With 8, 24 and 72, the last size is just past
+a doubling, and work in proportion looks steeper than it is. A list of more than
+4 KB takes half as much room again instead, and so asks for more bytes for each
+item. When a trace shows a list that passes 4 KB between two sizes, move the sizes. A list can also
+start with room for many items. More items then cost it no bytes until the room
+is full. When bytes read as growth, record larger sizes too. If each added item
+costs the same there, start with a size that fills the room. The runs
+are named `contacts@100`, `contacts@400` and `contacts@1600`, so do not end a
+spec's own filename with `@` and a number. A step gives that many files with
+`:times size`. `--update` leaves the trees of these specs as
+they are, because a tree from one size would not hold at another. It lowers an
+allocation bound to the highest count of the three.
+
+A spec with `sizes` has at least one `expect-growth`, and the other way round.
+Either alone is refused.
+
+`(expect-growth constant)` belongs after an action that changes a fixed
+amount, such as one row. `(expect-growth linear)` belongs after an action that
+must reach all the data. Like `expect-work`, each covers the action before
+it, and before the first action it covers the mount. Declare what the action
+should cost, even when it costs more today.
+
+Some counts depend on how the threads happen to run. Updates that come close
+together share a wake of the main thread, for example, so `main-wake` differs
+between two runs of the same spec, and how it grows says little. So does
+`constraint-pass` when a step makes two turns, because AppKit sometimes draws the window in between.
+Give such a count the most that the design allows, at every size in a `constant` step, and for
+each of the size in a `linear` one:
+
+[source,scheme]
+----
+(expect-growth constant (constraint-pass <= 260))
+(expect-growth linear (main-wake <= 2 :times size))
+----
+
+The count then fails when it is above that at any of the three sizes, and its
+growth isn't judged. The other counts of the step are still judged as it declares.
+Only `main-wake`, `tcp-receive` and `line-copy-bytes` take such a limit, and `constraint-pass` in a
+`constant` step, because every other count depends on the work alone. How often a job asks for bytes, and how
+often a line read moves them, depends on how many have come by then. These counts
+can't have a limit on their growth in the same step.
+Take the number from what can cause the work, and not from what a run counted.
+
+Growth is judged from recordings, so run `roc run macos test --observe`.
+Without recordings the runs still check everything else, and the tool says
+that growth was not judged. A failure names the count and its three values.
+
+[source,text]
+----
+tests/specs/contacts.scm:5: (select (list-row 3)) should be constant, but attr-apply went 204, 804, 3204 (growth 0.99, growth step 1)
+----
+
+The judged counts are the native work, the payload bytes, allocations and allocated bytes of the
+turns in the step, and the allocations and allocated bytes of the worker jobs whose answer came in it. See xref:captures.adoc#growth[How growth is judged].
+
+[#allocations]
+== Allocations
+
+A Roc app's memory is reference counted, and a value nobody else holds is
+updated in place: appending to a list, writing a record's field or a
+table's row reuses the memory it had. A change that makes a value shared,
+such as keeping an old copy around or passing it where it is held, turns
+that in-place update into a copy, which shows up as allocations and nothing
+else: the app still looks the same and is only slower. So the allocations
+a step makes are worth guarding, the way a test guards what it shows.
+
+While a spec runs, the platform counts the page instance's calls of
+`roc_alloc`, `roc_realloc` and `roc_dealloc`, and the bytes the
+allocations and reallocations asked for. These are the same counts
+reported for page turns in a xref:captures.adoc#capture-allocations[capture],
+which also records worker jobs. Spec metrics are measured from a
+`(mark-metrics)` (or, with none, from the window's mount):
+
+[cols="1,3",options="header"]
+|===
+| Metric | Counts
+
+| `allocations` | `roc_alloc` calls
+| `reallocations` | `roc_realloc` calls (a list growing past its capacity)
+| `deallocations` | `roc_dealloc` calls
+| `live_allocations` | allocations less deallocations: what is still held
+| `allocated_bytes` | the bytes allocations and reallocations asked for
+|===
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-allocations-at-most N)` | at most `N` allocations since the mark
+| `(expect-allocated-bytes-at-most N)` | at most `N` bytes asked for since the mark
+| `(expect-allocations-at-most N :dev M)` | at most `N` in a `speed` build and `M` in a `dev` build. `:dev M` may stand alone, and `expect-allocated-bytes-at-most` takes it too
+| `(expect-no-new-live-allocations)` | no more is held than at the mark: the steps since leave nothing behind
+| `(expect-metric-delta-at-most allocations N)` | the same as the first, and so for every metric above
+|===
+
+[source,scheme]
+----
+(test "work"
+  (steps
+    (mark-metrics)
+    (click (button "Increase"))
+    (expect-allocations-at-most 12)
+    (expect-allocated-bytes-at-most 900)
+    (expect-no-new-live-allocations)))
+----
+
+`test --profile speed` judges the upper bounds on `allocations`,
+`reallocations` and `allocated_bytes`, including the shorthand allocation
+and byte expectations. The `dev` and `size` profiles report those
+measurements, leaving the bounds out of the pass or fail decision. Every
+profile judges the other expectations, including work counters and
+`expect-no-new-live-allocations`.
+
+. *Measure.* `roc run macos test --profile speed --metrics` prints the
+  profile and each metric step's allocation counts and changed work
+  counters since its mark. It also prints totals since mount and skips
+  judging the specs.
+. *Set a bound.* Write `(expect-allocations-at-most N)` with what it
+  measured, after the steps you care about, such as a click or a tick.
+. *Leave it alone.* A bound is there to catch a regression. A run that exceeds
+  it fails and reports what it measured. A count that falls a little needs no
+  new bound.
+. *Tighten a loose bound.* A bound of more than twice
+  the count is out of date and would hide a real increase. `test` lists each one
+  with the number to write, and `roc run macos test --profile speed --update`
+  writes them all, alongside the current dumps. Review the diff before you commit
+  it. In a spec with xref:specs.adoc#growth[sizes] the highest count decides. A
+  loose bound never fails a run.
+
+The Roc compiler and profile affect these counts. Measure again when
+changing the compiler and record the bounds with the profile that ships.
+
+[#setup]
+== Setup
+
+[cols="1,3",options="header"]
+|===
+| Setup | Does
+
+| `(worker-pool N)` | at most `N` jobs, from 1 to 31, that compute at once, so a spec runs alike on any machine
+| `(hold-answers)` | holds the answers of worker jobs and digests from before the app mounts, and again from each reload, until the next `(await-work)` without a number
+| `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once. The app must declare the query in its `media`, except for `(prefers-reduced-motion: reduce)`
+| `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
+| `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
+| `(initial-time-zone "Australia/Sydney")` | the time zone of the Mac, by its name in the IANA database (UTC by default)
+| `(initial-region "de-DE")` | how the Mac writes dates, times and numbers: any language and any region that macOS knows (`en-US` by default). For an app in English that a German uses, take `en-DE`
+| `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
+| `(sizes "key" SMALL MEDIUM LARGE)` | runs the spec once at each of three sizes, with the size in local storage (xref:specs.adoc#growth[Growth])
+| `(stored-file "key" "path")` | a copy of the fixture stored under the key at mount, as `Files.store` leaves it
+| `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
+| `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
+| `(database "name" "FILE")` | copies a file, such as a damaged one, to the app's own database of that name, as `Sqlite.open_app_db!` opens it. A link is followed, so the app never writes to the fixture. A reload keeps the database that is there
+| `(database-pages "name" N)` | lets that database grow to `N` pages. A page has 4,096 bytes, unless the file from `(database …)` has another size, and a file never shrinks to `N`. A write that needs more fails as on a full disk, with SQLite's code 13. The step of the same name changes `N`, also for a database that is open
+| `(live-effects)` | runs HTTP requests, timers, intervals, TCP connections, programs and the time of worker jobs for real, and gives jobs the system's random bytes
+| `(live-effects http)` | runs HTTP requests for real and keeps timers and intervals virtual
+| `(live-effects time)` | runs timers, intervals and <<job-time,the time of worker jobs>> on the real clock and keeps HTTP requests held
+| `(live-effects entropy)` | gives jobs the system's random bytes (<<job-time,a job's clocks>>)
+| `(live-effects tcp)` | makes the connections of `Tcp` for real. Without it, one that the grants admit answers `Unavailable(NoFixture)`. Their timeouts are in real time, and `(advance-time …)` waits for the job
+| `(live-effects cmd)` | starts the programs of `Cmd` for real. Without it, one that the grants admit answers `Unavailable(NoFixture)`. The programs use the Mac's own time and files, so run only ones that every Mac has and that change nothing
+| `(open-url "scheme:…")` | has macOS ask the app to open this link when it starts the app. `macos.json` must declare the scheme
+| `(notifications allowed)` | the person allowed the app's notifications earlier. Use `denied` for a No. Without this line they were never asked
+| `(posted-notification "tag" "title" "body")` | macOS shows this notification from an earlier run. With `(date YEAR MONTH DAY) (time HOUR MINUTE [SECOND])` it waits for that time
+| `(click-notification "tag")` | starts the app with a click on a notification, which need not be there. `(click-notification "tag" "button")` starts it with a button, whose `id` nothing checks here. Several of these lines arrive in their order
+| `(open-files "path" …)` | has macOS ask the app to open these files when it starts the app. `macos.json` must declare `document_types`. Several such lines, also with `(open-url …)`, make their requests in order
+| `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
+|===
+
+An `env` entry takes two strings. Each name must be nonempty, contain
+neither `=` nor NUL, and appear at most once. Names match the app's
+declarations exactly. Undeclared names and values larger than 32,768
+UTF-8 bytes are ignored. A spec reads its environment variables solely
+from setup, including after reload.
+
+A reload keeps app changes to local and session storage. Boot facts keep
+using the virtual clock. Live timers and intervals report real wall time.
+
+[#limits]
+== Limits
+
+A limit accepts a freeze in the spec's recording, or a cost that grows too
+fast, until its cause is fixed. `roc run macos test --observe` prints the
+freezes of each recording and fails a spec that has one without a limit. With
+the variable `CI` set, a freeze over its limit only prints until it is over
+twice that limit, because CI Macs are slower. A cost that grows too fast fails
+there as well. The recording keeps the limits, so `observe CAPTURE findings` and
+`observe CAPTURE growth` apply them too.
+
+`limits` comes once in a test, before `steps`:
+
+----
+(test "select a range"
+  (limits
+    (event 4 :whole-turn 40 :fix "OWNER/REPO#12"))
+  (steps …))
+----
+
+[cols="1,3",options="header"]
+|===
+| Part | Meaning
+
+| `event 4` | The turn, as `findings` names it in `place`. The kinds are
+  `mount`, `event`, `handles`, `effect-answer`, `opportunity` and `private`.
+| `:whole-turn 40` | What it accepts, as `findings` names it in `measured`,
+  and the ceiling. The measures are `:engine-and-roc`, `:whole-turn`,
+  `:mount-or-window`, and `:main-thread` for the rest of the turn's tick. The
+  ceiling is the most it may take, as a multiple of its
+  xref:captures.adoc#time-targets[time target]. It must be over 10, where a
+  freeze starts. Give the multiple that the turn takes, without room for a
+  slower Mac, because the judge allows twice the ceiling. One turn can have
+  several measures, each with its ceiling.
+| `:fix "OWNER/REPO#12"` | What will fix it: an issue, a Markdown file, or a
+  section of one, such as `"BUGS.md#slow-rows"`. The cause and the reason to
+  accept it belong there.
+|===
+
+No limit accepts an `input wait`. Make the spec small enough that the app looks at
+input again in time, and let the plan or the issue that fixes the cause say what
+the larger one showed. A count that grows faster than an
+`expect-growth` step declares belongs to that step. Its limit names the step by
+its number among the spec's growth steps, as `observe growth` prints it, and
+gives each count the steepest growth it may have:
+
+----
+(limits
+  (event 4 :whole-turn 25 :fix "OWNER/REPO#12")
+  (growth 2 :command-bytes 1.1 :allocations 1 :fix "OWNER/REPO#12"))
+----
+
+A limit accepts only what it names. When the engine and the rest of a turn both
+freeze, each needs its own. A limit on growth takes a counter that `expect-work` knows,
+`allocations`, `allocated-bytes`, `payload-bytes`, `job-allocations` or
+`job-allocated-bytes`. A freeze over its ceiling
+still has the verdict `fails`, and so does a count that grows faster than its
+ceiling. A limit that nothing needs any more is `unneeded`, so remove it: the
+spec fails when its count no longer grows. A limit on growth is `loose` when its
+ceiling is more than 0.2 above the growth. `test --observe` lists it with the
+ceiling to write. That is advice and fails nothing. A limit whose turn never ran fails
+the spec too. In a spec that runs at three sizes, only the recording of the
+largest has the limits, so the same freeze at a smaller size still fails.
+
+[#judge-a-recording]
+== Judge a recording
+
+`roc run macos test --observe` judges the recording of every spec that passed,
+and the spec fails when its recording does. `observe --judge CAPTURE SPEC`
+judges one again in the same way, and as many pairs of both as you name. Give a
+size of a spec as `list@1000.scm`. When you name all three, it judges how the
+counts grow too, and otherwise it says that it did not. The platform's own check gate uses this command.
+
+[cols="1,3",options="header"]
+|===
+| What fails | When
+
+| Time | A turn or a wait for input freezes, and no <<limits,limit>> accepts it.
+| Work | An update did more native work than what changed needs
+  (xref:captures.adoc#capture-findings[Budget findings]), or a count grows
+  faster than the spec says.
+| Worker jobs | They ended in other ways than <<expect-jobs,`expect-jobs`>>
+  says.
+| The app | It crashed, an `expect` in it failed, or it did not start or shut
+  down cleanly.
+| The recording | It is damaged or lost events, or the steps, the setup or the
+  limits of its spec have changed since.
+|===
+
+[#expect-jobs]
+== Worker jobs that end badly
+
+A test that ends worker jobs in another way than well says how many, once and
+before `steps`:
+
+----
+(expect-jobs :cancelled 1 :timeout 1)
+----
+
+The outcomes are `:lost-crash`, `:lost-memory`, `:failed`, `:timeout` and
+`:cancelled`. The recording keeps the counts in `spec_rules`, and
+<<judge-a-recording,its judge>> compares them with the jobs that ran, so run
+the spec with `--observe`. A job that crashed as expected does not count as a
+crash of the app.
+
+[#surfaces-and-audio]
+== Drawing surfaces and audio
+
+In a spec, display-paced surfaces draw only on `frame` steps, on a clock
+that starts at 0 and moves only when a step moves it, and the synthetic
+sources move only on `step-source`; the same steps draw the same frames on
+any Mac. A spec draws with Core Graphics unless `(renderer metal)` says
+otherwise, and a Mac with no Metal device draws with Core Graphics then too,
+so the pixels a spec probes are the same either way. A surface's shaders
+(xref:ui.adoc#shaders[Shaders]) are the exception: they run only with
+Metal, so a spec that probes them starts `(require-metal) (renderer metal)`,
+and another with `(renderer cg)` checks what the surface draws without them;
+a spec compiles them before its next step, and its dump shows each shaded
+surface's `:shader running`, `failed` or `fallback`. `expect-probe` draws at
+2 pixels a point, whatever the screen, so probe away from the edges of
+shapes. A surface with accessible regions includes `:regions N` in its dump.
+The dump shows each surface with its size, pacing and trail, and the
+last frame's scene: the space it maps from, with the `x`, `y`, `width` and `height` of `Fit`, each figure's points in scene
+units, each text with its colour, size and place, and its anchor, weight, design and greatest width if it has other than the usual, each transform, save and restore, as `(surface "Visualizer, Orb Garden" :width
+428 :height 160 :pacing display :ticking #t (space :fit 0.0 0.0 640.0 160.0 :scale
+0.669 :offset 0.0 26.5) (stroke green 3.0 0.0,20.0 …))`.
+
+With `(audio-clock manual)` in the setup, the playback session (`Audio`)
+renders offline at 48 kHz, never to a speaker, and only `render` moves it,
+so its reports are the same on every run. The WAV files under
+`tests/apps/audio/tests/fixtures/` in the platform checkout come from
+`scripts/audio_fixtures.roc`.
+
+[cols="1,3",options="header"]
+|===
+| Step | Does
+
+| `(frame), (frame MS)` | moves the frame clock on by `MS` milliseconds (a 60 Hz refresh, 16.667, if none), and draws one frame on every display-paced surface
+| `(frame-clock display), (frame-clock manual)` | draws display-paced surfaces at the display's refresh from here on, with the synthetic sources moving with time (for a demo), or back to `frame` steps
+| `(step-source "synthetic.wave"), (step-source "synthetic.level" N)` | moves a synthetic source on by one step (or `N`), an eighth of a cycle
+| `(repaint)` | redraws every surface now, as AppKit may at any time, without a new frame
+| `(set-window-state STATE)` | sets the virtual window to `normal`, `minimized`, `zoomed` or `full-screen`. The app receives the same state changes as on screen. Zoom and full screen use the virtual screen room. A content-sized window that cannot zoom keeps its natural size. The spec stays in its current Space and leaves the Dock alone
+| `(window-size W H)` | requests a content size in points. A `Ui.window` uses the same limits as a native resize and a fixed window keeps its size. The step fails in a window that is zoomed, in full screen or minimized, and when a window with side panes stops at another width than its limits allow. A plain root keeps the request within the screen room
+| `(move-window X Y)` | drags the window's top-left corner to `X` points right and `Y` points down from the virtual screen's top left. Both coordinates are signed 32-bit integers. With `frame: Remember(name)`, moving or resizing the window saves its frame in the spec's local storage. Use `(reload)` to check the restored position and size
+| `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
+| `(renderer metal), (renderer cg), (renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
+| `(require-metal)` | ends the spec here on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can. `test` lists such a spec as not run, and not as passed
+| `(require-slices)` | does the same where jobs do not xref:architecture-services.adoc#slices[give way after a slice], such as on an Intel Mac
+| `(bench-surfaces N)` | draws `N` trail frames offscreen at three sizes with each renderer, then each surface running shaders `N` times at 1600 × 1000, 2560 × 1664 and 2880 × 1800 pixels, and prints the time a frame (the shaders' GPU time alone) on standard error; it measures this Mac, so it is reported and never judged
+| `(render MS)` | with `(audio-clock manual)`, waits for a source that is `Loading`, as `(await-work)` does, and then renders `MS` of output, pausing whenever the measurements fall behind so that every chunk is measured (none dropped, so the same steps measure the same windows on every run), then publishes the status and the newest measurement
+| `(stall-analysis true), (stall-analysis false)` | stops and restarts the worker that measures audio chunks. On the manual clock, restarting drains the buffered chunks before the next step
+| `(require-av-timing)` | ends the spec here, as not run, unless `ROC_AV_TIMING=1`: the steps after it play to the real output and draw at the display's pace (xref:test.adoc#av-sync[Measure audio/visual sync])
+| `(mark-av-timing)` | starts the audio/visual timing report again from now
+|===
+
+[cols="1,3",options="header"]
+|===
+| Expectation | Holds when
+
+| `(expect-probe (surface "label") X Y :r 100 :g 0 :b 0 :a 50)` | the surface shows that colour at that point, in points from its top-left corner, as whole percentages of red, green, blue and opacity; any of the four, each exactly or within `:tolerance N` percentage points (below)
+| `(expect-surfaces :shown 1 :ticking 1 :time "200.0")` | that many surfaces are shown and on the frame clock, and the clock is at that time in milliseconds; any of the three
+| `(expect-audio-status :state "Playing" :position 200 :duration 500 …)` | the transport: `:state` (`Idle, Stopped, Playing, Paused`, `Ended`), `:position` and `:duration` in ms, `:track`, how many times it has `:ended`, and whether the `:analysis` runs
+| `(expect-tone HZ DBFS), (expect-tone HZ silent)` | the `HZ` component of the last render's output is at that level, in whole dBFS (a full-scale sine is 0)
+| `(expect-eq :bypass false :preamp 0 :bands "0 0 0 -12 0 0 0 0 0 0" :volume 100)` | the EQ as it applies: bypass, the preamp and each band's gain in whole dB, and the volume in percent
+| `(expect-snapshot :present true :at "267.0" :rate 44100 :rms -20 :peak -14 :finite true :loudest "7 -20, 18 -20")` | the newest measurement: its time in ms, sample rate, RMS and peak level in dB, whether every value is finite, and its two loudest bands above -60 dB with their levels (`"none"` if no band is); `:present false` when there is none yet
+| `(expect-history :count 5 :bound 32 :first "46.4" :last "139.3" :current true :ordered true :waiting 0 :slots 4 :skipped false)` | the measurements kept: how many of the bound, the first's and last's times (`"-"` when empty), whether all are of the current source position and in order, and the analysis ring's chunks waiting of its slots, and whether older ones were skipped
+| `(expect-sources :waveform "1024 -0.20 0.20" :level "0.67" …)` | what a drawing surface would read now from each `audio.*` source: a series' count, least and greatest value, a number, or `"none"` (the sources are below)
+| `(expect-av-offset :mean-within 30 :p95-within 45 :lead-at-most 15 :matched-at-least 10)` | since the mark, each click heard matched to the flash the busiest display-paced surface showed for it, in milliseconds (positive: the picture trails): the mean offset's size, the 95th percentile and the largest of the offsets' sizes (`:max-within`), how far the earliest flash led its click, and how many clicks had a flash; bounds, not values
+| `(expect-frame-pacing :dropped-at-most 3 :p99-at-most 25)` | that surface's refreshes missed between display-link ticks, frames the GPU was too far behind to draw (`:skipped-at-most`), the 99th percentile of the time between frames presented, in milliseconds, the 99th percentile of the GPU's time a frame (`:gpu-p99-at-most`), and how many frames were drawn (`:frames-at-least`)
+|===
+
+`expect-sources` names any of the sources `:waveform, :left, :right`,
+`:bands, :level, :bass, :mids` and `:treble`.
+
+A spec draws every surface at twice its size in points, whatever the
+display's backing scale, so a probe reads the same pixels on a 1× screen
+as on a Retina one. Probe well inside a shape, not on its edge, where
+smoothing decides the colour. Core Graphics draws the same pixels on every
+Mac, so its probes match exactly; Metal's shaders may round a unit or two
+differently on another GPU, so a shader's probe names a `:tolerance`, such
+as `:tolerance 3`. The named colours (`orange`, `red`, …) are the
+system's, which macOS releases change (macOS 26's orange is not macOS
+15's): probe the channels a test means, such as `:r 100 :a 100` for an
+orange pen, or draw with an explicit colour.
+
+[#the-spec-protocol]
+== The spec protocol
+
+The app reads lowered steps from standard input when started with
+`--spec DIR`. It enters `DIR` before mounting, uses UTC, and reads up to
+1 MiB of UTF-8 steps starting with a `roc-spec 1` line. Each remaining line
+holds one setup instruction or step. Each step keeps its original number
+from the spec. A portable run can have gaps where it omits observations.
+
+When the run can take a screenshot, the tool supplies its directory with `0<TAB>out<TAB>DIR`.
+A run without this setup fails when it reaches a screenshot step.
+`0<TAB>failure-shot` also asks the app to capture on failure and on completion,
+so the tool can keep the image if the run fails judging.
+
+For a xref:test.adoc#record-a-demo[demo recording], `out` must supply an
+absolute directory before `0<TAB>record<TAB>FORMAT<TAB>WIDTH`. Use `gif`
+or `png` and a width from 16 to 3840 pixels. Once the encoder finishes,
+the app reports `@record<TAB>FRAMES<TAB>DURATION` before `@done`. The
+fields count the frames written and their total duration in milliseconds.
+
+In a run writing an observatory capture, `0<TAB>spec-source<TAB>FILE<TAB>TEST`
+names the spec and test. The first measured `metrics` step for an action
+has four fields for the action's line, column, source text and the
+expectation text. Subsequent measurements of the same action supply only
+the expectation text. Fields escape backslashes, tabs and newlines.
+If the excerpts would push the lowered input past 1 MiB, the tool uses
+the shorter `work` verb. Its first measurement may carry line and column
+fields. The host supplies the omission marker for missing text. As the
+input approaches the limit, the tool can omit positions, then omit
+`spec-source`. An unrecorded run measures with a `work` line without fields.
+A `metrics` line without fields reads only the engine's counters.
+
+A `metrics` observation reports the engine's work record and the page
+heap counters used by the recorder. The `stats` step groups the same
+turn and window timings as the recorder by operation and phase. A hover
+can group several turns that share one window update. Its engine and
+apply times are sums across those turns. Both observations work without
+writing a capture.
+
+The app prints one tagged observation per expectation on standard output.
+A successful final `expect-exit` reports the `|clean-exit` observation
+and `@done`. A lifecycle exit before any other pending step leaves the run
+incomplete.
+For example, `@3 obs` starts an observation and `|count 1` and `|text 2`
+are two of its lines. A `metrics` observation marks native work as
+available with `|native-work`, followed by a `|step NAME COUNT` line for
+each native counter that moved. A dump prints
+one node per line. A saved screenshot
+reports `|screenshot WIDTH HEIGHT` in backing pixels. The app's absolute
+directory is written as `<app>` in diagnostics and view observations.
+Announcement observations preserve the exact quoted message, including
+any app path. A window dump containing that directory
+uses `_` for width and height since the length of the path can affect its
+size.
+
+The app writes the output of each step before the next one starts, and exits
+0 after `@done`. When a step cannot run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
+prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
+Before `@done`, `@late` and its `|step NAME COUNT` lines give what requests did
+after the last measurement.
+`roc run macos test` compares the observations with the spec's expectations.
+The app's own output, such as `dbg`, goes to standard error. When a signal
+ends the app, that is also where it names the function and the thread
+(xref:architecture.adoc#signals[When a signal ends the app]).

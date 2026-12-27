@@ -1,0 +1,345 @@
+= Run timers, workers and other programs
+:form: how-to
+:audience: author
+
+Use a timer to keep time while the app handles other events. Use a worker
+when your app needs to keep handling clicks and keystrokes while it
+computes a result.
+
+[specs="examples/stopwatch/tests/specs/timer.scm"]
+[#run-on-a-timer]
+== Run something on a timer
+
+Open `examples/stopwatch`. Use *Lap* while the stopwatch is running to
+compare splits. The list shows which splits are *Fastest* and *Slowest*.
+Switch to *Timer*, choose *1 min*, and press *Start*. Use *Pause* and
+*Resume* to interrupt the countdown. At zero, the display reads
+*Time's up* and *Repeat* starts another countdown of the same duration. In an app bundle, as with
+`roc run macos dev --bundle`, a notification says it too if you allow it:
+see xref:desktop.adoc#remind-the-person[Remind the person of something].
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/stopwatch.png[See Stopwatch with three recorded laps].
+
+Give each clock a watcher whose input says whether it is running.
+`Engine.watch_latest` starts a zero-delay timer for the first sample and a
+47 ms interval for later samples. When the input changes to false, its empty plan cancels
+the interval. Mount the watchers above the tab pages so a switch leaves
+a running clock in place.
+
+[source,roc]
+----
+include::../examples/stopwatch/src/main.roc[tag=clock-effects]
+----
+
+Keep the countdown's transitions in an opaque type. The view asks for
+its phase, remaining time and original duration. Each tick subtracts the
+positive difference between time samples. Repeated or earlier samples
+contribute zero. Keep the highest sample so a clock correction cannot
+count the same time twice as the clock catches up. When a tick reaches or passes zero, keep the original
+duration for *Repeat* and change the phase to `Finished`.
+
+[source,roc]
+----
+include::../examples/stopwatch/logic/Countdown.roc[tag=tick]
+----
+
+[mermaid]
+----
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Running: Start
+    Running --> Paused: Pause
+    Paused --> Running: Resume
+    Running --> Finished: Tick reaches zero
+    Finished --> Running: Repeat
+    Running --> Idle: Reset
+    Paused --> Idle: Reset
+    Finished --> Idle: Reset or edit duration
+----
+
+Run `roc run macos test timer timer-pause` in `examples/stopwatch` to
+drive the same clock with deterministic ticks. See
+xref:test.adoc#test-something-that-waits[Test something that waits].
+
+[specs="tests/apps/workers/tests/specs/file.scm"]
+[#slow-work-off-main-thread]
+== Do slow work off the main thread
+
+The main thread draws the window and handles every click and keystroke.
+While it runs your code, the window can do neither. Run anything that
+waits, or that takes longer as the user's data grows, as a worker job.
+
+=== Keep the data in the worker
+
+Sending a job to a worker moves the computation. The page still encodes
+the job's input and decodes its answer on the main thread. A job that
+takes the whole data set, or returns it, leaves that part of the work
+where it was.
+
+So leave the data in the worker and ask it questions. Use
+`Worker.preparation` to load the data once, and give the preparation a
+task for each question. A question says what the page wants to show, such
+as the search text, the sort order and the rows in view. Answer with those
+rows and a total, and nothing that the page does not show.
+
+[mermaid]
+----
+sequenceDiagram
+    participant Page
+    participant Worker
+    Page->>Worker: The kept input, and a search for "a"
+    Note over Worker: Load the file and keep it
+    Worker-->>Page: Rows 1 to 40 of 12,000
+    Page->>Worker: The kept input, and a search for "ab"
+    Note over Worker: Search what it kept
+    Worker-->>Page: Rows 1 to 40 of 300
+----
+
+The workers fixture keeps a file's lines this way. Its question is the
+search text and its answer is a number, however long the file is.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines]
+----
+
+When the user picks a file, the page has the host keep it as the preparation's
+input.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines-keep]
+----
+
+Each time the user types, a watcher asks over the input that is kept.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines-question]
+----
+
+* Name the data and load it in `prepare!`. The input is a `File`, a path in a
+  database or a request to make, with the settings that go with it. It never
+  holds the data itself, because the main thread would have to encode all of it.
+  An input over 64 KiB is refused.
+* Keep the input with `keep` and hold what it answers in a cell. The worker lets the
+  data go when the app drops the last copy. A short key, such as a folder
+  and a sort order, can also go with each question as `Value(key)`.
+* A worker can lose what it kept, and then prepares it again from the input. When
+  the data can change, put its version in the input, so that an old question never
+  gets new data.
+* When the user edits the data, send the edits with the question and apply
+  them in the worker before it answers. Save them into a new `File` from a
+  job, and ask about that file from then on.
+* Set `on_cancel: Finish` on a task that answers quickly. The default stops
+  the worker of a cancelled job and discards the data it kept, so the next
+  question has to load it again.
+
+Run `roc run macos test file` in `tests/apps/workers` to ask two questions
+of one file.
+
+[specs="examples/mandelbrot/tests/specs/stream.scm"]
+[#show-a-result-while-it-is-worked-out]
+=== Show a result while it is worked out
+
+Open `examples/mandelbrot`, choose a place and zoom in. A coarse picture comes at
+once and sharpens in two passes. Pan before it is done, and the picture moves at once
+while the new view is drawn.
+
+ifndef::backend-pdf[]
+image::images/mandelbrot-guide.png[Mandelbrot showing Seahorse Valley after its last pass]
+endif::[]
+
+link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/docs/images/mandelbrot.png[See Seahorse Valley after its last pass].
+
+A worker task answers once, at the end. A streaming task sends updates while it runs.
+This one gets its share of the picture, draws one band after the other and sends each as
+soon as it is done.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-task]
+----
+
+Keep the input small, because the page encodes it in the turn of the click. This one says
+which bands to draw, and the worker works out where they are. Then choose what goes in an
+update:
+
+* Send something that the page can show by itself, such as one band in one pass.
+* Send what the page draws and not what the job computed. The job here merges the
+  points of one colour into rectangles, so the page never sees a point.
+* Keep it small. The page decodes all that are ready in one turn, and one
+  update can have at most 64 KiB. For more, put the data in a `File` and
+  answer a task with it, because an update can't hold one.
+
+Declare `Grants.workers` and register the task once with the program.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-register]
+----
+
+Then split the work into streams. Here one stream draws the coarse picture, which
+takes a moment. The window shows the picture in five `Ui.surface` layers, and each
+layer has a stream that sharpens its bands. The five run side by side, and one
+answer changes one layer only. Pieces of one stream come in order, and pieces of
+different streams don't.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-plan]
+----
+
+[mermaid]
+----
+sequenceDiagram
+    participant Page
+    participant Pool as Worker pool
+    Page->>Pool: Streams for the preview, the five layers and the backdrop
+    Pool-->>Page: The whole picture, coarse
+    Pool-->>Page: Some bands, sharper
+    Note over Page: Pan
+    Page->>Pool: Stop the open streams
+    Page->>Pool: Seven streams for the new view
+    Pool-->>Page: The new picture, coarse
+----
+
+Watch the view with `Engine.watch_latest`. A new view then stops the streams of the
+one before, and what they had sent never reaches the app. The backdrop, which is explained
+below, has a stream and a reaction of its own.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-watch]
+----
+
+The reaction gets every piece that came since the last time in one list, and writes the
+picture once for all of them. Two things need care when several streams fill one picture:
+
+* A sharp piece can come before the coarse one of the same band, from another stream.
+  `paint` keeps the sharper one.
+* Each stream ends by itself, with `Ended` or an `Err`. The app counts the open ones to
+  know when the picture is done, and an `Err` counts as an end too. What that stream sent
+  before stays on screen, so the app says that a part is missing.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=band-answer]
+----
+
+The old picture stays until the coarse one of the new view is complete. It
+belongs to the view that it was drawn for, and `area` says which part of it the page
+shows now. That is the surface's `space`, so a pan moves the picture and sends no marks
+(xref:ui.adoc#drawing[Pan and zoom]).
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=picture]
+----
+
+A picture that moves uncovers a part that nobody has drawn. So a surface under the layers
+shows a backdrop: one coarse pass over an area twice as wide and high as the view. It
+is there for the next click, drag or zoom out, and has a sixteenth of the points of the last
+pass. Where not even the backdrop reaches, the surface has the colour of the plane far from the set.
+
+A drag, a scroll and a pinch change the view many times a second. Asking for each of
+those views would stop every drawing before it had shown anything. The picture moves at
+once, and a timer asks for the new bands when the view has rested. A click, a key and a button
+make one change, so they ask at once.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=gesture-rest]
+----
+
+Run `roc run macos test home stream supersede gestures` in `examples/mandelbrot` to check a
+whole drawing, a key while one is drawn, a change of view, and the gestures. For how a stream ends
+and how fast it can send, see xref:services.adoc#streaming-tasks[Streaming tasks].
+
+[specs="tests/apps/workers/tests/specs/draw.scm"]
+[#show-progress]
+== Show that work is under way
+
+Keep a spinner beside the result. In the workers fixture, `drawing`
+says whether the current request is active and `done` counts the bands
+that have arrived for it. Start spinning immediately. Once the first
+band arrives, let the same control show how much work is complete.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=band-progress]
+----
+
+Set the task back to `Idle` on completion or cancellation. The spinner
+disappears without moving the surrounding controls. A separate bar
+keeps the last count visible. Run `roc run macos test draw cancel` in
+`tests/apps/workers` to check the initial `0/8`, the completed `8/8` and
+the effect of cancellation.
+
+One long job can say itself how far it has come. The import of Contacts calls
+`Worker.report_progress!` after each piece of the file, and its site keeps the report in
+a cell that only the bar reads:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=import-bar]
+----
+
+So a report draws the bar and leaves the list alone. The cell is `Indeterminate` when
+an import starts, and `Idle` again when it ends. See
+xref:services.adoc#report-progress[Say how far a job has come].
+
+[specs="examples/checksum/tests/specs/signature.scm, examples/checksum/tests/specs/signature-cleared.scm, tests/apps/cmd/tests/specs/talk.scm"]
+[#run-other-programs]
+== Run other programs
+
+Use `Cmd` for something that a program of the Mac already does, such as asking `spctl` who
+signed a file or converting a picture with `sips`. A worker job runs it, so the window
+answers meanwhile.
+
+. List each program in the grants by its whole path. The app can start no other. Avoid
+  `/bin/sh`, `/usr/bin/env` and other programs that run what they are told, because
+  listing one lets the app run anything.
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=signature-grant]
+----
+. Give each argument by itself. No shell reads them, so a name with a space or a quote
+  needs no care. Put `"--"` before a value from outside, if the program knows it, so
+  that a value like `-rf` is no option. `arg_file` gives the whole path of a file that a
+  person chose.
++
+[source,roc]
+----
+include::../examples/checksum/src/Signatures.roc[tag=check-signature]
+----
+. Read `exit` as the program's manual page says, and what the program wrote with it.
+  `spctl` ends with 3 for a file that macOS doesn't accept, which is an answer for the
+  person, and with 1 when it couldn't look. It ends with 0 also when its checks are
+  switched off, so `Signature.read` wants a source that it knows as well. Never show a
+  success for an answer that the app doesn't know.
+. To write to a program or to read while it runs, use `spawn!`. A program that reads its
+  input to the end, such as `cat` or `sort`, ends only after `close_input!`. Ask `wait!`
+  last, because the output also ends when the program is killed.
++
+[source,roc]
+----
+include::../tests/apps/cmd/src/main.roc[tag=talk]
+----
+. To let a person stop a program, stop its job: the program ends with it. Here the jobs of
+  an outbox stop when `cleared` changes, and Clear adds 1 to it. A job that
+  `Engine.watch_latest` asked for stops when the plan changes to `[]`. Inside the job,
+  `kill!` ends one program.
++
+[source,roc]
+----
+include::../examples/checksum/src/main.roc[tag=stop-signatures]
+----
+. Give the job a `timeout` if the program could hang. To show each line at once, send it as
+  an update of xref:services.adoc#streaming-tasks[a streaming task].
+
+A spec starts no programs, and `output!` answers `Unavailable(NoFixture)`. To run them for
+real, set `(live-effects cmd)`. Run `roc run macos test signature` in `examples/checksum`
+to see Checksum ask `spctl`. xref:services.adoc#cmd[Programs] lists every function, error
+and limit.

@@ -2,19 +2,19 @@ name: Linker inputs
 
 # The producer of the platform's external linker inputs: the macOS TAPI stubs
 # generated from host/interfaces.json alone (host/PROVENANCE.md). It runs PR
-# code with read-only access and no publication authority. A pull request
-# that changes the catalog or the producer runs it to check the candidate;
+# code with read-only access and no publication authority. Dispatch it on a
+# pull request's branch to check a candidate;
 # publish-link-inputs.yml, dispatched from main, dispatches it on that pull
 # request's branch with release_candidate set, verifies this run and its
 # attestations, publishes the archive and commits link-inputs.lock.json.
 #
 #   build     macos-15: the archive twice (identical bytes required), then the
 #             hosts built from the same commit (Apple silicon and Intel) linked
-#             against it: every example built for Apple silicon and its
+#             against it: each example and fixture app built for Apple silicon and its
 #             specs run (the final link and the run)
 #   intel     macos-15-intel: the same candidate, the stubs' x86_64 slice,
 #             with the hosts that job built: the audit of the Intel `roc`'s
-#             run shims, every example built for Intel and its specs
+#             run shims, each example and fixture app built for Intel and its specs
 #             run, the counter's also through `roc src/main.roc`
 #   assemble  the manifest and the archive, attested for a release candidate,
 #             uploaded as the one artifact the publisher admits, once both
@@ -32,15 +32,8 @@ on:
         description: Exact branch commit the trusted publisher requested
         type: string
         required: false
-  pull_request:
-    paths:
-      - .github/workflows/link-inputs.yml
-      - host/interfaces.json
-      - LICENSE
-      - host/PROVENANCE.md
-      - scripts/link_inputs.roc
-      - scripts/src/LinkInputs.roc
-      - scripts/src/Tar.roc
+  # The pull_request trigger, for changes to the catalog or the producer,
+  # returns when the roadmap is complete.
 
 permissions: {}
 
@@ -49,23 +42,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  resolve:
-    name: Resolve the Roc nightly
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.nightly.outputs.tag }}
-    steps:
-      - id: nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
-
   build:
     name: Build the stubs twice and link every example against them
-    needs: resolve
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -75,10 +53,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@acc5efdcd929b38e665cd3ae6e694d1c4887f9c7
+      - uses: ./.github/actions/setup-zig
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c554614bc0fe370558c10845ba94e9ef355fe11e
         with:
-          nightly-tag: ${{ needs.resolve.outputs.tag }}
+          sha256-aarch64-darwin: e32a3639434ef05faf5963f7b9d28ce42d9687af93c58cf11fc99b6dc60ce758
       # The publisher's exact requested commit, then the stubs twice with
       # identical bytes required, bound to this repository, commit, branch and
       # workflow (scripts/link_inputs.roc -- candidate).
@@ -87,10 +65,10 @@ jobs:
           RELEASE_CANDIDATE: ${{ inputs.release_candidate }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: blueprint run link-inputs -- candidate build/link-inputs
-      - name: Build the host and every example against the candidate
+      - name: Build the host, examples and fixture apps against the candidate
         run: blueprint run build -- --link-inputs build/link-inputs
-      - name: Run every example's specs against it
-        run: blueprint run examples
+      - name: Run example and fixture specs against it
+        run: blueprint run check -- examples fixtures --link-inputs build/link-inputs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: link-input-candidate
@@ -115,7 +93,7 @@ jobs:
   # only, so the scripts run with roc-stable directly.
   intel:
     name: Link and run every example against the stubs on an Intel Mac
-    needs: [resolve, build]
+    needs: build
     runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
@@ -125,9 +103,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-xcode
+      - uses: ./.github/actions/setup-zig
       - uses: ./.github/actions/setup-roc-tooling
-        with:
-          nightly-tag: ${{ needs.resolve.outputs.tag }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: link-input-candidate
@@ -136,10 +113,10 @@ jobs:
         with:
           name: link-input-hosts
           path: platform/targets
-      - name: Build every example for Intel against the candidate
+      - name: Build examples and fixture apps for Intel against the candidate
         run: roc-stable scripts/build.roc -- --link-inputs build/link-inputs
-      - name: Run every example's specs against it
-        run: roc-stable scripts/check_all.roc -- examples
+      - name: Run example and fixture specs against it
+        run: roc-stable scripts/check_all.roc -- examples fixtures --link-inputs build/link-inputs
 
   assemble:
     name: Attest and hand over the exact candidate

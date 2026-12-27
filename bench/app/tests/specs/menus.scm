@@ -1,0 +1,37 @@
+; Every item is in a menu of the app's own and in the standard File menu.
+(test "menus"
+  (setup
+    (local-storage "bench-scenario" "menus")
+    (sizes "bench-size" 16 64 256))
+  (limits
+    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+  (steps
+    (expect-growth linear)
+    (expect-visible (text "None chosen"))
+    (click (button "Change one"))
+    (expect-growth constant)
+    (menu "Items" "Item 0 is 1")
+    (expect-growth constant)
+    (expect-visible (text "Chose 0"))
+    (press "ctrl+b" :heard true)
+    (expect-growth constant)
+    (expect-visible (text "Chose 1"))
+    (click (button "Open"))
+    (expect-growth constant)
+    ; One more item in each menu moves none of the others.
+    (expect-work (menu-item-insert = 2))
+    (menu "File" "Open Another")
+    (expect-growth constant)
+    (expect-visible (text "None chosen"))
+    (click (button "Change all"))
+    (expect-growth linear)
+    (menu "Items" "Item 11 is 1")
+    (expect-growth constant)
+    (expect-visible (text "Chose 11"))
+    (click (button "Reorder"))
+    (expect-growth linear)
+    (menu "File" "Open Item 1 is 1")
+    (expect-growth constant)
+    (expect-visible (text "Chose 1"))
+    (click (button "Toggle"))
+    (expect-growth linear)))

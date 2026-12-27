@@ -30,8 +30,36 @@
       "origin": "reviewed"
     },
     {
-      "id": "starter-default-song",
-      "name": "Polymorphic Defunctionalization Through Lambda Set Specialization (the starter's default song and its timed lyrics)",
+      "id": "roc-parser",
+      "name": "roc-parser",
+      "version": "8.0.0",
+      "producer": "Person: Luke Boswell",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0",
+      "download": "https://github.com/lukewilliamboswell/roc-parser/releases/download/8.0.0/QPjv6NUUjYwRwr35Xfj1pjfTLRMre7ZnWq2zyQpxs7M.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "ibm-plex-mono-medium",
+      "name": "IBM Plex Mono Medium (TrueType)",
+      "version": "v6.4.0",
+      "producer": "Organization: IBM Corp.",
+      "license": "OFL-1.1",
+      "license_url": "",
+      "identity": "https://github.com/IBM/plex/releases/tag/v6.4.0",
+      "download": "https://github.com/IBM/plex/releases/download/v6.4.0/IBM-Plex-Mono.zip",
+      "sha256": "b3b47ba5795ea36abe1afc9fdddab228ba8e2b49feb5fc8aa6de65d3170fa8f2",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "media-player-default-song",
+      "name": "Polymorphic Defunctionalization Through Lambda Set Specialization (the media-player example's default song and its timed lyrics)",
       "version": "NOASSERTION",
       "producer": "Person: Luke Boswell",
       "license": "CC-BY-4.0",
@@ -50,7 +78,7 @@
       "to": "roc-native-macos-examples",
       "relation": "contains",
       "scope": "",
-      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the starter's other modules, its logic package (logic/) and its fuzz targets (tests/fuzz/main.roc, whose header names roc-fuzz 0.7.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); and a generated README.md. All are this repository's own files."
+      "basis": "Every example's tracked files from examples/ but its demo (its (demo …) spec): its src/main.roc, its header naming the release's platform bundle URL; the Contacts CSV helper, media-player's other modules, its logic package (logic/) and its suites (tests/star/correctness.roc and tests/star/perf.roc, whose headers name roc-star 0.10.0's platform by its content-addressed URL, which the compiler fetches only when the targets are built and which is not in the archive); each example's assets; each example's specs (examples/<example>/tests/specs/<name>.scm) and the fixtures they use (examples/<example>/tests/fixtures); the release config selection under config/selected/ when applicable; and the generated README.md and spec.json. Third-party assets are named by their own components. The separate workflow archive of fixture apps under tests/apps/ is excluded."
     },
     {
       "from": "Subject",
@@ -61,17 +89,31 @@
     },
     {
       "from": "Subject",
-      "to": "starter-default-song",
+      "to": "roc-parser",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "Contacts names roc-parser directly in its header to encode the address book as CSV. The compiler downloads the package when building Contacts."
+    },
+    {
+      "from": "Subject",
+      "to": "ibm-plex-mono-medium",
       "relation": "contains",
       "scope": "",
-      "basis": "The starter example's assets/polymorphic-defunctionalization.mp3 (MP3, 44.1 kHz stereo, 92 kb/s, 2:59, byte for byte the gist's compact MP3) and assets/polymorphic-defunctionalization.lrc (byte for byte the gist's timed lyrics), under CC BY 4.0, not the UPL; assets/CREDITS.md attributes them."
+      "basis": "Stopwatch's assets/fonts/IBMPlexMono-Medium.ttf is byte for byte the complete TrueType Medium file from IBM-Plex-Mono.zip. assets/fonts/OFL.txt carries the upstream licence and assets/fonts/CREDITS.md records the font file's SHA-256."
+    },
+    {
+      "from": "Subject",
+      "to": "media-player-default-song",
+      "relation": "contains",
+      "scope": "",
+      "basis": "The media-player example's assets/polymorphic-defunctionalization.mp3 (MP3, 44.1 kHz stereo, 92 kb/s, 2:59, byte for byte the gist's compact MP3) and assets/polymorphic-defunctionalization.lrc (byte for byte the gist's timed lyrics), under CC BY 4.0, not the UPL; assets/CREDITS.md attributes them."
     }
   ],
   "coverage": [
     {
       "scope": "release-compiler",
       "status": "incomplete",
-      "reason": "The archive is written by scripts/release.roc on roc-stable and zip, and the tool's package by roc bundle on the latest Roc nightly at release time; the release notes name both compilers under Compilers. Neither adds code of its own.",
+      "reason": "The archive is written by scripts/release.roc on roc-stable and zip, and the tool's package by roc bundle on the pinned Roc release; the release notes name the release under Compilers. Neither adds code of its own.",
       "contact": "https://github.com/lukewilliamboswell/roc-native-macos/security"
     }
   ],
@@ -79,12 +121,22 @@
     {
       "input": "program:roc-stable:aarch64-darwin",
       "component": "",
-      "reason": "Pinned compiler that runs repository scripts; it does not build the examples archive"
+      "reason": "The pinned compiler runs the archive script and builds the examples when recording. Its executable stays in the build environment."
+    },
+    {
+      "input": "program:roc:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned package compiler runs glue, build, test and bundle commands. Its executable is not distributed."
     },
     {
       "input": "program:roc-policy:aarch64-darwin",
       "component": "",
       "reason": "roc-automation's source-policy utility, which checks the compiler pins in the check gate; it does not build the examples archive"
+    },
+    {
+      "input": "program:release-package:aarch64-darwin",
+      "component": "",
+      "reason": "The pinned roc-automation runner checks the recorded examples ZIP before publishing."
     },
     {
       "input": "roc-package:7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr",
@@ -100,6 +152,26 @@
       "input": "roc-package:6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
       "component": "",
       "reason": "Package the repository scripts import (https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst); scripts do not ship"
+    },
+    {
+      "input": "roc-package:HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp",
+      "component": "",
+      "reason": "Blueprint prefetches roc-star for the roc-star suites. The release omits the package source."
+    },
+    {
+      "input": "roc-package:3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Test platform or dependency (https://github.com/lukewilliamboswell/rocsat/releases/download/0.0.2/3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu.tar.zst) fetched only for roc-star suites. No dependency bytes ship."
+    },
+    {
+      "input": "build-source:roc-3vAUWAXKSUvBxELd63BG4FjmGjgrJoHscu2GVFQTHhu",
+      "component": "",
+      "reason": "Blueprint prefetches rocsat for the roc-star suites. The release omits the package source."
     },
     {
       "input": "build-source:roc-6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS",
@@ -122,6 +194,31 @@
       "reason": "Development task; it builds and starts one example and adds nothing to the examples archive"
     },
     {
+      "input": "task:test-models",
+      "component": "",
+      "reason": "The model checker and replay tests run only in the checkout."
+    },
+    {
+      "input": "task:test-host",
+      "component": "",
+      "reason": "The Swift unit test runner and its stub engine are used only in the checkout."
+    },
+    {
+      "input": "task:prepare-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:test-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
+      "input": "task:bench-star",
+      "component": "",
+      "reason": "Only used to check and profile pure Roc in the checkout."
+    },
+    {
       "input": "task:test",
       "component": "",
       "reason": "Development or release task; the examples archive's contents are stated by its components"
@@ -142,6 +239,11 @@
       "reason": "Development or release task; the examples archive's contents are stated by its components"
     },
     {
+      "input": "task:release-suite",
+      "component": "",
+      "reason": "Replays the recorded suite against the candidate bundles before publishing."
+    },
+    {
       "input": "task:tooling-version",
       "component": "",
       "reason": "Development or release task; the examples archive's contents are stated by its components"
@@ -153,6 +255,11 @@
     },
     {
       "input": "task:docs",
+      "component": "",
+      "reason": "Development or release task; the examples archive's contents are stated by its components"
+    },
+    {
+      "input": "task:docs-api",
       "component": "",
       "reason": "Development or release task; the examples archive's contents are stated by its components"
     },

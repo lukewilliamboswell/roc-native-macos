@@ -1,0 +1,1196 @@
+= Conventions and the gate
+:form: reference
+:audience: contributor
+
+Contributors can look up the gate stages, development tools, directory
+layout and rules for changes to the platform and its manual.
+
+[#the-check-gate]
+== The check gate
+
+`blueprint run check` (`scripts/check_all.roc`) is the full gate. CI's quick
+check of pull requests and of pushes to `integration` and `main` (`ci.yml`)
+runs its smoke tier, `check -- --smoke`, on `macos-15`. The *Deep check*
+workflow (`deep.yml`) runs the full gate there and in part on `macos-15-intel`
+(xref:contributing.adoc#intel-macs[Intel Macs]), builds each host twice and
+searches the Quint models at length. It runs when a pull request is given the
+`deep` label (add the label again to check newer commits), or when it is
+dispatched. Releases run the full gate too. A change under `models/` also
+parses the models again (`models.yml`), the only job that runs Node.js. Put the pinned
+xref:contributing.adoc#the-pinned-zig[`zig` compiler] on `PATH` alongside
+the Xcode tools. The stages run in the order shown.
+
+[cols="1,3",options="header"]
+|===
+| Stage | Checks
+
+| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`. The stage checks all shared xref:develop.adoc#use-a-package[package URLs] against the platform roots, manual and app headers, and requires the licence notices and the SBOM to list every package that `roc deps platform/main.roc` prints. It checks every suite against the roc-star release in `Blueprint.roc`. It compares the `TODO(name)` marks with the sections of `UPSTREAM_COMPILER_BUGS.md`, and each compiler section with the pinned Roc version
+| `engine` | `build -- engine --check`, run with the variables that git gives a hook, verifies the generated `platform/Engine.roc` and `platform/Layout.roc` against the package and the platform modules that supply their exports (xref:contributing.adoc#engine-package[Updating the engine package])
+| `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
+| `scripts` | the scripts' `expect` tests, synthetic capture checks using the host's schema, and the C module maps under `host/` against `HostModules.clang`
+| `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses. An allocation bound in them is for a dev build, because no other build runs them
+| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, that `plans/README.md` has one row for each plan and the totals of its rows, and the layout of the examples, their coverage of the public features and the generated tables in xref:examples.adoc#the-examples[The examples] (`manual --update` only writes the index includes, those totals and the tables). When these pass, `scripts/docs.py` builds the site and the three PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limits each PDF and the longest chapter use.
+| `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
+| `build` | `scripts/build.roc` with the `roc` on PATH
+| `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` only writes both), `scripts/src/` copies `BuildProfile.roc`, `HostName.roc`, `Icon.roc`, `InfoPlist.roc`, `Meta.roc`, `Spec.roc`, `SpecFile.roc` and `SpecRun.roc` from the tool (and `HostName.roc` from `platform/`), `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform, first bringing this Mac's host up to date with `build -- --platform --native` (which keeps a host the `build` stage compiled from clean), and checks its document type in `Info.plist`
+| `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
+| `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with media-player's logic package), plus negative checks for app declarations and host behavior
+| `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus each property's fixed cases, seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
+| `examples` | all example specs against the `dev` build, with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
+| `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
+| `bench` | the stress benches under `bench/`: each spec at the three sizes in its setup, with the growth of every step's counts judged from the recordings (xref:conventions.adoc#stress-benches[Stress benches]). It also compares the jobs of `bench/waits` at three sizes: up to 256 that wait at once, with a file open or without, up to 256 that read a file at once, and 128 that are stopped at once. The full gate also checks that the work sentry names a planted waste, that sampled allocations add up at each rate, and that `ROC_BENCH=1` statistics agree with a capture
+| `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
+| `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `tests/apps/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed, size, dev, interpreter`) and `--specialize` (`yes, no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` makes only each app's first build and rewrites its dumps from it), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. It leaves out, and lists, the builds that a known defect of Roc stops: `workers` with `--specialize=yes` (see "Specialized builds of some apps crash" in `UPSTREAM_COMPILER_BUGS.md`). A `roc build` that does not end in 10 minutes is stopped and fails. Programs go to `build/matrix/`. A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
+| `bundle` | the bundle from the `build` stage's inputs, and its consumer test: `roc install macos`, then `roc run macos` with `init, build, test` in the `dev` and `speed` profiles, `star --check` and `ci package` against it
+|===
+
+`examples, fixtures` and `bench` record and check each test spec as
+they run it. A new app takes part automatically. `(demo …)` recordings
+and the separate negative sentry test are excluded. These stages share
+`build/observatory/`, which every run empties first. Concurrent runs wait for
+the previous one to finish reading its captures. Each test must leave one
+nonempty database there. Extra, missing and duplicate paths fail the run.
+
+The gate asks `roc run macos observe --judge` about every recording, and
+`test --observe` asks the same judge. An author, an agent and the gate
+therefore get the same answer, and a rule for a spec's recording belongs
+there and nowhere else. xref:specs.adoc#judge-a-recording[Judge a recording]
+lists what it checks.
+
+The gate alone checks what an app's author cannot break: that every spec left
+one recording, that the exit summary agrees with it, and that screenshots have
+the right format. It holds each spec to
+xref:conventions.adoc#fast-tests[this repository's limit for a test]. It also compares the recordings with those of an earlier
+commit, as described below, and an author does that with `compare`.
+
+`models` reads these same recordings. Run alone, it records its required
+fixtures. The time that the recorder worked is a diagnostic. When `star` measured
+Music, the gate also compares the allocation count of the lyrics parser with
+the whole turn that reads the same file, and prints both.
+
+Every run, a smoke run too, tries each of the observatory's queries on the
+recordings of Counter and of a worker, also when it reuses them. A query that
+fails, writes a message or leaves its evidence empty fails the check.
+
+The judge reads `findings` for what is over its
+xref:captures.adoc#time-targets[time target]. In the gate, `rises` compares the
+recording with one of an earlier commit. The `verdict` column of each decides:
+
+[cols="1,3",options="header"]
+|===
+| Fails | When
+
+| A freeze | It is over its freeze time, unless a
+  xref:specs.adoc#limits[limit] in the spec accepts it. An old freeze needs one
+  as a new one does.
+| A limit | The turn that it names never ran.
+| The app stopped | A turn began and never ended.
+| More work | A count of a turn, or the bytes it allocates, rose by over a
+  tenth. An answer to an effect is compared with the answer to the same
+  request. When answers arrived in another order, one fails when it
+  xref:captures.adoc#time-targets[more than doubled]. Allocated bytes then fail
+  only when every answer rose, or when their sum more than doubled.
+| A new miss | A turn that was within its target takes at least twice it.
+| A slower turn | A turn over its target takes more than twice as long as
+  before.
+| No evidence | A query failed, either recording lost what it needs, or the
+  spec changed after its recording.
+|===
+
+A miss that is not new is only printed. A limit names the plan, the issue or
+the section of `UPSTREAM_COMPILER_BUGS.md` that will fix its cause, and the
+`specs` stage fails when that does not exist. The run tells you when a freeze
+is gone, so that you can remove its limit.
+
+A time leaves out what other programs took from the processor, but not a wait for
+the system, such as for memory or the window server. When too little was seen of
+a long wait to tell who caused it, and nothing else failed, the spec runs once
+more on its own, and fails if that recording cannot tell either. The run
+names each spec that ran once more, and what was not sure. The first recording
+stays in `build/observatory-first/`.
+
+A freeze without a limit fails on CI too. A freeze over its limit fails there
+only over twice the limit, because CI Macs are slower. CI has no earlier
+recordings, so it judges no rises.
+
+Whoever lands a change keeps the recordings of a whole run with
+`blueprint run captures -- keep`, after the commit. All worktrees share the
+sets, in `observatory-sets/` in the Git directory. Each has the name of its
+commit and build profile, such as `29c7adc1-dev`. `check` uses the set of the
+nearest earlier commit. In a checkout without changes, that is the one before
+`HEAD`. `keep` refuses a run that failed and one whose files are not the
+commit's.
+
+When you mean a count to rise, the check fails for that alone. Commit the change
+and keep its set, which accepts the rise. `keep` lists what it accepts. Compare
+with an older set now and then, with `captures -- compare COMMIT`, to see small
+rises add up. Delete the sets you no longer need.
+
+The run lists a spec with no earlier recording as new and one that no longer
+exists as gone. It lists one whose steps or turns changed as not comparable,
+with the reason. The first run after a change of the capture schema compares
+nothing. It says so, still judges every finding, and is the new baseline once
+you keep it. When the host gains a counter, the run names it
+and compares the others. The next kept set has it.
+
+See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
+
+`check -- STAGE...` runs only the named stages. Two flags divide the work, and
+each accepts stage names after it:
+
+* `check -- --smoke` is the quick run for work in flight. It builds the host for
+  this Mac alone, and leaves out the expensive work, `matrix` and `bundle`
+  (`Repo.smoke_omits`).
+* `check -- --bench` is only the expensive work: the stress benches at each
+  size, the roc-star campaigns and growth ceilings, the model searches, and the
+  host tests with Thread Sanitizer and Address Sanitizer
+  (`Repo.bench_stages`). A new expensive test goes here.
+
+The full gate does both. Neither flag replaces it, both refuse `--update`, and
+both end by naming every stage and part that they did not run.
+
+`check -- STAGE --update` writes what the stage records, says what it wrote or
+that it was current, and is not a check. `manual` and `tool` only generate
+their files. `matrix` builds each app once. `examples`, `fixtures` and `bench`
+run their specs to record them. Run the stage again without `--update` to
+check it.
+
+A run that names no `build` stage runs nothing that an earlier run built.
+`test`, `examples`, `fixtures` and `bench` first bring this Mac's host up to
+date and build what they run, in `dev`, where a smoke run keeps its programs
+(`scripts/src/SmokeBuild.roc`). `EXAMPLES` and `FIXTURES` still select the
+apps. `test-models -- check-captures` does the same for each app it has to
+record. The full gate runs the programs of its own `build` stage, compiled
+from clean. `--link-inputs DIR` makes either build use candidate linker inputs
+(xref:architecture-build.adoc#linker-inputs[Linker inputs]).
+
+Every check that a run names is run, every time. No result of a check is kept
+or reused, because a slow test that is skipped stays slow. Only builds are
+incremental, and each compiler decides that for itself: Roc and Zig have their
+caches, and `swiftc` compiles what a change reaches. The one exception is
+`libhost.fingerprint`, which says which sources a host library was built from.
+It decides only whether to build that library again.
+
+Every run ends with the time each stage took and, after `host-tests`, the
+slowest suites in each build. Look there when a change makes a run slower. The
+output of `build` and `host-tests` gives the time of each Swift module and of
+each process that runs host tests.
+
+A run leaves only what a later run or a person reads. A smoke run keeps the app
+programs, because its specs run them. Every run removes the program of a stop
+(`scripts/src/Stops.roc`) that passed, and a smoke run removes the programs of apps that the checkout no longer has. The programs
+that failed stay, to be run by hand.
+
+When `build` fails, the stages that run its programs are reported as
+`SKIPPED` and the run fails. The other stages still run.
+
+On a terminal the result
+words (`PASS, FAIL, SKIP, passed, failed`) are coloured; `NO_COLOR`
+or a redirected output leaves them plain, and the word is always printed.
+
+Use xref:conventions.adoc#what-a-builder-must-meet[What a builder must meet]
+when checking a builder change and xref:conventions.adoc#example-accessibility[Example accessibility]
+when checking an example or scaffold.
+
+[#bound-growth]
+=== Bound how one step grows
+
+The xref:conventions.adoc#stress-benches[stress benches] check how the
+platform's work grows. To keep one step of an app from growing, write its spec
+at two sizes with the same bounds, as `files-4.scm` and `files-32.scm` do for
+Checksum. Bring the app to its size first and bound only the next step, so that
+the fixed cost of the mount cannot hide the growth.
+
+Use `expect-work` with `command-bytes`, `refresh`, `attr-apply` or
+`view-create`. They count the same in every build profile, so a smoke run
+judges them. A handler that scans a list sends no more work, so only its
+allocations or time show it. Every run judges allocation bounds in a dev build,
+so write them as `:dev N`, and compares allocations with the earlier recording.
+
+[#blueprint-tasks]
+== Blueprint tasks
+
+[cols="2,3",options="header"]
+|===
+| Task | Does
+
+| `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages, `check -- --smoke` the quick checks and `check -- --bench` the expensive ones
+| `blueprint run captures` | the last whole check's recordings: `-- keep` keeps them as the set of this commit, `-- compare [COMMIT]` compares them with an earlier set
+| `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for an incremental build of this Mac's host alone, `build -- glue` to regenerate the glue
+| `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
+| `blueprint run example` | `scripts/example.roc`: `example -- NAME` starts one example as an app with its name and icon, through the checkout's app tool (`dev --bundle`), after bringing the host for this Mac up to date and making the linker stubs from the checkout's catalog
+| `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed, --max-steps, --max-samples, --n-traces` and `--evaluator`. `parse` writes the parsed forms and needs Node.js (xref:checking.adoc#parse-a-model[Parse a model])
+| `blueprint run test-host` | compile and run the Swift host unit tests in all three builds, with `-- --sanitize MODE` for one build, `-- --list` to list cases, `-- --filter NAME` to select cases or `-- --bench` for the long searches of the Zig worker runtime alone. Every build that compiled runs, whatever fails in another, and the end names what failed or did not run in each. It also refuses `Date` for measuring time, as stage `pins` does
+| `blueprint run test` | `roc test` on the platform root, every example and every fixture app
+| `blueprint run prepare-star` | stage the test platform and hosted stub under `build/star/platform/`
+| `blueprint run test-star` | run the roc-star suite checks, campaigns and growth gates, including `menus` mount order and growth
+| `blueprint run bench-star` | run the longer CPU and allocation profiling measurements
+| `blueprint run examples` | every example's specs; `examples -- --update` rewrites the spec dumps and lowers allocation bounds that are more than twice the count
+| `blueprint run bundle` | the platform bundle, in `build/platform/` (see xref:architecture-build.adoc#the-bundle[The bundle])
+| `blueprint run release` | the release steps after the bundle: `tool, archive, record, test, notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
+| `blueprint run release-suite` | replay the examples ZIP in `build/release` with the shared release-package runner
+| `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate, select, download, files, summary`
+| `blueprint run docs` | this manual as a website, Markdown, `roc-native-macos.pdf`, `roc-native-macos-reference.pdf` and `roc-native-macos-contributors.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
+| `blueprint run docs-api` | the searchable Roc API reference, in `.docs-out/site/api/`
+| `blueprint run tooling-version` | the scripts' compiler version
+|===
+
+`.github/workflows/docs.yml` builds the manual and then the API reference on
+every pull request and deploys `.docs-out/site` to GitHub Pages from `main`.
+The manual renderer takes a subset of AsciiDoc and refuses what it cannot
+render, such as a table too wide for the PDF page.
+
+The site has a page for each chapter, and its first page lists them under the
+topics of the printed contents. Print is three books. App authors have a
+guide, `roc-native-macos.pdf`, and a reference,
+`roc-native-macos-reference.pdf`. Contributors and maintainers have
+`roc-native-macos-contributors.pdf`. A chapter's `:audience:` says whether it
+is for app authors, and for them `:form: reference` puts it in the reference.
+A link to a chapter of another book goes to the published site. The renderer
+accepts at most 16,384 text runs in a PDF, and each change of style starts a
+new run. It also accepts at most 1,048,576 bytes of source for a page, with
+its listings. The `manual` stage prints how much of these each book and the
+longest chapter use, and warns above 90%. Print links to screenshots with a
+description of what each shows.
+
+`scripts/docs.py` stages a temporary copy of the manual for the site and for
+each book, and builds the four at the same time. The printed contents group
+chapters by topic. Look in the PDF outline for the sections within each
+chapter. This keeps the contents short as the book grows.
+
+Update the chapter rows in
+`docs/search-config.tsv` when the manual changes, and revisit the search terms
+when you expose a module or rename an entry.
+
+[#the-models]
+== The models
+
+[cols="2,4,1",options="header"]
+|===
+| Model and Swift type | Invariants | Coverage
+
+| `handle_table` for `HandleTable` in `host/core/HandleTable.swift`
+| The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity, and the free list never names an occupied or unused slot. A resource that moves has one holder: a table or a message. It closes once, and a refused message moves nothing. The app's count agrees with what every table and message holds, and is higher while a resource closes.
+| Validated from captures and replayed
+
+| `turn_queue` for `TurnQueue` in `host/core/TurnQueue.swift`
+| One turn runs at a time. Queued events preserve arrival order and startup acknowledgment goes first. Retirement drops all events. Ordinary sends drain the queue before settling. The mount witness leaves its acknowledgment for the next ordinary send.
+| Replay only
+
+| `models/menu_mirror.qnt` for `Menus.Mirror` in `host/app/Menus.swift`
+| Menu order, active bar, and item validation and selection during tracking.
+| Replay only, with tracking and selection tests
+
+| `models/local_menu.qnt` for the menus of elements, rows, buttons and status items in `Menus.Mirror`
+| A menu that didn't open has no native items, and moving from one open menu to the next leaves both with their own. Each choice reaches the app or is recorded as ignored, also when its item or element leaves during the turn in which it was made.
+| Replay only, with four witnesses and native AppKit checks
+
+| `models/file_panels.qnt` for the panels of `PanelQueue` in `host/effects/PanelQueue.swift`
+| Each window shows one panel, and a request waits only for a panel that is there. Every request ends once, with an answer or by its cancellation, while it waits, while its panel is open and while its files open. A window that closes cancels its own panel and passes on what waits.
+| Replay only, with six witnesses
+
+| `models/toolbar_items.qnt` for `ToolbarDelegate` in `host/window/Toolbar.swift`
+| Native item order follows the live children. Keyed items are unique, spaces can repeat, hiding keeps items, and removed items or a retired window send no actions.
+| Replay only, with a seeded walk and native AppKit checks
+
+| `models/window_ownership.qnt` for `AlertPresentations` and `SheetPresentations` in `host/window/`
+| Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing. A window is on the screen when the page shows it, or while a sheet or an alert in it waits for its answer. A hidden one is never the main window, isn't measured, and holds no quit. Five more runs cover it. The app never ends, except after a fatal error or at the end of a spec, while an edited window with a close handler has no answer. An answer is for one window and one quit, covers only what was there before it, and a command that comes later is none. Nine runs cover that.
+| Replay only
+
+| `models/window_frame.qnt` for `WindowFrame` in `host/window/WindowFrame.swift`
+| The content size stays within its effective minimum and maximum, and the maximum stays within the room on screen. Startup applies once across reloads. A fitted window without flexible content follows its clamped natural size on sync until the person gives it a size, and then only grows. No turn sizes a window whose edge the person holds.
+| Replay only, with a seeded walk and native AppKit checks
+
+| `models/popover.qnt` for `PopoverHost` in `host/elements/Popover.swift`
+| At rest, native presentation has live content and an attached anchor. A dismissal request goes to the app once while awaiting an answer. Removal and owner retirement close silently. Each content view has a single holder.
+| Replay only, with a seeded walk and native AppKit checks
+
+| `models/sqlite_db.qnt` for `SqliteDatabase` and `SqliteRows` in `host/workers/SqliteDatabase.swift`
+| A stream shows the table as it was when it began, whatever is written, rolled back or undone meanwhile. Nothing runs in a transaction that SQLite undid. A close ends every stream.
+| Replay against the system's SQLite, with four witnesses
+
+| `models/cmd_process.qnt` for `ProcessLife` in `host/core/ProcessLife.swift`, as `ChildProcess` and `ProcessWatch` in `host/workers` use it
+| No signal goes to a number that macOS has taken back. A program that was closed, or is there when the app exits, has ended with what it started. Its end is taken once, after the close, and is told the same each time.
+| Replay only
+
+| `models/tcp_connection.qnt` for `TcpState` in `host/core/TcpState.swift` and `TcpConnection` in `host/workers/TcpConnection.swift`
+| Every byte is read once and in order, also after a read that timed out. A line ends where the server ended it, no byte is searched twice, and a line read that waits holds at most one line. A receive needs a read, and at most one is held. A read or a write that could go on is told so. A connection ends once.
+| Actions of live connections, with a seeded walk and tests against a listener
+
+| `models/tcp_policy.qnt` for the grants in `host/core/GrantTable.swift` and the connect in `host/workers/HostedTcp.swift`
+| Each form of a grant admits what it names. The ways to write a host meet in one form. A refused connect takes no place and looks up no name.
+| Replay only
+
+| `models/date_picker.qnt` for `CivilPicker` in `host/elements/Pickers.swift`
+| The displayed date is the engine's value clamped to non-inverted native bounds. Attribute writes are silent and edits dispatch within the current limits. Ignoring an edit leaves the display unchanged.
+| Replay only, with four witnesses, a seeded walk and native AppKit checks
+
+| `models/token_field.qnt` for `TokenField` in `host/elements/TokenField.swift`
+| A settled field shows the accepted list. Corrections wait for the insertion callback to return. A field with marked text keeps its editor contents.
+| Replay only, with twelve witnesses and native AppKit checks
+
+| `models/text_field.qnt` for `TextEditing` in `host/elements/TextEditing.swift`
+| Engine writes leave marked text intact. A settled field shows the engine's text and selection. Composition sends no events until commit. An edit sends at most one event. A deferred write stays pending through commit or cancellation until reconciliation, or until the field is removed.
+| Replay only, with a seeded walk and native AppKit checks
+
+| `models/announcements.qnt` for `Announcer` in `host/core/Announcer.swift`
+| Every batch posts at most one final non-blank message per element. A status mounts silently, an event speaks once per sequence, and removal drops pending messages.
+| Replay only, with a seeded walk and a native batch check
+
+| `observe_writer` for `ObserveBuffer` and `ObserveWriter` in `host/observe/ObserveWriter.swift`
+| Committed, buffered and dropped counts agree. A swap, stop, crash or writer failure releases waiters. A producer never waits after stopping. The quit deadline suppresses the summary and returns even while SQLite is busy. Before publication it leaves an incomplete capture. Once publication starts, the capture's final state depends on the transaction outcome.
+| Replay only
+
+| `observe_detail_lane` for `ObserveDetailLane` in `host/observe/ObserveDetail.swift`
+| Each chunk has one owner. The pool stays within its cap, drops are counted, and the writer takes summary records first. Allocation and free agree on sampling. An exiting worker flushes its chunk. A waiting producer can make progress when the writer drains the queue.
+| Replay only, with concurrent cases under Thread Sanitizer
+
+| `observe_threads` for `ObserveThreadRegistry` and `ObserveSampleQueue` in `host/observe/ObserveSampler.swift`
+| The sampler reads only live registrations. An exit is recorded once, samples keep their timestamps and order, and a full sample queue drops its latest reading.
+| Replay only, with concurrent registry and queue cases under Thread Sanitizer
+
+| `pending` for `Pending` in `host/core/Pending.swift`
+| Counts stay nonnegative. A waiter returns once after its chosen work ends, cancellation or retirement. Waiting for posted callbacks alone allows outstanding requests.
+| Replay only
+
+| `quit_saves` for `QuitWait` in `host/app/QuitWait.swift` and the jobs of `WorkService`
+| The app never ends while a job that saves is open, unless the user gave it up. A quit waits for such a job and for nothing else, so it ends or is given back when that is over. A job that dies counts as ended, and a quit never ends the app, and is never given back, with a failure that nobody was told. After *Quit Anyway* on a save that answered the quit, the page is not asked again unless something changes.
+| Replayed against a host whose jobs run on real workers, with 15 witnesses
+
+| `file_drag_out` for `DropPlace` in `host/effects/DragOut.swift` and `finish_drop` of `FileService`
+| Each receiver of a drag hears once whether there is a file, or still waits for the page or for a write. Nobody waits for a page that has gone, and a write goes on without it. A quit waits for as long as anybody waits. A file that is there stays.
+| Replayed against real sources, handles and writes, with six witnesses
+
+| `stored_files` for `StoreOrder` in `host/effects/StoreOrder.swift`
+| The newest operation on a key that succeeded is in place, also when an older copy stalls or ends later. After a crash at any step the name stands for a whole file. An answered store lasts until a later one replaces it. A failure keeps the old file, unless only the last flush failed. Quitting finishes every accepted operation.
+| The order is replayed. What a disk keeps is the model's alone, because only a power failure shows it
+
+| `held_effects` for `HeldEffects` in `host/core/HeldEffects.swift`
+| A staged HTTP reply answers one matching request at most. A failure with an empty URL matches any pending HTTP request. Cancelled effects cannot deliver and a completed request has no further replies.
+| Replay only
+
+| `media_queries` for `MediaQueries` in `host/core/MediaQueries.swift`
+| A subscription catches changes since boot. Delivery coalesces changes, omits cancelled requests and never repeats an unchanged match. A fresh sample sees pending changes.
+| Replay and seeded walk
+
+| `key_focus` for `KeyFocus` in `host/core/KeyFocus.swift`
+| The loop follows the mounted tree after layout. Focus survives value updates, advances on removal and returns to the opener or a successor when a sheet closes. References resolve to the mounted control when issued and run in order after layout. A control mounted in the same turn can receive focus, and a queued request skips a removed or disabled target. A key that is older than a recovery never reaches a control that nobody chose since.
+| Replay only, with a seeded walk over 60 views
+
+| `key_dispatch` for key and menu dispatch in `host/window/Keys.swift`
+| The focused chain gets first chance, then the enabled menu item, then document keymaps. Each event reaches one handler at most. Typed text and modal keys retain native delivery, and a spec presses the same item that a person would.
+| Replay only, with eight witnesses and a seeded walk
+
+| `row_window` for `RowModel` in `host/elements/Rows.swift`
+| Rows keep unique positions. Requests stay within the table. Identical consecutive requests are suppressed while the count holds. Large batches reload, and a windowed table updates only its prepared rows when the count holds. Deferred selections clear on shrink or arrive with the matching row.
+| Replay only, with a seeded walk over 200,000 rows
+
+| `outline_rows` for `OutlineBox` in `host/elements/Outline.swift`
+| The pre-order index matches the visible rows. Only the app can change expansion, and selection refers to a live row.
+| Replayed against AppKit, with witnesses for arrow keys, refused requests, subtree removal and batch order
+
+| `split_panes` for `SplitBox` in `host/elements/Split.swift`
+| The engine's collapse state wins after a drag. An ignored drag clamps at the minimums, and programmatic collapse or restore emits no event. The divider stays within the available extent, and the initial position yields to an autosaved position.
+| Replayed against AppKit
+
+| `effect_records` for `EffectRecords` in `host/observe/EffectRecords.swift`
+| A request precedes its rows. Only one outcome can win. A cancelled flight cannot deliver a result, even if the producer posted it first.
+| Validated from captures and replayed
+
+| `frame_records` for `FrameRecords` in `host/observe/FrameRecords.swift`
+| Either Metal callback may arrive first. Skipping, retiring or stopping closes a frame once. Late callbacks cannot change a closed row.
+| Validated from captures and replayed
+
+| `run_loop_passes` for `ObserveRunLoop` in `host/observe/ObserveRunLoop.swift`
+| A pass belongs to the innermost loop. Passes split on nesting, close at stop and account for active tick time in their own loop. A queued input keeps its identity through delivery. Each event gets one row with ordered milestones.
+| Replay only
+
+| `service_requests` for `Requests` in `host/core/Requests.swift` and `TurnQueue`
+| Cancellation and teardown drop late frames. A request id is never given twice. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
+| Requests and denials validated from captures. Model actions replayed
+
+| `worker_pool` for `WorkerSchedule` in `host/core/WorkerSchedule.swift`
+| A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and the jobs of a task start in the order in which they were asked for. At the limit one more starts only when no job is in its first slice since its start. No start takes the jobs of one task that have begun and are not waiting above the limit, and a full task holds up no other. A job that waits counts for nothing. A stopped worker leaves the pool at once. No job is queued while a worker could take it. Nothing is left after teardown.
+| Validated from captures. Generated traces replayed
+
+| `worker_turns` for `Turns` in `host/zig/src/turns.zig`
+| Nobody in line for a first slice is passed by a job that came later, and no thread is idle while one is in line. Past their slice the oldest jobs have the threads, and as many of them as the limit are never asked to give way. One thread is given to nobody.
+| Validated from captures. A random walk in `turns.zig` compares it with a plain form of the rule
+
+| `stream_delivery` for `StreamQueue` in `host/workers/StreamQueue.swift`
+| The page gets every update once, in order, before the end of the stream. No more than the limit is unread. A job that waits is woken when its update fits, and nothing reaches a page that closed the stream.
+| Validated from captures. Generated traces replayed
+
+| `job_progress` for `ProgressSlot` in `host/core/ProgressSlot.swift` and `ProgressReports` in `host/effects/ProgressReports.swift`, and `AnswerTurns` in `host/core/AnswerTurns.swift`
+| The page never gets an older report after a newer one, and none after the answer or a cancel. Two are at least an interval apart, but for the last, which comes before the answer. An unread report always has a message or a timer that takes it. A step of a held clock gives what was due before it, whatever a job that wakes does next.
+| Replay only, with a clock that runs and one that a spec holds
+
+| `grants` for `GrantSeal` and `GrantTable` in `host/core/`
+| Only the sealing thread can register a declared service. The table cannot widen on reload. A request that needs a missing grant never reaches a handler.
+| Replay only
+|===
+
+[#two-compilers]
+== Two compilers
+
+`Blueprint.roc` pins the latest numbered Roc release, currently 0.1.0,
+under two names in `dev`. We skip release candidates. The scripts run
+with `roc-stable`. They call `roc` to check, build and test the platform,
+glue, examples and tool. Only scripts have a `roc: "0.1.0"` header.
+Format them with `roc-stable fmt`. See xref:releasing.adoc#move-to-a-new-roc-release[Move to a new Roc release].
+
+The separate `nightly` environment expects a compiler installed as
+`roc-nightly` for reproducing upstream regressions. The daily
+xref:releasing.adoc#nightly-compatibility[compatibility report] installs its own nightly
+as `roc` outside the pinned development environment.
+
+[#where-things-go]
+== Where things go
+
+See xref:architecture.adoc#host-directories[The directories] for host source
+ownership and xref:architecture.adoc#host-standing-rules[Standing rules]
+for where to put new code. For what a worker job calls in the host, see
+xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
+
+Each native element kind has a `*Kind.swift` file under `host/elements/`
+and one registration in `ElementRegistry.swift`. See
+xref:extending.adoc#add-a-control[Add a control] for the builder, view,
+events and tests.
+
+[#findings]
+== Constraints to build with
+
+These hold for the compilers and the host as they are; each is a rule to
+follow when changing the platform.
+
+Host Swift filenames:: Every host source needs a unique file name across
+subdirectories, ignoring ASCII case. A collision reports the conflicting
+paths, for example,
+“Every host Swift source needs a unique file name, but "host/window/Layout.swift",
+"host/workers/layout.swift" match "Layout.swift" when ASCII case is ignored.”
+The build also checks that Swift produces one object per source, so file
+names that resolve to the same object on disk fail before archiving.
+Symbolic links in the source tree are rejected.
+Swift concurrency:: The host, its AppKit-free core and the host tests all
+compile in Swift 6 language mode. Warnings fail the build. A host build
+with `ROC_HOST_TOOLCHAIN=any` allows warnings while keeping Swift 6 mode.
+A failed run-time isolation check traps in the Swift or dispatch runtime.
+The linker catalog covers the checks, `MainActor.assumeIsolated`, and the
+type descriptors for `Synchronization.Mutex` and `Synchronization.Atomic`.
+Add any new symbol
+to `host/interfaces.json`, with its library and source evidence, in the
+pull request that first uses the construct requiring it. See
+xref:architecture-build.adoc#linker-inputs[Linker inputs].
+Deferred work:: Call `Host.post` for a page callback and `Requests.start`
+for a service task. Use `Requests.holdPending` for a callback-based request
+that must count toward `(await-work)`. The table completes either request's
+claim on delivery or cancellation. A callback arriving on another thread uses
+`MainActorHop.post` or the ordered `MainActorFIFO`. The build checks
+`Task { … }` against the task entry points in `scripts/src/Build.roc`.
+See xref:architecture.adoc#effects-and-threads[Effects and threads].
+SQLite:: Add each new C function to `host/interfaces.json` in the change
+that calls it and cite its https://www.sqlite.org/c3ref/funclist.html[SQLite reference page].
+Swift cannot call a variadic C function directly. Use the fixed-arity
+interfaces. Keep double quotes out of host SQL so it works whether or
+not the system library accepts double-quoted string literals. Bind values
+as parameters and use single quotes for SQL string literals.
+List capacity encoding:: In `capacity_or_alloc_ptr` a list stores
+`capacity << 1`, and the low bit marks a seamless slice. A host that stores
+the raw length makes every odd-length payload read as a slice with a bogus
+allocation pointer. Build lists only with SwiftGlue's helpers.
+Handles in host memory:: Roc frees a `Box(U64)` at its payload minus 8 with
+alignment 8, where the glue's layout facts put it, so a box minted in a host
+table (not from `roc_alloc`) is released through `roc_dealloc`, as the
+browser host's blob heap is. A list of such boxes needs the 16-byte header
+(element count, then refcount), which Roc reads when it releases a seamless
+slice of the list; the 8-byte header of a byte list is wrong for it.
+// TODO(single-field-builder)
+Single-field record builder:: `{ a: Engine.cell(…) }.Engine.Cells` with one
+field is not implemented. `roc check` rejects it, but `roc build` still writes a
+program that crashes. Give a store at least two cells.
+`watch` and `watch_latest`:: `watch` never cancels what it issued; a
+start/stop effect such as an interval needs `watch_latest`.
+Keywords and arity:: `app` is a keyword, so it cannot name a variable or a
+record field. A function with no arguments is written `() -> T` in
+annotations and `|| ...` in definitions, as `Ui.divider : () -> Elem(ctx)`
+is.
+Props records:: A nominal record of `??` defaulted fields as an argument
+(`Ui.vstack({ align: Fill }, kids)`) takes every default for `{}` and for the
+fields a literal omits, for every field type `Ui` uses, inside a `map` lambda
+and through `Engine.const` too. An unannotated value such as
+`card = { padding: All(4) }` is inferred as its own closed record and takes
+no defaults: passing it where `Ui.BoxProps` is expected fails to type-check,
+so themes are annotated (`card : Ui.BoxProps`).
+A text literal is a constant signal:: `Signal` has `from_quote` and
+`from_interpolation`, so `Ui.text("Hi", {})` and `Ui.text("${count} left", {})`
+need no `Engine.const`, but a `Str` held in a name does.
+Attributes arrive in any order:: A template row's views are made and then
+given every attribute from a dictionary, so a host handler must not depend
+on another attribute having been applied first. `title-display` is
+reapplied after any title, bezel or size change for this reason.
+Ordering a query:: The `sort` function of an `Engine.QueryPlan` returns
+a value with `order_relative_to`. The contacts example uses the numeric
+key.
+Erased calls can borrow their captures:: Every site is an erased closure
+(the state crosses to the host in a `Box`), and an erased call reads its
+captures borrowed when the call is in tail position or the result holds
+exactly one function. A site's block is then shared, and rebuilding it
+copies its child list: with 10,000 sites in one block, a 2.4 MB copy and
+most of a 2.5 ms hover turn. roc-signals avoids both since 0.8.0-rc2
+(`Core.call` keeps a site call out of tail position, and `Inst` has a
+`Spare` variant; https://github.com/roc-lang/roc/issues/13374[roc-lang/roc#13374]). Mount was
+quadratic, also the compiler's doing
+(https://github.com/roc-lang/roc/issues/13421[roc-lang/roc#13421]), until the same release
+mounted each node kind in a function of its own.
+Take a large value apart with `match`:: In optimized builds a record or
+tuple taken apart by a destructuring statement (`{ rows, record } = table`,
+`(root2, out, tx2) = call(..)`) or a parameter pattern (`|{ t }| t`) keeps
+its refcounted parts shared until the function returns, so an update of one
+copies it. `match table { { rows, record } => .. }` moves them. Every table
+write copied the table's rows, and a `table_view` its columns, until
+roc-signals 0.8.0-rc2 (https://github.com/roc-lang/roc/issues/13376[roc-lang/roc#13376]).
+`Dict.update` can copy the dictionary:: In some programs a dictionary
+grown with `Dict.update` is shared when it grows, so each update copies
+it; `contains` and `insert` do not. Building a table with `Table.insert`
+in a loop was quadratic for this reason (the table's change record) until
+roc-signals 0.8.0-rc2; keep `Dict.update` off the engine's write paths
+(https://github.com/roc-lang/roc/issues/13377[roc-lang/roc#13377]).
+Table order is total:: In roc-signals 0.10.0 a `QueryPlan` supplies `keep`
+and `sort` functions. Equal sort values retain the order in which the
+keys entered the table. A manual tie-breaker is optional.
+Service bytes have a boundary:: Keep handles in the envelope, separate
+from the service body. Read the declared number of bytes into a bounded
+`Reader`. Reject trailing bytes and unused handles. A handler must never
+consume the next command while decoding the current one.
+A bundle is fetched only over https, or http to localhost:: Roc rejects a
+local `.tar.zst` path as a platform and an absolute platform path, and
+accepts plain `http` only for `localhost`, `127.0.0.1` and `[::1]`. It
+connects to `localhost` on the first loopback address it resolves to, `::1`
+on macOS, so serve a bundle on `::` (`--bind ::`), which serves both.
+The same inputs bundle to the same name:: `libhost.a` is built to be byte-reproducible
+(each object compiled to a fixed relative path under `build/host`, since
+Swift hashes an object's output path into its `__swift_modhash`; every
+path relative; `libtool -static -D` over the sorted objects with
+`ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
+same bundle, unless the pinned Swift compiler
+xref:contributing.adoc#build-the-platform[chooses another form of a function].
+
+[#fix-the-cause]
+== Fix the cause at its source
+
+A workaround costs more than it saves. Later work builds on it, its limits
+spread into apps, and removing it then means changing all of them. So a
+change fixes the cause, in the layer where the cause is:
+
+* The host, the platform, the tool and the scripts are in this repository.
+* The engine is ours too. Make the change in roc-signals, and take it here
+  with a release.
+* If the platform lacks what an app needs, add it to the platform before the
+  app. An example never works around a missing feature.
+
+If the full fix is too large for one change, do it first, in steps that are
+each complete. Do not land the part that hides the symptom and leave the rest
+for later. A limit written in the manual, a raised bound, a retry, a delay or
+a special case for one app is a sign that the cause is still there.
+
+This is about faults: wrong results, crashes, lost input, freezes and work that
+grows faster than it should. A cost that grows in proportion and meets its target
+is not a fault (xref:conventions.adoc#show-that-it-is-efficient[Show that it is
+efficient]).
+
+A check may find a defect that was already in the code. Mark it where the
+check judges it, and name the plan or issue that will fix it. The mark goes
+when the fix lands. A new change may not add one.
+
+=== When the cause is upstream
+
+The one exception is a defect in a project we do not control, such as the Roc
+compiler, Zig or AppKit. Work around it only when code does not build, gives a
+wrong result, or does work that grows faster than the data. When it only adds a
+constant factor, such as a few more allocations for each row, record it once in
+`UPSTREAM_COMPILER_BUGS.md`, accept the cost and move on. Do not make the
+platform or the engine more complex to save it. That holds even more when the
+compiler has already fixed it in a later version.
+
+For a defect that needs a workaround:
+
+. Reduce it to a standalone reproducer, and look for an existing issue.
+. Add a section to `UPSTREAM_COMPILER_BUGS.md`. It holds everything about the
+  workaround: the failing command, the reproducer, the versions it was seen
+  with, what we do instead, every file that does it, and what to do once it is
+  fixed. Link the existing issue if there is one.
+. Keep the workaround small and in one place.
+. Mark each place with a `TODO` that is only a pointer to the section, by its
+  name, in a comment line of its own. One mark can cover the uses in one file,
+  and the section says how many marks each file has:
++
+[source,roc]
+----
+# TODO(section-name)
+----
+
+The pins stage compares the marks with the sections, and fails on the word in
+any other form. It also fails when a compiler section does not name the pinned
+Roc version, so whoever moves the pin tries every workaround again.
+
+[#information-not-in-comments]
+== Keep information where it is checked
+
+Nothing checks a comment. A misspelled one is ignored without a word, and one
+that is out of date still looks true. So important information never lives in
+a comment. What a tool or a check reads, such as a limit or an expected
+failure, is part of the spec grammar, an attribute in the manual, a data file
+or a typed value, where a mistake is an error. The reason for a workaround, and when it can go, is in
+the list of compiler bugs or in the plan that removes it. What the next author
+must know is in the manual, with a check that holds it where one can.
+
+When the right place does not exist, build it first: add the form to the
+grammar, the field to the capture or the check to the harness. The same change
+moves everything of that kind and removes the code that read the comments.
+Leave no second syntax.
+
+A comment explains the code beside it, or points to one of these places.
+Deleting it must not change what a check does or lose something that is
+written nowhere else. An example's comments teach the code they stand beside.
+AsciiDoc's tag lines are its own syntax for including a part of a file.
+
+[#one-system-for-recordings]
+== One system for recordings
+
+The observatory is the platform's only system for instrumentation. App
+authors use it to find out what their app did and to verify it end to end.
+The check gate uses it in the same way, so a problem the gate can find is
+one an author can find too, and there is one system to maintain.
+
+Before you add a check on performance or behaviour, find its place here:
+
+[cols="1,2",options="header"]
+|===
+| What the check needs | Where it goes
+| A fact the host does not record yet | A column or table in xref:captures.adoc[the capture]
+| A judgement about one recording | A query in `observatory/queries/`, or a row in xref:captures.adoc#capture-findings[`findings`]
+| A comparison with an earlier run | `compare`, with the earlier capture
+| A limit for one step | A bound in the spec, such as `expect-work`
+| How work grows with the data | Bounds in specs at two or more sizes
+| A known defect | A xref:specs.adoc#limits[limit] in the spec it concerns, whose `:fix` names the plan or issue
+| How the work of a pure value grows, at a size that no spec can reach | A host unit test that counts its operations at two sizes, such as `WorkerPoolModelTests.waitingJobsCostNothing`
+|===
+
+In a query, a part that is used more than once is a temporary table, as in
+`findings.sql`. SQLite plans a common table expression again at every use, and
+those inside it each time, so a few that build on each other cost more than
+reading the capture. A temporary table is outside the capture, which stays
+read-only. A savepoint around the query drops the tables at its end.
+`tests/tool/observe_queries.py` counts what the planner reads for each query.
+
+A new table, column, schema version or rule names the real failure that it would
+have caught: a bug that got past the tests, or an app that was slow. Without one,
+do not build it.
+
+The scripts only record, run the queries and print the result. Do not keep
+measurements, baselines or exceptions in files of their own.
+
+[#never-drop-user-input]
+== Never drop user input
+
+A person notices at once when a key press or a click does nothing. So each one
+reaches the app, in the order in which it was made, with a turn of its own.
+
+* *Keep what must wait.* Input can arrive during a turn, or before a row has
+  loaded. Put it in a queue. A single variable for "the pending one" loses the
+  first when the second comes, and so does a limit on how often to try again.
+* *Queue what the person did, not what came of it.* The value of a control can
+  change before an edit has its turn. So the queue has "add this token" or "take
+  this one out", and its turn makes that edit to the value of that moment. A run
+  in which input waits then ends as one in which nothing waits.
+* *Do not merge.* Three presses of the Down key are three turns, even if one
+  larger step would select the same row, because the app sees each of them.
+* *Make the turn faster.* When input comes faster than the app answers, the
+  turn is too slow. Merging hides that.
+* *Keep only the latest of a continuous value.* A pointer position, a scroll
+  offset or a slider that is being dragged may skip values in between. The last
+  one always arrives.
+* *Let files arrive when they are ready.* The host opens dropped and pasted files in the
+  background, and a click must not wait for a slow disk. So a drop or a paste reaches the
+  app like an answer, after the clicks made in the meantime. It is never lost, and
+  quitting waits for it.
+* *Ignore only what has no meaning.* A click on a disabled control or a
+  heading does nothing, as in other Mac apps.
+
+A change that lets input wait has a spec that sends the next input before the
+first is answered, and expects both to count.
+
+[#test-what-you-fly]
+== Test what you fly
+
+A spec is worth running because it drives the app that ships. The app is not
+built or changed for it, and its Roc code cannot tell that a spec is running.
+The harness acts only at the edges, where something enters the app from
+outside. Behind an edge, a spec and a person run the same code.
+
+[cols="1,2,2",options="header"]
+|===
+| Edge | When a person uses the app | In a spec
+
+| Input | AppKit's events and the pointer | A step sends the control's action or a key, after an event of its own in AppKit's queue
+| Time | The Mac's clock, time zone and region | A clock that steps move, in UTC, and the region `en-US`, unless the spec names others
+| Frames | The display paces and shows them | The `frame` step paces them, and an image takes them
+| Drawing | The display draws a changed window at its next refresh | Each visible window draws what is pending before the next step
+| HTTP and timers | The network and the run loop | Held until a step answers
+| Boot facts | The process environment and system settings | The spec's setup, or fixed values
+| Storage | The app's preferences | Memory that starts empty
+| Screen | The Mac's screens and their scale | A screen of fixed size at scale 2
+|===
+
+An edge supplies a value or an event, and nothing after it asks where that
+came from. When a spec needs something new:
+
+. Find the place where it enters the host from AppKit, the system or the
+  network. Put the edge there, as close to the outside as it goes.
+. Let both sources produce the same Swift type and pass it to the same
+  function. Choose the source once, at launch.
+. Add the setup form or step to the grammar in `cli/Spec.roc`, and document
+  it in xref:specs.adoc[The spec reference].
+. Test the live source with a host test, since specs never run it.
+
+Do not add a function, a boot fact or an answer to the platform for tests.
+Do not branch on `specSteps` in host code: a branch there means that specs
+pass over code that users run. `BootEnvironmentTests.appCannotTellASpec`
+checks that an app gets the same boot facts from a launch and a spec, and
+`DeclarationsTests.reservedEnvironmentName` that no app can read a `ROC_`
+variable.
+
+This does not hold everywhere yet. The host still takes another path in a
+spec for popovers, sheets, alerts, window states, quitting,
+file panels and a few controls. An app could also guess from the clock, which
+starts in 1970, or from a missing variable such as `HOME`, and languages come
+from the Mac and not from the spec. Add no new one. Remove an old one when you
+change that part for a feature, or for a bug that specs missed because of it. Do
+not go through the host to remove them for their own sake.
+
+[#expensive-tests]
+== When to run an expensive test
+
+A test costs the time of everyone who waits for it, each time it runs. Most
+runs of a slow test repeat an answer that is already known, and work slows down
+a little with each one. An expensive test is a sanitizer build, a speed build, a
+long campaign, a loop of many runs, or a whole run of the gate.
+
+* *Run it for a question.* Before you start it, say what you will do
+  differently for each result. When every result leads to the same next step,
+  do not run it.
+* *Run it once.* The same inputs give the same answer, whichever checkout
+  they are in. A repeat for reassurance decides nothing.
+* *Leave a cheap test behind.* When it has found a fault, write a test that
+  catches that fault in seconds, see it fail without the fix, and put it in the
+  smoke run. The expensive test goes behind `check -- --bench`.
+* *Do not repeat a run to learn more from it.* Needing a second run for its
+  time, or many to catch a rare count, shows that the recording lacks
+  something, such as what took the time or which view asked. Add that to the
+  recording, so that every later run answers the question
+  (xref:conventions.adoc#one-system-for-recordings[One system for recordings]).
+* *While you work, run what your change reaches:* the suites and specs of the
+  parts you touch. Then make one smoke run, and make one for all the changes that
+  land together.
+
+[#fast-tests]
+== Fast tests
+
+The smoke run is what everyone waits for. It is to be quick because every test
+in it is quick, and to really run each one, every time.
+
+* *Hide no slow test.* Don't store that a test passed, compare its inputs to
+  skip it, or choose tests by what changed. Such a layer has to be maintained,
+  can skip a test that should have run, and takes away the reason to make the
+  test fast. Roc, Zig and Swift cache what they build, and that is enough. If
+  something defeats their caches, such as a path or a file that changes with
+  every run, fix that.
+* *Use the smallest data that shows the fault.* A slow test usually tries too
+  many combinations or too large a size. Keep one case for each thing that can
+  go wrong.
+* *Wait for the event, not for a time.* A fixed wait is slow on every Mac and
+  too short on a busy one.
+* *Test the rule, not the scheduler.* What must hold is that a job ends or
+  that answers keep their order, not when macOS runs a thread. When a test has to
+  be tuned again and again to how threads are scheduled, make its assertion
+  simpler or remove it.
+* *Put expensive work behind its flag.* Benches at their full sizes, long
+  random searches and sanitizers go behind `check -- --bench`, which the full
+  gate includes. When one of them finds a fault, a small test of that fault goes
+  into the smoke run.
+* *Stay within the limits.* In every run but `--bench`, a host case fails when
+  its process retires more than 10 billion instructions, which is about what a case that
+  computes does in a second. That number stays the same on a busy Mac. macOS does not give
+  it for children that have ended, so each second of their processor time counts as 10
+  billion. On a Mac that doesn't count instructions the runner says so and lets a case use
+  3 seconds of processor time. A spec fails when its process uses more than 2 seconds of
+  processor time. A test that waits is found too: a host case may spend 4 seconds
+  and a spec 3 with nothing to run. A thread that is ready and has no core is
+  not waiting. Nor is a spec while Metal compiles its shaders, which macOS does in
+  another process and keeps for later runs. The recording has each compile as a
+  `shader-compile` span. One `roc test` may use 15 seconds of processor time, because the
+  first one after a platform change compiles the platform. A test that never ends
+  is stopped after 120 seconds. Only that finds a job that blocks its thread in a
+  call, since its recording says that it runs. The failure names the test.
+  Never raise a limit or except a test from it (`scripts/src/TestCost.roc`,
+  `host/tests/CaseCost.swift`).
+* *Write what the compiler can type quickly.* Swift tries every overload of an
+  operator, so one long chain of `+` or `??` can take it seconds. The build of
+  the host's tests refuses a function of the host or its tests that takes more
+  than 2 seconds of processor time to type (`scripts/src/Build.roc`). Call a function in place of the
+  chain, such as `commandBatch` for the commands of a batch, or give its parts
+  names with a type.
+* *Build with `--opt=dev`,* unless the test is about another level. Every stage
+  does (`Repo.profile`), except `matrix`, the `speed` step of `bundle`, and
+  roc-star's campaigns, whose instrumented programs need LLVM.
+
+Keep to this when you add a test. A slow one is a defect, like a wrong one: fix
+it before you add more.
+
+[#stress-benches]
+== Stress benches
+
+A platform becomes slow through many small changes, each of which looks
+harmless at the size its author tried. The benches under `bench/` exist to
+find those changes. Each one pushes one part of the platform well past
+everyday use, at three sizes or more, and checks how the work grows.
+
+Only work that can grow with a user's data needs one. A bench that is worth
+keeping follows these rules:
+
+* It stresses one thing, such as rows in a list, depth of nesting, text
+  length, open windows, or jobs waiting for a worker. Its name says which.
+* It keeps the change the same while the data grows. Changing one row of
+  100,000 must cost what it costs in 1,000.
+* It judges counts: allocations, command bytes, views created, layout and
+  constraint passes, rows drawn. Counts hold on a busy machine and on CI.
+  A freeze fails the check too, at every size and in every step, `linear`
+  ones as well, because AppKit can do work that no count shows. A limit
+  accepts it only at the largest size, and names what will remove it.
+* Its largest size is one that a real app could show, and at least 16 times
+  the smallest. Where a freeze is only the result of a size that no app shows
+  at once, use a smaller one, and say so in `bench/app/README.adoc`.
+* It shows that each step did something, with an expectation that fails when
+  the action had no effect.
+* Its sizes are far enough apart to tell linear work from worse, and the
+  part that depends on the size outweighs the fixed cost.
+* A `linear` step over a windowed list also caps the rows it makes. Rows made
+  out of sight can grow in proportion too, and growth alone would hide them.
+* It has been seen to fail. Make the work superlinear on purpose once, and
+  check that the bench reports it.
+
+Two orders of growth are acceptable. A step whose change has a fixed size
+does constant work. A step that must touch all the data does work in
+proportion to it. Anything steeper is a defect in the platform.
+
+Benches record captures and are judged as in
+xref:conventions.adoc#one-system-for-recordings[One system for recordings].
+A spec gives its sizes in setup and says after each action whether the cost
+may depend on them (xref:specs.adoc#growth[Growth]). An app author checks an
+app the same way. Declare what an action should cost, not what it costs
+today.
+
+A new bench may find a defect that was already in the platform. Accept it in
+the spec with a xref:specs.adoc#limits[limit], as
+xref:conventions.adoc#fix-the-cause[Fix the cause at its source] allows:
+
+----
+(limits
+  (growth 2 :command-bytes 1.1 :allocations 1 :fix "plans/AREA/NN-NAME.md"))
+----
+
+The fix is a plan, an issue or a section of `UPSTREAM_COMPILER_BUGS.md`, and
+the `specs` stage fails when it does not exist. The `bench` stage fails when a
+named count grows faster than its ceiling, and when it no longer grows, so the
+change that fixes the cause also removes the limit. A change never adds a
+limit for growth that it brings itself.
+
+A check ends with its loose bounds: allocation bounds more than twice what it
+counted, and limits on growth more than 0.2 above it. Its last line gives their
+number. They don't fail the check, and a change may land with them. A bound is
+there to catch a regression, not to follow the exact count of a dev build. Never
+make a change only to tighten bounds that pass; lower loose bounds alongside a
+related change, or when a real regression got past one. The command under the
+list lowers them all, and never raises one.
+
+Add a scenario to `bench/app` rather than a new app, so that all of them
+share one build. Give a scenario an app of its own only when it would change the
+counts of the others, as the 64 cells of `bench/cells` and the table of `bench/ordered` would. `bench/app/README.adoc` lists the scenarios.
+Pure Roc code has its growth checked by a roc-star suite, in
+`tests/star/perf.roc`. Choose sizes small enough for a bench to run in every
+smoke check, because one that runs rarely finds a problem too late.
+
+[#match-checks-to-risk]
+== Match the checks to the risk
+
+Each kind of check is there for one kind of failure. Use it where that failure
+can happen, and nowhere else:
+
+[cols="1,2",options="header"]
+|===
+| Check | What it is for
+| Specs and examples | What a person sees and does, and accessibility
+| Benches | Work that can grow with a user's data
+| Quint models | State that several parties change at once or re-enter: queues, pools, and who owns what for how long. Not logic that runs in order
+| Unit tests | Edge cases of pure code, and the inside of the host
+|===
+
+Build a new check, or change the test harness, for a bug that got past the tests,
+for an app that was slow, or for something that slows down the work at hand. Do
+not build one for a gap in which nothing has broken.
+
+[#show-that-it-is-efficient]
+== Show that it is efficient
+
+Performance work is needed for three things: work that grows faster than what
+changed or what is shown, a turn or frame that misses its target, and memory
+that grows without a bound. When a path has none of them, stop. A constant factor
+waits until a real app misses a target because of it.
+
+Whoever makes a change that runs in an app does this before the review:
+
+. Record it at work with the observatory: in an app's spec for ordinary use,
+  and in a bench at three sizes for each part whose cost can grow.
+. Read the captures with the queries that app authors use, through
+  `roc run macos observe`. Start with `summary`, then read `turns`, `syncs`
+  and `allocations`, and `workers` or `effects` where they apply.
+. List the largest costs of the turns and updates that the change adds or
+  touches. For each, ask whether it grows with something that did not change or
+  that nobody sees.
+. Remove such work at its source, and record again.
+
+The change is efficient when all of these hold:
+
+* Its work grows no faster than xref:conventions.adoc#stress-benches[Stress
+  benches] allows.
+* Its turns and frames meet their targets with room to spare.
+* It does no work for data that nobody sees or that did not change.
+
+The pull request says what was recorded and that these hold. The reviewer reads
+the same captures. An idea that would only save a constant factor is not a reason
+to hold the change, and does not become a plan. Timings stay out of the repository.
+
+A change that runs no code in an app, such as one to the manual or to a
+script, says so in place of the recordings. If it runs in the check gate, it
+says what it adds to the time of a smoke run.
+
+[#what-a-builder-must-meet]
+== What a builder must meet
+
+A pull request for a new or changed builder explains how it meets each rule.
+
+. Use the AppKit control that supplies the right role and value, and the
+  enabled and selected states where applicable. A custom view sets its role
+  and value through `NSAccessibilityProtocol` and updates them in the turn
+  its state changes. Name informative graphics with `Described(text)` and
+  leave `Decorative` graphics out of the accessibility tree. A button's
+  title names it even when only its icon is visible. Require a
+  `label : Signal(ctx, Str)` for a control without its own title, and apply
+  it to the AppKit element that VoiceOver reads.
+. Make every pointer action possible from the keyboard. A control accepts
+  first responder, participates in the key view loop, shows a focus ring
+  and responds to the keys used by the corresponding AppKit control. Use
+  AppKit's ring or implement `drawFocusRingMask()` for a custom view.
+  Supply a keyboard route for the action behind hover or drag and drop,
+  or name the builder that provides it in the reference. Verify its place
+  in the loop with `expect-tab-order`. The builders' named-column spec
+  checks the table stops. Contacts drives the column keyboard shortcuts
+  with the list focused.
+. Keep the first responder in place during engine value updates. Use
+  `expect-focused` to check focus after an update or after the focused
+  control is removed, hidden or disabled.
+. Use semantic `Ui.Color` values to follow appearance, increased contrast
+  and the accent colour. Pair colour with another cue whenever it carries
+  information. Host animations stop when Reduce Motion is on.
+. Announce meaningful background outcomes without moving focus. Keep
+  ordinary progress changes silent and verify what the host would speak
+  with `expect-announcement` and `expect-announcements`.
+. Record what VoiceOver reads and which keys operate the control in
+  xref:ui.adoc#builders[The Ui reference]. Verify the behaviour on a Mac
+  before documenting it.
+. Add a spec for the builder's accessible role and name, and check its
+  value or state where relevant. Use the builders fixture to record a
+  changed accessibility tree and review the diff from
+  xref:specs.adoc#accessibility-dumps[Accessibility trees].
+
+[#what-an-example-is]
+== What an example is
+
+An example is an app someone would open twice. Start with a recognizable
+problem, give the app real content and finish its layout. Keeping each app
+focused on a single problem lets a few capable apps teach the platform in
+depth. The issue names the part of the platform the code teaches. An
+existing app takes on a feature when its users have a reason to need it.
+An isolated test screen belongs in `tests/apps/`.
+
+[source,text]
+----
+examples/<name>/
+  README.md
+  macos.json
+  src/main.roc
+  src/<Module>.roc
+  logic/main.roc
+  logic/<Module>.roc
+  assets/icon.png
+  assets/CREDITS.md
+  tests/specs/<task>.scm
+  tests/specs/demo.scm
+  tests/fixtures/
+  tests/star/correctness.roc
+  tests/star/perf.roc
+----
+
+. Start the README with a sentence that says what someone uses the app for.
+. Open on real content or a designed empty state. Give every control a
+  purpose and label it in the language the app's user uses.
+. Set the app's name, identifier, version, category and copyright in
+  `macos.json`. Give the root stack a minimum width with `width: AtLeast`.
+  An app scaffold gets its metadata when `init` writes it and when release
+  archives it.
+. Check the layout at its minimum size, at larger sizes, and with
+  `ROC_APPEARANCE=dark`. Keep text and controls readable at each size.
+. Design an empty state for every list and pane and give each effect failure
+  a sentence the user can act on.
+. Put pure decisions in the `logic/` package and keep views, stores and
+  effect sites in `src/`. Use tag unions for closed sets. A one-module app
+  without a decision worth extracting may be listed in
+  `Repo.single_module_examples`.
+. Keep a roc-star correctness suite over the logic and a performance suite
+  for decisions whose cost grows with input size. Register the suites as
+  xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star]
+  describes.
+. Give each manual task and each failure state a spec. Simulate its effects.
+  Include at least one test that the shared runner can exercise without
+  hardware requirements such as `(renderer metal)`.
+. Record one `tests/specs/demo.scm` following the manual walkthrough.
+  Keep the tile below 400 KB and keep traffic and local paths out of it.
+. Agree on a new example with a maintainer through an issue that explains
+  why the existing apps cannot carry its features. Use a test fixture
+  for a feature without a home among the existing apps.
+. Write for an author reading `src/main.roc` from the top. Start each
+  module with its purpose and where to read next. Document each top-level
+  definition and explain the decisions an author would change.
+. Keep the README to 40 lines. Include the app's title, purpose, picture,
+  archive run commands and manual link. Put the walkthrough in the
+  manual and credits for licensed assets in `assets/CREDITS.md`.
+. Cover each public UI builder and service in app source or add it to
+  `Repo.fixture_only` with the fixture that uses it and the reason.
+  Add only features the app's problem calls for.
+. Declare maintained packages at the same releases as the platform in
+  the app's header. Keep the packages as dependencies.
+
+Include a 1024 by 1024 `assets/icon.png`. Use an image from `docs/images/`
+for the README. Link to xref:get-started.adoc#get-started[Get started] for
+Roc setup, and run `roc run macos run` from an example directory
+in the release archive.
+
+Run `blueprint run check -- manual --update` after adding a use or changing
+the fixture-only list, and review the changes to the manual tables. The layout gate checks existing examples against a temporary
+list in `Repo.examples_below_bar`. Remove a name from that list as soon as
+the example passes.
+
+[#example-accessibility]
+=== Example accessibility
+
+Apply this bar to every app under `examples/` and to the scaffolds written
+by `macos.roc init`. Use the app's own `tests/specs/` for automated
+coverage as the relevant spec steps become available.
+
+. Record each screen's accessibility tree with `expect-accessibility`.
+  Give each element a meaningful name that uses the app's language.
+  Symbol identifiers and placeholder hints are unsuitable names.
+. Make every action possible from the keyboard. Write a spec named
+  `keyboard` that completes the main task using only `focus`, `press` and
+  `fill` to interact. Use Return for the main action where appropriate and
+  add shortcuts for repeated actions.
+. Assert the tab order of each screen with `expect-tab-order`. The order
+  follows the layout.
+. Assert an announcement with `expect-announcement` for each result or
+  failure that arrives on its own.
+. For an app with animation, set the media query
+  `(prefers-reduced-motion: reduce)` to true with `initial-media` or
+  `set-media` and check that the animation stops.
+. Use semantic `Ui.Color` values or choose both `Adaptive` values for
+  contrast. Use an additional cue whenever colour conveys a state.
+. List shortcuts in the app's row in xref:examples.adoc#the-examples[The examples].
+  Keep the accessibility walkthrough in the manual and the README to 40 lines.
+
+[#add-to-the-manual]
+== Add to the manual
+
+Choose a chapter before writing a section. The table gives the chapter titles,
+forms, audiences and book order, including chapters whose files are still to
+be created.
+
+[cols="1,2,1,1",options="header"]
+|===
+|File |Title |Form |Audience
+|docs/get-started.adoc |Get started |tutorial |author
+|docs/first-app.adoc |Write an app |tutorial |author
+|docs/develop.adoc |Build and run while you work |how-to |author
+|docs/windows.adoc |Lay out windows, sheets and panes |how-to |author
+|docs/lists.adoc |Show lists, tables and trees |how-to |author
+|docs/controls.adoc |Use controls and build forms |how-to |author
+|docs/commands.adoc |Give an app commands and menus |how-to |author
+|docs/files.adoc |Work with files and folders |how-to |author
+|docs/connections.adoc |Connect to servers, databases and devices |how-to |author
+|docs/background.adoc |Run timers, workers and other programs |how-to |author
+|docs/media.adoc |Draw and play sound |how-to |author
+|docs/visualize.adoc |Show data in plots, charts, maps and tables |how-to |author
+|docs/desktop.adoc |Work with the desktop |how-to |author
+|docs/accessibility.adoc |Make an app accessible |how-to |author
+|docs/grants.adoc |Declare what an app may do |how-to |author
+|docs/test.adoc |Test an app |how-to |author
+|docs/observatory.adoc |Record and read performance |how-to |author
+|docs/ship.adoc |Ship your app |how-to |author
+|docs/examples.adoc |The examples |reference |author
+|docs/tool.adoc |The app tool |reference |author
+|docs/ui.adoc |The Ui reference |reference |author
+|docs/services.adoc |The effects and services reference |reference |author
+|docs/data.adoc |The data, chart and form modules |reference |author
+|docs/specs.adoc |The spec reference |reference |author
+|docs/captures.adoc |The capture reference |reference |author
+|docs/security.adoc |Security |explanation |author
+|docs/contributing.adoc |Contributing |how-to |contributor
+|docs/extending.adoc |Extend the platform |how-to |contributor
+|docs/checking.adoc |Test and check a change |how-to |contributor
+|docs/conventions.adoc |Conventions and the gate |reference |contributor
+|docs/wire-numbers.adoc |Wire numbers |reference |contributor
+|docs/architecture.adoc |Architecture |explanation |contributor
+|docs/architecture-views.adoc |How views are drawn |explanation |contributor
+|docs/architecture-media.adoc |How surfaces and sound work |explanation |contributor
+|docs/architecture-services.adoc |How effects, files and workers run |explanation |contributor
+|docs/architecture-build.adoc |How the platform is built and linked |explanation |contributor
+|docs/releasing.adoc |Releasing |how-to |maintainer
+|===
+
+. Name the reader and what they need. A tutorial leads to a first success,
+  a how-to guides a task, a reference provides facts to look up, and an
+  explanation helps readers understand a choice.
+. Pick the chapter by form and audience. Give a task a heading that asks
+  the reader to do it. Order reference sections by the interface. Put a
+  design reason in the architecture chapter for its subsystem, or in
+  `docs/security.adoc` for app authors.
+. When a chapter has no file, create it with the title, `:form:` and
+  `:audience:` from its row. Open with a paragraph that names its reader
+  and purpose. Run `blueprint run check -- manual --update` to regenerate
+  the index includes.
+. Base a how-to on an example, or use a fixture app under `tests/apps/`
+  when the examples do not reach the case. Include Roc listings from the
+  app. Above the `[#id]` of each task section, name the tracked specs that
+  test it, as in `[specs="examples/counter/tests/specs/increment.scm"]`,
+  with commas between several. Use `[stage=NAME]` when a gate stage is the
+  evidence. An attribute above a paragraph or a listing counts for its
+  section. Write it alone on a line, with a blank line above and the
+  heading or block, or another attribute, directly below. A chapter of any
+  form can name tests, and each must exist. The manual ends each section with these names, so that a reader
+  can open the test. Link each example-based task from its row in
+  xref:examples.adoc#the-examples[The examples].
+. Give every tutorial or how-to section and every section linked from
+  another file an explicit `[#id]`. Keep an existing id when a section
+  moves or changes title.
+. Add a row for a task family or interface only when the existing chapters
+  do not cover it.
+. Put pending work in an issue or under `plans/`. Record a release change
+  in `docs/releases/<version>.adoc`.

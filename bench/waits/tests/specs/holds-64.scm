@@ -1,0 +1,16 @@
+; 64 jobs wait at once, each with a file half written, and one turn stops them.
+; Then as many wait four times each. The three holds specs differ only in
+; size.
+(test "holds-64"
+  (setup (worker-pool 4) (live-effects time) (local-storage "waits-jobs" "64"))
+  (expect-jobs :cancelled 64)
+  (steps
+    (click (button "Stop jobs that hold a file"))
+    (await-work)
+    (expect-visible (text "All ran at once"))
+    (expect-workers :running 0 :waiting 0 :queued 0 :answered 1 :stopped 64 :lost 0)
+    (expect-handles :file 0)
+    (click (button "Nap"))
+    (await-work)
+    (expect-visible (text "Naps: 64"))
+    (expect-workers :running 0 :waiting 0 :answered 65 :stopped 64 :lost 0)))

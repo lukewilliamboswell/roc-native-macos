@@ -1,0 +1,6 @@
+{
+  "name": "Windows",
+  "id": "com.example.windows",
+  "version": "0.1.0",
+  "url_schemes": ["windows-test"]
+}

@@ -1,0 +1,38 @@
+; Positions belong to the question on screen. A range keeps its records when
+; the order changes, and a range made while a search waits for its answer
+; selects the rows the user saw.
+(test "paged-questions"
+  (setup
+    (worker-pool 1)
+    (local-storage "records" "1000"))
+  (steps
+    (await-work)
+    ; Each row that the page holds costs a gesture about one allocation, for its
+    ; line and for what it shows, and nothing else grows.
+    (mark-metrics)
+    (select (list-row 2))
+    (expect-allocations-at-most :dev 219)
+    (mark-metrics)
+    (hold-answers)
+    (select (list-row 4) :shift)
+    (expect-allocations-at-most :dev 250)
+    (await-work)
+    (expect-visible (text "3 selected"))
+    (click (button "Reverse"))
+    (await-work)
+    (expect-visible (list-row "Record 999"))
+    (expect-selected (list-row 2) false)
+    (click (button "Reverse"))
+    (await-work)
+    (expect-selected (list-row "Record 1") true)
+    (expect-selected (list-row "Record 3") true)
+    ; A range starts at the row that was clicked, wherever the new order has it.
+    (select (list-row 1))
+    (scroll 900)
+    (await-work)
+    (click (button "Reverse"))
+    (await-work)
+    (select (list-row 905) :shift)
+    (await-work)
+    (expect-visible (text "96 selected"))
+    (expect-selected (list-row 905) true)))

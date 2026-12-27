@@ -1,16 +1,16 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	roc: "nightly-2026-11-22-3350b1c",
+	roc: "0.1.0",
 }
 
 import cli.Path
 import cli.Stdout
 
 ## Write the audio player's recorded-case fixtures,
-## `examples/player/tests/fixtures/*.wav`, and the sync test's click track,
-## `examples/visualizer/tests/fixtures/sync-clicks.wav` and the starter's
-## `examples/starter/assets/sync-test.wav`, which are committed:
+## `tests/apps/audio/tests/fixtures/*.wav`, and the sync test's click track,
+## `tests/apps/surface/tests/fixtures/sync-clicks.wav` and media-player's
+## `examples/media-player/assets/sync-test.wav`, which are committed:
 ##
 ##     roc-stable scripts/audio_fixtures.roc
 ##
@@ -29,16 +29,16 @@ import cli.Stdout
 ## - `sync-clicks.wav` and `sync-test.wav`: 48 kHz mono, 8 s of silence with
 ##   a 5 ms burst of a 1 kHz square wave at 0.9 of full scale every 500 ms,
 ##   the first at 250 ms: the click track the audio/visual timing harness
-##   (host/AVTiming.swift) and the starter's Sync test play.
+##   (host/audio/AVTiming.swift) and media-player's Sync test play.
 main! = |_args| {
-	dir = "examples/player/tests/fixtures"
+	dir = "tests/apps/audio/tests/fixtures"
 	Path.create_all!(Path.utf8(dir))?
 	for { name, bytes } in fixtures {
 		Path.write_bytes!(Path.utf8("${dir}/${name}"), bytes)?
 		Stdout.line!("wrote ${dir}/${name} (${bytes.len().to_str()} bytes)")?
 	}
 	sync = wav(48000, 1, bursts(48000, 8 * 48000))
-	for path in ["examples/visualizer/tests/fixtures/sync-clicks.wav", "examples/starter/assets/sync-test.wav"] {
+	for path in ["tests/apps/surface/tests/fixtures/sync-clicks.wav", "examples/media-player/assets/sync-test.wav"] {
 		Path.create_all!(Path.utf8(Str.join_with(path.split_on("/").drop_last(1), "/")))?
 		Path.write_bytes!(Path.utf8(path), sync)?
 		Stdout.line!("wrote ${path} (${sync.len().to_str()} bytes)")?

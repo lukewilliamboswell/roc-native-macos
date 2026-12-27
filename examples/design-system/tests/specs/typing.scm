@@ -1,0 +1,21 @@
+; Another theme builds the fields again, and the person goes on typing in the one that they use.
+(test "typing"
+  (steps
+    (press "cmd+4" :heard true)
+    (type (text-field "Project name") "Harbour")
+    (press "ArrowLeft")
+    (menu "View" "Theme" "Studio")
+    (expect-focused (text-field "Project name"))
+    (press "x") (press "y")
+    (expect-text (text-field "Project name") "Harbouxyr")
+    (menu "View" "Theme" "Paper")
+    (press "z")
+    (expect-text (text-field "Project name") "Harbouxyzr")
+    (menu "View" "Theme" "Playful")
+    (expect-focused (text-field "Project name"))
+    (press "w")
+    (expect-text (text-field "Project name") "Harbouxyzwr")
+    (type (text-area "Notes") "Two")
+    (menu "View" "Theme" "System")
+    (press "s")
+    (expect-text (text-area "Notes") "Twos")))

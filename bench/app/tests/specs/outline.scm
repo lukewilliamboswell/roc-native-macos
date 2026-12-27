@@ -1,0 +1,33 @@
+; Every open item is in the tree, and only those in sight have native views.
+(test "outline"
+  (setup
+    (local-storage "bench-scenario" "outline")
+    (sizes "bench-size" 125 500 2000))
+  (limits
+    (growth 3 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+  (steps
+    (expect-growth linear)
+    (expect-work (row-materialize >= 1) (row-materialize <= 24) (view-create <= 90))
+    (expect-expanded (outline-row "Item 0") true)
+    (select (outline-row "Item 1"))
+    (select (outline-row "Item 3"))
+    (expect-growth constant)
+    (expect-selected (outline-row "Item 1") false)
+    (expect-selected (outline-row "Item 3") true)
+    (click (button "Change one"))
+    (expect-growth constant)
+    (expect-visible (text "Item 0 is 1"))
+    (click (button "Toggle"))
+    (expect-growth linear)
+    (expect-work (row-materialize <= 24))
+    (expect-expanded (outline-row "Item 0 is 1") false)
+    (expect-absent (text "Item 1"))
+    (click (button "Toggle"))
+    (expect-growth linear)
+    (expect-work (row-materialize <= 24))
+    (expect-expanded (outline-row "Item 0 is 1") true)
+    (expect-visible (text "Item 1"))
+    (click (button "Change all"))
+    (expect-growth linear)
+    (expect-work (row-materialize <= 24))
+    (expect-visible (text "Item 1 is 1"))))
