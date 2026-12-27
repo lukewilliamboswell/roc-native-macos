@@ -1699,6 +1699,22 @@
           "evidence": "`dispatch thunk of Swift.SetAlgebra.init<A where A1: Swift.Sequence, A.Element == A1.Element>(__owned A1) -> A`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss10SetAlgebraP10isSuperset2ofSbx_tFTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.isSuperset(of:) -> Swift.Bool` (swiftlang/swift, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst), paired with `_$ss10SetAlgebraP10isSuperset2ofSbx_tFTq`, used by `KeyModifiers: OptionSet` in host/core/Keymap.swift."
+        },
+        {
+          "name": "_$ss10SetAlgebraP16formIntersectionyyxFTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.formIntersection(A) -> ()` (swiftlang/swift, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst), paired with `_$ss10SetAlgebraP16formIntersectionyyxFTq`, used by `KeyModifiers: OptionSet` in host/core/Keymap.swift."
+        },
+        {
+          "name": "_$ss10SetAlgebraP9formUnionyyxnFTj",
+          "evidence": "`dispatch thunk of Swift.SetAlgebra.formUnion(__owned A) -> ()` (swiftlang/swift, stdlib/public/core/SetAlgebra.swift; Swift ABI mangling, docs/ABI/Mangling.rst), paired with `_$ss10SetAlgebraP9formUnionyyxnFTq`, used by `KeyModifiers: OptionSet` in host/core/Keymap.swift."
+        },
+        {
+          "name": "_$ss9OptionSetP8rawValuex03RawD0Qz_tcfCTj",
+          "evidence": "`dispatch thunk of Swift.OptionSet.init(rawValue: A.RawValue) -> A` (swiftlang/swift, stdlib/public/core/OptionSet.swift; Swift ABI mangling, docs/ABI/Mangling.rst), paired with `_$ss9OptionSetP8rawValuex03RawD0Qz_tcfCTq`, used by `KeyModifiers: OptionSet` in host/core/Keymap.swift."
+        },
+        {
           "name": "_$ss10_HashTableV11startBucketAB0D0Vvg",
           "evidence": "`Swift._HashTable.startBucket.getter : Swift._HashTable.Bucket`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -4749,6 +4765,18 @@
         {
           "name": "_OBJC_CLASS_$_NSUserDefaults",
           "evidence": "the Objective-C class NSUserDefaults (https://developer.apple.com/documentation/foundation/nsuserdefaults)"
+        },
+        {
+          "name": "_NSOSStatusErrorDomain",
+          "evidence": "`NSOSStatusErrorDomain` (https://developer.apple.com/documentation/foundation/nsosstatuserrordomain): read by `AudioService.openFailure` in host/audio/Audio.swift to classify Core Audio open failures."
+        },
+        {
+          "name": "_NSUnderlyingErrorKey",
+          "evidence": "`NSUnderlyingErrorKey` (https://developer.apple.com/documentation/foundation/nsunderlyingerrorkey): read by `AudioService.openFailure` in host/audio/Audio.swift to walk nested `NSError` causes."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSError",
+          "evidence": "`NSError` (https://developer.apple.com/documentation/foundation/nserror): bridged by `AudioService.openFailure` in host/audio/Audio.swift to inspect `domain`, `code`, and `userInfo`."
         }
       ]
     },

@@ -1649,7 +1649,9 @@ extension Host {
         guard let openPanel, case .folder = openPanel.question else { return .failed("no folder panel is open", nil) }
         let path = f.first ?? ""
         var info = stat()
-        guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+        let fileTypeMask: mode_t = 0o170000
+        let directoryMode: mode_t = 0o040000
+        guard stat(path, &info) == 0, info.st_mode & fileTypeMask == directoryMode else {
             return .failed("\(SpecSteps.quote(path)) is no folder, so nobody can choose it", nil)
         }
         guard f.count == 2 else { openPanel.choose([path]); return .next }

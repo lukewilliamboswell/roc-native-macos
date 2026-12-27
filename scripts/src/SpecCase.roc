@@ -44,7 +44,7 @@ SpecCase := [].{
 	## tab-separated, and reject a shell that didn't disable both options.
 	query! : Str, Str => Try(List(Str), Str)
 	query! = |path, sql| {
-		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off", path]
+		args = ["-batch", "-bail", "-readonly", "-noheader", "-list", "-separator", "\t", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off", path]
 		result = Cmd.new("/usr/bin/sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(sql.to_utf8())).timeout(Duration.seconds(60)).run!() ? |_| "could not start sqlite3"
 		if result.status != Exited(0) {
 			detail = Str.from_utf8_lossy(result.stderr_bytes).split_on("\n").first() ?? "query failed"
