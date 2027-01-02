@@ -26,7 +26,7 @@ scenario_key = "tea-bench-scenario"
 
 size_key = "tea-bench-size"
 
-Scenario : [Keyed, Lazy, Depth, Island]
+Scenario : [Keyed, Lazy, Depth, Island, Retained]
 
 KeyedItem : { id : U64, rev : U64 }
 
@@ -48,6 +48,7 @@ Model : {
 	# depth scenario
 	leaf_ver : U64,
 	all_ver : U64,
+	in_detail : Bool,
 	# island scenario
 	island_rows : OrderedTable(U64, IslandList.Item),
 	island_rev : U64,
@@ -69,6 +70,7 @@ Msg : [
 	# depth
 	ChangeLeaf,
 	ChangeAll,
+	SwapRetained,
 	# island
 	ToggleFirst,
 	MoveInSight,
@@ -81,6 +83,7 @@ parse_scenario = |raw| match raw {
 	"lazy" => Lazy
 	"depth" => Depth
 	"island" => Island
+	"retained" => Retained
 	_ => crash "bench/tea has no scenario named ${raw}"
 }
 
@@ -117,6 +120,7 @@ init = |boot| {
 			heavy_ver: 0,
 			leaf_ver: 0,
 			all_ver: 0,
+			in_detail: Bool.False,
 			island_rows,
 			island_rev: 1,
 			island_patch: Reset,
@@ -174,6 +178,7 @@ update = |model, msg| match msg {
 	ChangeHeavy => ({ ..model, heavy_ver: model.heavy_ver + 1 }, Tea.none())
 	ChangeLeaf => ({ ..model, leaf_ver: model.leaf_ver + 1 }, Tea.none())
 	ChangeAll => ({ ..model, leaf_ver: model.leaf_ver + 1, all_ver: model.all_ver + 1 }, Tea.none())
+	SwapRetained => ({ ..model, in_detail: !model.in_detail }, Tea.none())
 	ToggleFirst => (toggle_island_row(model, 0), Tea.none())
 	MoveInSight => (move_island_in_sight(model), Tea.none())
 	IslandEvent(event) => (apply_island_event(model, event), Tea.none())
@@ -261,8 +266,62 @@ view = |model| Ui.window(
 		Lazy => view_lazy(model)
 		Depth => view_depth(model)
 		Island => view_island(model)
+		Retained => view_retained(model)
 	},
 )
+
+view_retained : Model -> View(Msg)
+view_retained = |model| {
+	groups = (0.U64).until(4).map(
+		|group| Ui.vstack(
+			{ spacing: 1 },
+			(0.U64).until(model.size).map(|index| Ui.button("Group ${group.to_str()}, control ${index.to_str()}", { on_press: ChangeLeaf, size: Small })).collect(),
+		),
+	).collect()
+	Ui.vstack(
+		{ padding: All(12), width: Fill, align: Fill },
+		[
+			Ui.hstack(
+				{},
+				[
+					Ui.button("Toggle", { on_press: SwapRetained, size: Small }),
+					Ui.button("Change results", { on_press: ChangeLeaf, size: Small }),
+				],
+			),
+			Tea.keyed(
+				"overview",
+				Ui.vstack(
+					{
+						visibility: if model.in_detail {
+							Hidden
+						} else {
+							Visible
+						},
+						width: Fill,
+						align: Fill,
+					},
+					[
+						Ui.text("Results ${model.leaf_ver.to_str()}", {}),
+						Ui.scroll({ height: Fixed(320) }, Ui.vstack({ spacing: 1 }, groups)),
+					],
+				),
+			),
+			Tea.keyed(
+				"detail",
+				Ui.hstack(
+					{
+						visibility: if model.in_detail {
+							Visible
+						} else {
+							Hidden
+						},
+					},
+					[Ui.text("Details", {})],
+				),
+			),
+		],
+	)
+}
 
 row_label : KeyedItem -> Str
 row_label = |{ id, rev }| if (rev == 0) "Item ${id.to_str()}" else "Item ${id.to_str()} is ${rev.to_str()}"

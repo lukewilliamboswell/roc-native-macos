@@ -231,6 +231,7 @@ package final class LayoutItem {
     package var grows: Bool { tall.grows }
 
     package var tall: Tall {
+        guard !hidden else { return Tall(fixed: true) }
         if let takesHeight { return takesHeight }
         var value = Tall(area: growsDown, grows: growsDown, stretches: growsDown || height.fills)
         var vertical = false
@@ -253,6 +254,7 @@ package final class LayoutItem {
     /// view that wraps is only right at a width, so a natural answer gives
     /// its width and an estimate of its height.
     package func measure(_ proposed: Double? = nil) -> LayoutAnswer {
+        guard !hidden else { return LayoutAnswer() }
         let own: LayoutAnswer
         if let natural { own = natural } else {
             own = bounded(ask(nil), width: nil)
@@ -465,6 +467,7 @@ package final class LayoutItem {
     }
 
     private func place(_ next: LayoutFrame, in outer: LayoutFrame, scale: Double, mirrored: Bool, visit: (LayoutItem) -> Void) {
+        guard !hidden else { return }
         func snap(_ value: Double) -> Double { (value * scale).rounded() / scale }
         let left = snap(next.x), right = snap(next.x + next.width)
         let top = snap(next.y), bottom = snap(next.y + next.height)

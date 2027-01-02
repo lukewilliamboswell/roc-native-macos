@@ -45,7 +45,7 @@ final class StepperKind: ElementHandler, ElementKind {
         guard let host else { return }
         let direction = sender.doubleValue
         sender.doubleValue = 0
-        guard sender.isEnabled, direction.isFinite, direction != 0,
+        guard sender.acceptsValueInput, direction.isFinite, direction != 0,
               let node = host.byView[ObjectIdentifier(sender)] else { return }
         host.step(node, up: direction > 0)
     }

@@ -60,6 +60,11 @@ final class InputSegments: NSSegmentedControl, ChoiceControl {
         whileChoosing { super.mouseDown(with: event) }
     }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        choosing.interrupt()
+    }
+
     override func keyDown(with event: NSEvent) {
         retainHorizontalGesture(event)
         super.keyDown(with: event)
@@ -111,7 +116,6 @@ final class SegmentedKind: ElementHandler, ElementKind {
     func detach(_ n: Node) { detachControl(n) }
 
     @objc func segmentChanged(_ sender: InputSegments) {
-        guard let host, let n = host.byView[ObjectIdentifier(sender)], let choice = sender.chosen else { return }
-        host.choose(n, choice)
+        host?.takeChoice(from: sender)
     }
 }

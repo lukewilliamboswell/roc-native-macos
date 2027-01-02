@@ -488,6 +488,9 @@ SignalsUi := [].{
 
 	# --- Containers ---
 
+	## Hide a stack from layout and interaction without removing its children.
+	StackVisibility : Look.StackVisibility
+
 	## A vertical stack leaves 8 points between children by default, with no
 	## padding and children aligned to the leading edge.
 	VStackProps : Look.VStackProps
@@ -498,7 +501,7 @@ SignalsUi := [].{
 	vstack = |props, kids|
 		Signals.element("ui-vstack", UiAttrs.vstack([], Signals.attr, props), kids)
 
-	## Like `vstack`, with spacing, padding, alignment and frame that can follow
+	## Like `vstack`, with layout and visibility that can follow
 	## state. Spacing and padding are in points.
 	vstack_s : Signal(ctx, VStackProps), List(Elem(ctx)) -> Elem(ctx)
 	vstack_s = |props, kids|
@@ -513,9 +516,9 @@ SignalsUi := [].{
 
 	## Lays children out leading to trailing with 8 points of spacing by default.
 	hstack : HStackProps, List(Elem(ctx)) -> Elem(ctx)
-	hstack = |props, kids| Signals.element("ui-hstack", UiAttrs.horizontal_attrs([], Signals.attr, props), kids)
+	hstack = |props, kids| Signals.element("ui-hstack", UiAttrs.hstack([], Signals.attr, props), kids)
 
-	## Like `hstack`, with spacing, padding, alignment and frame that can follow
+	## Like `hstack`, with layout and visibility that can follow
 	## state. Spacing and padding are in points.
 	hstack_s : Signal(ctx, HStackProps), List(Elem(ctx)) -> Elem(ctx)
 	hstack_s = |props, kids|
@@ -3654,7 +3657,7 @@ expect (announce_attrs(Signals.const({ seq: 1, text: "Saved" }))).len() == 3
 ## and, in their order, what each sends. They are values of the module, so a view
 ## doesn't make them again.
 stack_names : List(Signals.AttrName)
-stack_names = ["spacing", "padding", "align", "distribution", "width", "height", "squeeze"]
+stack_names = ["spacing", "padding", "placement", "width", "height", "squeeze", "visibility"]
 
 box_names : List(Signals.AttrName)
 box_names = ["fill", "border", "shadow", "opacity", "radius", "padding", "width", "height", "squeeze"]
@@ -4006,8 +4009,8 @@ expect {
 		(_, commands, _) = (Program.driver(Signals.program(view)).init)([])
 		commands
 	}
-	v = SignalsUi.VStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
-	h = SignalsUi.HStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist }
+	v = SignalsUi.VStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist, visibility: Hidden }
+	h = SignalsUi.HStackProps.{ spacing: 3, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist, visibility: Hidden }
 	b = SignalsUi.BoxProps.{ fill: Orange, border: Line({ color: Separator, width: 2 }), shadow: DropShadow({}), opacity: 0.5, radius: 3, padding: All(4), width: Fill, height: Fixed(30), squeeze: Resist }
 	i = SignalsUi.ImageProps.{ description: Described("Star"), color: Orange, rendering: ThreeColors(Red, Blue), style: Headline, weight: Heavy, scale: Large, width: Fill, height: Fixed(30), squeeze: Resist }
 	a = SignalsUi.AssetImageProps.{ description: Described("Map"), scaling: Stretch, width: Fill, height: Fixed(30), squeeze: Resist }

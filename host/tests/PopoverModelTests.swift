@@ -74,6 +74,62 @@ enum PopoverModelTests {
         Case("PopoverModelTests.drivenLocatorRequiresContentAndDismissRequiresListener") {
             try drivenLocatorRequiresContent()
         },
+        Case("PopoverModelTests.hiddenAnchorBlocksDrivenPresentation") {
+            try AlertTests.withHost { host in
+                host.specSteps = SpecSteps("roc-spec 1\n")
+                var batch = [0] + element("ui-vstack", 9, 0) + element("ui-popover", 10, 9)
+                batch += attr("presentation", "presented", 10) + attr("label", "Details", 10) + listen("dismiss", at: 10, handler: 70)
+                batch += element("ui-popover-anchor", 11, 10) + element("ui-hstack", 12, 11) + element("ui-button", 15, 12)
+                batch += element("ui-text-field", 13, 10) + listen("input", at: 13, handler: 42)
+                host.apply(batch)
+                let entry = try require(host.primaryWindow.popover(host.node(10)), "Missing popover.")
+                let holder = try require(entry.presentedHolder, "Missing driven presentation.")
+                let path = ["1", "popover", "Details"], locator = Host.locator(path).0
+                let dismiss = SpecSteps.Line(k: 1, verb: "dismiss", fields: path)
+                // A direct field locator must not bypass the unavailable parent presentation.
+                let fill = SpecSteps.Line(k: 2, verb: "fill", fields: ["1", "text-field", "", "new"])
+                for hidden in [12, 9] as [UInt32] {
+                    host.turnQueue.beginApply()
+                    let requested = entry.requestDismissal()
+                    host.turnQueue.endApply()
+                    try check(requested, "The shown popover refused dismissal.")
+                    let id = try require(entry.dismissalID, "Missing queued dismissal.")
+                    host.apply([0] + attr("visibility", "hidden", hidden))
+                    try check(entry.holder === holder && entry.presentedHolder == nil && host.locate(locator).nodes.isEmpty,
+                              "A hidden anchor still exposed a presentation or discarded its holder.")
+                    try check(!entry.canDeliverDismissal(id) && !entry.requestDismissal(),
+                              "A hidden anchor accepted pending or new dismissal.")
+                    guard case .failed = host.perform(dismiss), case .failed = host.perform(fill) else {
+                        throw ItfProblem("A hidden driven popover accepted input.")
+                    }
+                    host.apply([0] + attr("visibility", "visible", hidden))
+                    host.drain()
+                    try check(entry.presentedHolder === holder && host.locate(locator).nodes.first === host.node(10) &&
+                              !entry.canDeliverDismissal(id) && AlertTests.events.isEmpty,
+                              "Showing the anchor did not restore the presentation silently.")
+                }
+                guard case .next = host.perform(fill), case .next = host.perform(dismiss) else {
+                    throw ItfProblem("The shown presentation did not accept input again.")
+                }
+                try check(AlertTests.events.map(\.handler) == [42, 70], "Only the new visible actions should reach the app.")
+            }
+        },
+        Case("PopoverModelTests.hiddenLiveAnchorRejectsDismissalBeforeSync") {
+            let run = Walk()
+            defer { run.clean() }
+            try run.open()
+            try check(run.controller.requestDismissal(), "The live popover did not accept dismissal.")
+            let id = try require(run.controller.dismissalID, "Missing dismissal.")
+            run.anchor.isHidden = true
+            try check(!run.controller.canDeliverDismissal(id) && run.controller.presentedHolder == nil,
+                      "Hiding the live anchor left the dismissal deliverable before sync.")
+            try run.step("batchEnds")
+            try check(!run.presenter.showing && !run.controller.awaitingAnswer && !run.controller.requestDismissal(),
+                      "The hidden anchor kept a live presentation.")
+            run.anchor.isHidden = false
+            try run.step("batchEnds")
+            try check(run.presenter.showing && run.dismissals == 1, "Showing the anchor did not reopen silently.")
+        },
         Case("PopoverModelTests.fillInDrivenHolder") {
             for kind in ["text-field", "text-area"] {
                 try AlertTests.withHost { host in
@@ -156,6 +212,38 @@ enum PopoverModelTests {
             }
         },
         Case("PopoverModelTests.nativeDetachmentReloadAndWindowClose", process: .own) { try nativeSmoke() },
+        Case("PopoverModelTests.hidingTheDeclaringStackDoesNotHideTheActiveSheet") {
+            try AlertTests.withHost { host in
+                host.specSteps = SpecSteps("roc-spec 1\n")
+                var batch = [0] + element("ui-vstack", 9, 0) + element("ui-sheet", 20, 9)
+                batch += attr("label", "Editor", 20) + listen("cancel", at: 20, handler: 120)
+                batch += element("ui-vstack", 21, 20) + element("ui-button", 22, 21)
+                batch += attr("title", "Apply", 22) + AlertTests.elem("ui-text", 23, in: 22)
+                    + AlertTests.text("Apply", 24, in: 23) + listen("click", at: 22, handler: 122)
+                batch += element("ui-popover", 30, 21) + attr("presentation", "presented", 30)
+                batch += attr("label", "Selection", 30) + listen("dismiss", at: 30, handler: 130)
+                batch += element("ui-popover-anchor", 31, 30) + element("ui-button", 32, 31)
+                batch += element("ui-text-field", 33, 30)
+                host.apply(batch)
+
+                let active = try require(host.primaryWindow.drivenSheet, "The sheet did not present.")
+                let popover = try require(active.content.popover(host.node(30)), "Missing sheet popover.")
+                let holder = try require(popover.presentedHolder, "The sheet popover did not present.")
+                host.apply([0] + attr("visibility", "hidden", 9))
+                try check(host.primaryWindow.drivenSheet === active && popover.presentedHolder === holder,
+                          "Hiding the declaring stack changed the active sheet or its popover.")
+                let sheet = ["1", "sheet", "Editor"]
+                let button = ["2", "sheet", "Editor", "button", "Apply"]
+                let details = ["2", "sheet", "Editor", "popover", "Selection"]
+                guard case .next = host.perform(.init(k: 1, verb: "click", fields: button)),
+                      case .next = host.perform(.init(k: 2, verb: "dismiss", fields: details)),
+                      case .next = host.perform(.init(k: 3, verb: "dismiss", fields: sheet)) else {
+                    throw ItfProblem("The active sheet rejected input after its declaring stack hid.")
+                }
+                try check(AlertTests.events.map(\.handler) == [122, 130, 120],
+                          "The active sheet did not receive its click, popover dismissal and cancellation.")
+            }
+        },
         Case("PopoverModelTests.behaviorMappingAndLiveUpdate") {
             let run = Walk()
             defer { run.clean() }

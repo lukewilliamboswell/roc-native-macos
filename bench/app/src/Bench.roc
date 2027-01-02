@@ -11,7 +11,7 @@ import pf.SignalsUi as Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, ChartLines, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, StatusItems, HiddenWindow, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, RememberMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled, Scattered]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Choices, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Sidebar, Images, FileImages, Surface, Chart, ChartLines, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, LocalMenus, StatusItems, HiddenWindow, RetainedSiblings, RetainedContent, Shortcuts, Keymaps, Files, Copies, StoreFile, StoreMany, RememberMany, ReadFile, Download, Folder, Pages, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -85,6 +85,8 @@ Bench := [].{
 		("local-menus", LocalMenus),
 		("status-items", StatusItems),
 		("hidden-window", HiddenWindow),
+		("retained-siblings", RetainedSiblings),
+		("retained-content", RetainedContent),
 		("shortcuts", Shortcuts),
 		("keymaps", Keymaps),
 		("files", Files),
@@ -137,6 +139,7 @@ Bench := [].{
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
+			RetainedSiblings | RetainedContent => 0
 			ChartLines | Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | Copies | StoreFile | StoreMany | RememberMany | ReadFile | Download | Folder | Pages | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
 			_ => size
 		}

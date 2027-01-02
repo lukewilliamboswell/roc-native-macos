@@ -388,6 +388,7 @@ extension Host {
     /// Give a view the frame that the rules worked out, if it has another.
     static func applyFrame(_ item: LayoutItem) {
         guard let view = item.view as? NSView, view.superview != nil else { return }
+        if item.placing, let stack = view as? Stack { stack.updateHitOrder(item.children) }
         let frame = view.frame(forAlignmentRect: NSRect(x: item.frame.x, y: item.frame.y, width: item.frame.width, height: item.frame.height))
         if view.frame != frame {
             view.frame = frame

@@ -257,6 +257,13 @@ UiAttrs := [].{
 			|> add_stack(mk, props.spacing, props.padding, props.distribution)
 			|> add_set(mk, "align", Look.horizontal_align_word(props.align), Look.usual.align_down)
 			|> add_frame(mk, { width: props.width, height: props.height, squeeze: props.squeeze })
+			|> add_set(mk, "visibility", Look.stack_visibility_word(props.visibility), Look.usual.stack_visibility)
+
+	hstack : List(a), (name, Str -> a), Look.HStackProps -> List(a)
+		where [name.from_quote : Str -> Try(name, _)]
+	hstack = |attrs, mk, props|
+		horizontal_attrs(attrs, mk, props)
+			|> add_set(mk, "visibility", Look.stack_visibility_word(props.visibility), Look.usual.stack_visibility)
 
 	wrap : List(a), (name, Str -> a), Look.WrapProps -> List(a)
 		where [name.from_quote : Str -> Try(name, _)]
@@ -973,17 +980,20 @@ pair = |name, value| (name, value)
 
 # --- Default-elision & non-default pair tests ---
 
-## Default vstack props emit no wire attributes.
-expect UiAttrs.vstack([], pair, {}) == []
+## Default vstack props emit no wire attributes, also for explicit Visible.
+expect (UiAttrs.vstack([], pair, {}), UiAttrs.vstack([], pair, { visibility: Visible })) == ([], [])
 
 ## Non-default vstack props emit each attribute in order.
-expect UiAttrs.vstack([], pair, { spacing: 12, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist })
-	== [("spacing", "12"), ("padding", "4 4 4 4"), ("distribution", "fill-equally"), ("align", "fill"), ("width", "fill"), ("height", "fixed:30"), ("squeeze", "resist")]
+expect UiAttrs.vstack([], pair, { spacing: 12, padding: All(4), align: Fill, distribution: FillEqually, width: Fill, height: Fixed(30), squeeze: Resist, visibility: Hidden })
+	== [("spacing", "12"), ("padding", "4 4 4 4"), ("distribution", "fill-equally"), ("align", "fill"), ("width", "fill"), ("height", "fixed:30"), ("squeeze", "resist"), ("visibility", "hidden")]
 
-## Default hstack props emit no wire attributes.
-expect UiAttrs.horizontal_attrs([], pair, Look.HStackProps.{}) == []
+## Default hstack props emit no wire attributes, also for explicit Visible.
+expect (UiAttrs.hstack([], pair, {}), UiAttrs.hstack([], pair, { visibility: Visible })) == ([], [])
 
-## Non-default hstack props emit stack, alignment, and frame attributes.
+## A hidden hstack appends visibility after the shared horizontal layout attributes.
+expect UiAttrs.hstack([], pair, { spacing: 6, visibility: Hidden }) == [("spacing", "6"), ("visibility", "hidden")]
+
+## Shared horizontal layout emits stack, alignment, and frame attributes.
 expect UiAttrs.horizontal_attrs([], pair, { spacing: 6, padding: Axes({ horizontal: 8, vertical: 2 }), align: FirstBaseline, distribution: FillEqually, width: Fill, height: Auto, squeeze: Yield })
 	== [("spacing", "6"), ("padding", "2 8 2 8"), ("distribution", "fill-equally"), ("align", "first-baseline"), ("width", "fill"), ("squeeze", "yield")]
 

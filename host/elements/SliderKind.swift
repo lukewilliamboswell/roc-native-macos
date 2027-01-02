@@ -43,7 +43,9 @@ final class InputSlider: NSSlider {
         }
     }
 
-    private func step(up: Bool) -> Bool { isEnabled && (target as? SliderKind)?.step(self, up: up) == true }
+    fileprivate var acceptsValueInput: Bool { isEnabled && !isHiddenOrHasHiddenAncestor && !dragEnded }
+
+    private func step(up: Bool) -> Bool { (target as? SliderKind)?.step(self, up: up) == true }
 
     // The slider is the element that VoiceOver finds, and not its cell, whose
     // steps would be AppKit's.
@@ -53,7 +55,7 @@ final class InputSlider: NSSlider {
     override func accessibilityMinValue() -> Any? { NSNumber(value: minValue) }
     override func accessibilityMaxValue() -> Any? { NSNumber(value: maxValue) }
     override func setAccessibilityValue(_ value: Any?) {
-        guard isEnabled, let value = value as? NSNumber else { return }
+        guard acceptsValueInput, let value = value as? NSNumber else { return }
         doubleValue = value.doubleValue
         _ = sendAction(action, to: target)
     }
@@ -61,6 +63,7 @@ final class InputSlider: NSSlider {
     override func accessibilityPerformDecrement() -> Bool { step(up: false) }
 
     override func mouseDown(with event: NSEvent) {
+        guard !isHiddenOrHasHiddenAncestor else { return }
         trackingPress(event) { super.mouseDown(with: event) }
         (target as? SliderKind)?.show(self)
     }
@@ -72,8 +75,20 @@ final class InputSlider: NSSlider {
         try perform()
     }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        if press != nil {
+            dragEnded = true
+            (target as? SliderKind)?.show(self)
+        }
+    }
+
     override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
-        sendTrackedAction(press, continuous: true) { super.sendAction(action, to: target) }
+        if isHiddenOrHasHiddenAncestor {
+            (self.target as? SliderKind)?.show(self)
+            return false
+        }
+        return sendTrackedAction(press, continuous: true) { super.sendAction(action, to: target) }
     }
 }
 
@@ -151,7 +166,7 @@ final class SliderKind: ElementHandler, ElementKind {
     /// The value is meant for what the slider was about when the person set it.
     @objc func slid(_ sender: InputSlider) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }
-        if !sender.dragEnded, let value = Host.sliderNativeValue(sender, n) {
+        if sender.acceptsValueInput, let value = Host.sliderNativeValue(sender, n) {
             let valueOf = sender.valueOf
             host.dispatch("input", at: n, edit: host.turnQueue.edit(n, "value") { [unowned n] _ in
                 (n.attrs["value-of"] ?? "") == valueOf ? String(value) : nil
@@ -162,8 +177,8 @@ final class SliderKind: ElementHandler, ElementKind {
 
     /// A step goes from the value that the app has at its turn. At a limit there
     /// is none, unless steps wait that the app can refuse.
-    func step(_ slider: NSSlider, up: Bool) -> Bool {
-        guard let host, let n = host.byView[ObjectIdentifier(slider)] else { return false }
+    func step(_ slider: InputSlider, up: Bool) -> Bool {
+        guard slider.acceptsValueInput, let host, let n = host.byView[ObjectIdentifier(slider)] else { return false }
         guard host.waits(n) || Host.sliderStep(n, from: n.attrs["value"], up: up) != nil else { return false }
         let valueOf = n.attrs["value-of"]
         host.edit(n, "value", event: "input") { [unowned n] in

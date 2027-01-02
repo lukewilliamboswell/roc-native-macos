@@ -34,12 +34,22 @@ protocol ChoiceControl: NSView {
 @MainActor
 final class Choosing {
     private var depth = 0
+    private(set) var interrupted = false
     /// Whether the app changed something in the meantime.
     fileprivate var missed = false
 
     var isActive: Bool { depth > 0 }
     func begin() { depth += 1 }
-    func end() { depth -= 1 }
+    func end() {
+        depth -= 1
+        if !isActive { interrupted = false }
+    }
+
+    func interrupt() {
+        guard isActive else { return }
+        interrupted = true
+        missed = true
+    }
 }
 
 extension ChoiceControl where Self: NSControl {
@@ -50,6 +60,7 @@ extension ChoiceControl {
     var chosen: Choice? { chosenIndex.map { offered[$0] } }
 
     func whileChoosing(_ perform: () -> Void) {
+        guard !isHiddenOrHasHiddenAncestor else { return }
         choosing.begin()
         perform()
         choosing.end()
@@ -121,6 +132,17 @@ extension Host {
         control.choosing.missed = false
         applyAttr(n, "choices", n.attrs["choices"])
         sizeAsked(n)
+    }
+
+    /// AppKit can send a native action after hiding, including after a pop-up begins closing.
+    func takeChoice(from control: any ChoiceControl) {
+        guard let n = byView[ObjectIdentifier(control)] else { return }
+        if control.isHiddenOrHasHiddenAncestor || control.choosing.interrupted {
+            control.choosing.missed = true
+            finishChoosing(control)
+        } else if let choice = control.chosen {
+            choose(n, choice)
+        }
     }
 
     /// The person picked a choice, also if it is the one that the app has already.

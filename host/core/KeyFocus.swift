@@ -106,10 +106,10 @@ package final class KeyFocus {
         (sheet, removal) = (follow(sheet), follow(removal))
     }
 
-    /// The control has left the page. Keys that were typed for it can still come.
+    /// The control has left the key loop. Keep the first snapshot, before its editor resigns.
     package func leave(_ old: NSObject, _ left: AnyObject) {
-        if sheet?.responder.view === old { sheet?.left = left }
-        if removal?.responder.view === old { removal?.left = left }
+        if sheet?.responder.view === old, sheet?.left == nil { sheet?.left = left }
+        if removal?.responder.view === old, removal?.left == nil { removal?.left = left }
     }
 
     /// Whom a key is for that the person pressed at this time. They did not mean a control that

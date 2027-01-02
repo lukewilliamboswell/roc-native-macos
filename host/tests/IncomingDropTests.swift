@@ -60,7 +60,7 @@ enum IncomingDropTests {
     private static let zone: UInt32 = 71, other: UInt32 = 72, box: UInt32 = 73
 
     /// Two zones, the first of them in a box.
-    private static func withZones(_ body: (Host, FileService) throws -> Void) throws {
+    private static func withZones(container: String = "ui-box", _ body: (Host, FileService) throws -> Void) throws {
         try AlertTests.withHost(services: .core, deferredWindow: false) { host in
             func listen(_ node: UInt32) -> [UInt8] {
                 var bytes: [UInt8] = [11]
@@ -72,8 +72,11 @@ enum IncomingDropTests {
                 return bytes
             }
             var page: [UInt8] = [0]
-            page += AlertTests.elem("ui-box", box, in: 0)
+            page += AlertTests.elem(container, box, in: 0)
             page += AlertTests.elem("ui-drop-zone", zone, in: box)
+            if container == "ui-vstack" {
+                page += AlertTests.attr("width", "fixed:220", at: zone) + AlertTests.attr("height", "fixed:80", at: zone)
+            }
             page += listen(zone)
             page += AlertTests.elem("ui-drop-zone", other, in: 0)
             page += listen(other)
@@ -86,8 +89,8 @@ enum IncomingDropTests {
     private static func drop(_ things: [Any?], on zone: UInt32, of host: Host) { host.deliverDrop(from: Drag(things), at: host.node(zone)) }
 
     /// The names in the last drop, and how many files it says were refused.
-    private static func received() throws -> (names: [String], refused: UInt32) {
-        let event = try require(AlertTests.events.last, "No drop arrived.")
+    private static func received(_ event: QueuedEvent? = nil) throws -> (names: [String], refused: UInt32) {
+        let event = try require(event ?? AlertTests.events.last, "No drop arrived.")
         var r = Reader(event.payload)
         let count = r.u32(), refused = r.u32()
         let names = (0..<count).map { _ in
@@ -170,6 +173,91 @@ enum IncomingDropTests {
                 try check(names.isEmpty && refused == 1 && view.progress == nil, "Stop gave \(names) and refused \(refused).")
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(!owner.keyViewLoop().contains(button), "Tab still goes to Stop.")
+            }
+        },
+        Case("IncomingDropTests.aHiddenZoneRefusesNewDrops") {
+            try withZones(container: "ui-vstack") { host, files in
+                host.setAttr(host.node(zone), "outline", "while-dragging")
+                let view = try require(host.node(zone).view as? DropZoneView, "Missing drop zone.")
+                let board = Clipboard.ownBoard(), delegate = Delegate()
+                let promise = NSFilePromiseProvider(fileType: "public.plain-text", delegate: delegate)
+                defer { board.releaseGlobally() }
+                board.clearContents()
+                try check(board.writeObjects([promise]), "The promise was not put there.")
+                let drag = DragInfo(from: nil, with: board, operation: .copy)
+                try check(view.draggingEntered(drag) == .copy, "The visible zone refused a copy.")
+                host.apply([0] + AlertTests.attr("visibility", "hidden", at: box))
+                guard case .none = view.shownBorder else { return try check(false, "Hiding kept the active highlight.") }
+                try check(view.draggingUpdated(drag) == [] && !view.performDragOperation(drag)
+                          && files.incoming.isEmpty && delegate.asked == 0,
+                          "A hidden zone offered or accepted a drop.")
+                host.apply([0] + AlertTests.attr("visibility", "visible", at: box))
+                drag.draggingSourceOperationMask = .move
+                try check(view.draggingEntered(drag) == [], "Reveal bypassed the source's copy permission.")
+                drag.draggingSourceOperationMask = .copy
+                try check(view.draggingUpdated(drag) == .copy, "Reveal did not allow a new copy.")
+                view.draggingExited(drag)
+                withExtendedLifetime(promise) {}
+            }
+        },
+        Case("IncomingDropTests.aHiddenZoneKeepsAcceptedDrops") {
+            try withZones(container: "ui-vstack") { host, files in
+                let first = Sender(), second = Sender(), owner = host.primaryWindow
+                owner.window.orderFrontRegardless()
+                defer { owner.window.orderOut(nil) }
+                let steps = SpecSteps("roc-spec 1\n")
+                host.specSteps = steps
+                host.apply([0] + AlertTests.remove(other))
+                let target = host.node(zone)
+                let view = try require(target.view as? DropZoneView, "Missing drop zone.")
+                drop([first], on: zone, of: host)
+                drop([second], on: zone, of: host)
+                try MainLoop.wait { first.folder != nil && second.folder != nil }
+                host.apply([0] + AlertTests.attr("visibility", "hidden", at: box))
+                let path = ["1", "drop-zone", ""]
+                let promise = ["promise", "blocked.txt"]
+                for (verb, fields) in [("drop", promise), ("drop-at", path + promise), ("files", ["blocked.txt"]), ("stop-drop", path)] {
+                    guard case .failed(let reason, _) = host.perform(.init(k: 1, verb: verb, fields: fields)),
+                          reason.contains("hidden stack") else {
+                        throw ItfProblem("\(verb) did not reject a retained hidden zone.")
+                    }
+                }
+                try check(host.locate(Host.locator(path).0).nodes.first === target && steps.sender == nil,
+                          "The hidden zone became uninspectable or started a new scripted drop.")
+                for drop in files.incoming { drop.show() }
+                host.showDrops(at: target)
+                let button = try require(view.progress?.button, "Missing pending Stop button.")
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(!owner.keyViewLoop().contains(button) && steps.announcements.isEmpty,
+                          "A hidden drop exposed Stop or announced progress.")
+                button.performClick(nil)
+                try check(files.incoming.count == 2, "A hidden Stop interrupted accepted drops.")
+                try second.send("second.txt")
+                try MainLoop.wait { files.incoming.last?.isWhole == true }
+                try check(AlertTests.events.isEmpty, "A later drop passed the first while hidden.")
+                try first.send("first.txt")
+                try MainLoop.wait { AlertTests.events.count == 2 }
+                let firstDrop = try received(AlertTests.events[0]), secondDrop = try received(AlertTests.events[1])
+                try check(AlertTests.events.map(\.node) == [zone, zone]
+                          && firstDrop.names == ["first.txt"] && secondDrop.names == ["second.txt"]
+                          && firstDrop.refused == 0 && secondDrop.refused == 0,
+                          "Hidden delivery reordered or retargeted the drops.")
+
+                let pending = Sender()
+                host.specSteps = nil
+                host.apply([0] + AlertTests.attr("visibility", "visible", at: box))
+                drop([pending], on: zone, of: host)
+                host.apply([0] + AlertTests.attr("visibility", "hidden", at: box))
+                let next = try require(files.incoming.first, "Missing pending drop.")
+                next.show()
+                host.showDrops(at: target)
+                let stop = try require(view.progress?.button, "Missing Stop before reveal.")
+                host.apply([0] + AlertTests.attr("visibility", "visible", at: box))
+                try check(view.progress?.button === stop && owner.keyViewLoop().contains(stop),
+                          "Reveal did not return the existing Stop to the key loop.")
+                stop.performClick(nil)
+                try MainLoop.wait { AlertTests.events.count == 3 }
+                try check((try received()).refused == 1, "After reveal, Stop did not refuse the pending file.")
             }
         },
         Case("IncomingDropTests.anAnswerEndsOnlyItsOwnWait") {

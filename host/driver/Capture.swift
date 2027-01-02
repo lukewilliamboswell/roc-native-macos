@@ -86,7 +86,7 @@ enum Capture {
     private static func popovers(of owner: WindowHost) throws -> [Panel] {
         let gap = 8.0
         return try owner.popovers.compactMap { popover in
-            guard popover.nativeWindow == nil, popover.node.popoverPresented, let holder = popover.holder, let anchor = popover.anchorView,
+            guard popover.nativeWindow == nil, let holder = popover.presentedHolder, let anchor = popover.anchorView,
                   anchor.window != nil else { return nil }
             let look = anchor.effectiveAppearance, size = holder.frame.size
             let before = holder.appearance

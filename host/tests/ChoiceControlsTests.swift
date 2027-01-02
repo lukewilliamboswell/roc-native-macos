@@ -11,6 +11,123 @@ enum ChoiceControlsTests {
     private static var answers: (@MainActor () -> Void)?
 
     static let cases: [Case] = [
+        Case("ChoiceControlsTests.hiddenChoiceTrackingKeepsOnlyAcceptedInput") {
+            for name in ["segmented", "dropdown"] {
+                try withControl(name, listens: "change", retained: true) { host, node in
+                    let control = try require(node.view as? any ChoiceControl, "Missing native choices.")
+                    let native = try require(node.view as? NSControl, "Missing native control.")
+                    let action = try require(native.action, "Missing native action.")
+                    @MainActor func pick(_ index: Int) {
+                        control.choose(index)
+                        NSApp.sendAction(action, to: native.target, from: native)
+                    }
+                    @MainActor func visibility(_ word: String) { host.apply([0] + AlertTests.attr("visibility", word, at: 2)) }
+                    host.setAttr(node, "choices", indexed("First", "Second", "Third"))
+                    host.setAttr(node, "value", "0")
+                    // Keep the earlier gesture waiting even while the menu-close post runs.
+                    host.requests.begin(901, kind: 0, handler: nil, allowsUpdates: false)
+                    let loads = Set(host.requests.open(since: 0))
+                    host.loads[1] = loads
+                    let waiting = try require(host.keepPlace(of: native) {}, "The earlier gesture did not wait.")
+                    pick(1)
+                    try check(host.waits(node) && events.isEmpty, "The accepted choice did not wait.")
+                    @MainActor func hideAndReturn() {
+                        visibility("hidden")
+                        pick(2)
+                        visibility("visible")
+                        pick(2)
+                    }
+                    if let popup = native as? Popup {
+                        let menu = try require(popup.menu, "Missing popup menu.")
+                        popup.menuWillOpen(menu)
+                        // The close callback can precede AppKit's final action.
+                        popup.menuDidClose(menu)
+                        hideAndReturn()
+                    } else {
+                        control.whileChoosing { hideAndReturn() }
+                    }
+                    try MainLoop.wait { !control.choosing.isActive }
+                    try check(control.chosenIndex == 1 && host.waits(node) && events.isEmpty,
+                              "The interrupted \(name) did not restore the accepted pending choice.")
+                    for request in loads { host.requests.finish(request) }
+                    host.release(waiting)
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    try check(events == [event("1")], "Hiding dropped an accepted choice or let the interrupted choice through.")
+                    pick(2)
+                    try check(events == [event("1"), event("2")], "A fresh choice after reveal was refused.")
+                }
+            }
+        },
+        Case("ChoiceControlsTests.ineligibleNumberCallbacks") {
+            try withControl("level", listens: "change") { host, node in
+                let level = try require(node.view as? InputLevelIndicator, "Missing level.")
+                host.setAttr(node, "value", "5")
+                for disabled in [false, true] {
+                    host.setAttr(node, "editable", disabled ? "" : nil)
+                    host.setAttr(node, "enabled", disabled ? "false" : nil)
+                    level.doubleValue = 7
+                    try check(level.sendAction(level.action, to: level.target), "The ineligible level callback did not reach its handler.")
+                    try check(level.doubleValue == 5 && events.isEmpty, "The ineligible level callback changed its value or sent an event.")
+                }
+                host.setAttr(node, "enabled", nil)
+                host.setAttr(node, "editable", "")
+                level.doubleValue = 7
+                try check(level.sendAction(level.action, to: level.target), "The eligible level callback did not reach its handler.")
+                try check(level.doubleValue == 5 && events == [event("7")], "The eligible level callback did not deliver its event.")
+            }
+            try withControl("stepper", listens: "change") { host, node in
+                let stepper = try require(node.view as? InputStepper, "Missing stepper.")
+                host.setAttr(node, "value", "5")
+                host.setAttr(node, "enabled", "false")
+                stepper.doubleValue = 1
+                try check(stepper.sendAction(stepper.action, to: stepper.target), "The disabled stepper callback did not reach its handler.")
+                try check(stepper.doubleValue == 0 && events.isEmpty, "The disabled stepper callback changed its value or sent an event.")
+                host.setAttr(node, "enabled", nil)
+                stepper.doubleValue = 1
+                try check(stepper.sendAction(stepper.action, to: stepper.target), "The enabled stepper callback did not reach its handler.")
+                try check(stepper.doubleValue == 0 && events == [event("6")], "The enabled stepper callback did not deliver its event.")
+            }
+        },
+        Case("ChoiceControlsTests.hiddenNumberActionsDoNotChangeTheControl") {
+            for name in ["slider", "stepper", "level"] {
+                try withControl(name, listens: name == "slider" ? "input" : "change", retained: true) { host, node in
+                    host.setAttr(node, "value", "10")
+                    if name == "level" { host.setAttr(node, "editable", "") }
+                    let control = try require(node.view as? NSControl, "Missing number control.")
+                    let initial = control.doubleValue
+                    host.apply([0] + AlertTests.attr("visibility", "hidden", at: 2))
+                    try check(!control.accessibilityPerformIncrement() && !control.accessibilityPerformDecrement(),
+                              "\(name) responded to hidden increments or decrements.")
+                    control.setAccessibilityValue(NSNumber(value: 20))
+                    try check(control.doubleValue == initial && events.isEmpty, "\(name) accepted a hidden accessibility value.")
+                    let action = try require(control.action, "Missing number action.")
+                    control.doubleValue = name == "stepper" ? 1 : 20
+                    NSApp.sendAction(action, to: control.target, from: control)
+                    try check(control.doubleValue == initial && events.isEmpty, "\(name) accepted a direct native action while hidden.")
+                    host.apply([0] + AlertTests.attr("visibility", "visible", at: 2))
+                    try check(control.accessibilityPerformIncrement() && events.count == 1, "\(name) refused a new visible increment.")
+                }
+            }
+        },
+        Case("ChoiceControlsTests.hidingInterruptsSliderTrackingAcrossReveal") {
+            try withControl("slider", listens: "input", retained: true) { host, node in
+                let slider = try require(node.view as? InputSlider, "Expected a native slider.")
+                host.setAttr(node, "value", "10")
+                let press = try require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                            windowNumber: host.primaryWindow.window.windowNumber, context: nil,
+                                                            eventNumber: 1, clickCount: 1, pressure: 1), "Missing press.")
+                try slider.trackingPress(press) {
+                    try slide(slider, to: 80)
+                    host.apply([0] + AlertTests.attr("visibility", "hidden", at: 2))
+                    try check(slider.doubleValue == 10, "Hiding left the interrupted thumb ahead of the app's value.")
+                    host.apply([0] + AlertTests.attr("visibility", "visible", at: 2))
+                    try slide(slider, to: 40)
+                    try check(events == [event("80")] && slider.doubleValue == 10, "An interrupted drag went on after reveal.")
+                }
+                try slide(slider, to: 20)
+                try check(events == [event("80"), event("20")], "Releasing the old drag did not allow a new one.")
+            }
+        },
         Case("ChoiceControlsTests.radioRestoresIndexAndAppliesGroupAttributes") {
             try withControl("radio-group", listens: "change") { host, node in
                 let group = try require(node.view as? RadioGroup, "Expected a native radio group.")
@@ -53,6 +170,31 @@ enum ChoiceControlsTests {
                 button.performClick(nil)
                 try check(!button.allowsMixedState && button.state == .on && events.map(\.payload) == [[1], [0]],
                           "The checkbox should restore checked and request false.")
+            }
+        },
+        Case("ChoiceControlsTests.hiddenSwitchRejectsNewActionsButKeepsItsWaitingEdit") {
+            try withControl("switch", listens: "change", kind: 5, retained: true) { host, node in
+                let toggle = try require(node.view as? NSSwitch, "Expected a native switch.")
+                let handler = try require(toggle.target as? SwitchKind, "Missing switch action target.")
+                host.setAttr(node, "checked", "false")
+                let waiting = try require(host.keepPlace(of: toggle) {}, "The earlier gesture did not wait.")
+                toggle.state = .on
+                handler.switched(toggle)
+                try check(host.waits(node) && toggle.state == .on && events.isEmpty, "The visible edit did not wait.")
+
+                host.apply([0] + AlertTests.attr("visibility", "hidden", at: 2))
+                toggle.state = .off
+                handler.switched(toggle)
+                try check(toggle.state == .on && events.isEmpty, "The hidden callback replaced the displayed pending value.")
+                host.release(waiting)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(events.map(\.payload) == [[1]], "Hiding dropped the accepted edit or queued the refused one.")
+
+                host.apply([0] + AlertTests.attr("visibility", "visible", at: 2))
+                host.setAttr(node, "checked", "true")
+                toggle.state = .off
+                handler.switched(toggle)
+                try check(events.map(\.payload) == [[1], [0]] && toggle.state == .on, "A fresh visible action did not recover.")
             }
         },
         Case("ChoiceControlsTests.switchRestoresEngineState") {
@@ -599,10 +741,13 @@ enum ChoiceControlsTests {
         pairs.map { "\($0.key)\n\($0.label)" }.joined(separator: "\n")
     }
 
-    private static func withControl(_ name: String, listens: String, kind: UInt8 = 0, answer: (@MainActor (Host, Node) -> Void)? = nil,
+    private static func withControl(_ name: String, listens: String, kind: UInt8 = 0, retained: Bool = false,
+                                    answer: (@MainActor (Host, Node) -> Void)? = nil,
                                     _ body: (Host, Node) throws -> Void) throws {
-        var batch: [UInt8] = [0, 8]
-        for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
+        var batch: [UInt8] = [0]
+        if retained { batch += AlertTests.elem("ui-vstack", 2, in: 0) }
+        batch.append(8)
+        for id: UInt32 in [1, retained ? 2 : 0, 0] { Wire.putU32(&batch, id) }
         batch.append(0)
         Wire.putStr(&batch, "")
         Wire.putStr(&batch, "ui-\(name)")

@@ -339,6 +339,9 @@ TeaUi := [].{
 
 	# --- Containers ---
 
+	## Hide a stack from layout and interaction without removing its children.
+	StackVisibility : Look.StackVisibility
+
 	## A vertical stack leaves 8 points between children by default.
 	VStackProps : Look.VStackProps
 
@@ -353,7 +356,7 @@ TeaUi := [].{
 	## Children laid out leading to trailing.
 	hstack : HStackProps, List(View(msg)) -> View(msg)
 	hstack = |props, kids|
-		elem("ui-hstack", UiAttrs.horizontal_attrs([], attr, props), [], [], Unnamed, kids)
+		elem("ui-hstack", UiAttrs.hstack([], attr, props), [], [], Unnamed, kids)
 
 	WrapAlign : Look.WrapAlign
 	LineAlign : Look.LineAlign

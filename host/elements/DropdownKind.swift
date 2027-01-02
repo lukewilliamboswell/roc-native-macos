@@ -31,6 +31,12 @@ final class Popup: NSPopUpButton, NSMenuDelegate, ChoiceControl {
     override func mouseDown(with event: NSEvent) { whileChoosing { super.mouseDown(with: event) } }
     override func performClick(_ sender: Any?) { whileChoosing { super.performClick(sender) } }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        choosing.interrupt()
+        if choosing.isActive { menu?.cancelTracking() }
+    }
+
     func menuWillOpen(_ menu: NSMenu) { choosing.begin() }
 
     /// AppKit can close the menu before it sends the action of the picked item.
@@ -93,7 +99,6 @@ final class DropdownKind: ElementHandler, ElementKind {
     func detach(_ n: Node) { detachControl(n) }
 
     @objc func chose(_ sender: Popup) {
-        guard let host, let n = host.byView[ObjectIdentifier(sender)], let choice = sender.chosen else { return }
-        host.choose(n, choice)
+        host?.takeChoice(from: sender)
     }
 }

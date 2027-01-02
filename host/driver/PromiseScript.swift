@@ -186,6 +186,7 @@ extension Host {
             await withCheckedContinuation { shown in drop.whenShown { shown.resume() } }
             // The zone shows it right after.
             await withCheckedContinuation { next in MainActorHop.post { next.resume() } }
+            if let blocked = self.blockedInteraction(at: zone) { return blocked }
             guard let button = (zone.view as? DropZoneView)?.progress?.button else { return .failed("the drop zone has no Stop button", nil) }
             button.performClick(nil)
             return .next

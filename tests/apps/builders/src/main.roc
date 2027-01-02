@@ -42,6 +42,7 @@ main = Signals.program_store(
 		"required-labels" => required_labels()
 		"visible-labels" => visible_labels()
 		"fixed-children" => fixed_children()
+		"retained-stacks" => retained_stacks()
 		"flow" => flow_gallery()
 		"fill-at-most" => fill_at_most()
 		"usual-props" => usual_props()
@@ -136,6 +137,7 @@ store = Signals.store(
 		focus_row_order: Signals.cell(Bool.False),
 		focus_draft: Signals.cell(Bool.False),
 		focus_requests: Signals.outbox_cell({}),
+		retained: { detail: Signals.cell(Bool.False), draft: Signals.cell(""), mounted: Signals.cell(Bool.True), refreshed: Signals.cell(Bool.False) }.Signals.Cells,
 		grid_optional: Signals.cell(Bool.False),
 		grid_name: Signals.cell(""),
 		grid_company: Signals.cell(""),
@@ -196,6 +198,7 @@ cells : {
 	focus_row_order : Signals.Cell(_, Bool),
 	focus_draft : Signals.Cell(_, Bool),
 	focus_requests : Signals.OutboxCell(_, Signals.Command),
+	retained : { detail : Signals.Cell(_, Bool), draft : Signals.Cell(_, Str), mounted : Signals.Cell(_, Bool), refreshed : Signals.Cell(_, Bool) },
 	grid_optional : Signals.Cell(_, Bool),
 	grid_name : Signals.Cell(_, Str),
 	grid_company : Signals.Cell(_, Str),
@@ -1690,6 +1693,93 @@ flow_gallery = ||
 			),
 		],
 	)
+
+retained_stacks : () -> Elem(Signals.StoreRoot(_))
+retained_stacks = || {
+	retained = cells.retained
+	show_detail = retained.detail.set(Bool.True)
+	back = retained.detail.set(Bool.False)
+	overview = || Ui.vstack_s(
+		retained.detail.signal().map2(
+			retained.refreshed.signal(),
+			|detail, refreshed| Ui.VStackProps.{
+				visibility: if detail {
+					Hidden
+				} else {
+					Visible
+				},
+				width: Fill,
+				align: Fill,
+				distribution: if refreshed {
+					EqualSpacing
+				} else {
+					Gravity
+				},
+			},
+		),
+		[
+			Ui.text_field(retained.draft.signal(), { label: "Draft", on_input: Signals.handle(|typed| [retained.draft.set(typed)]), focus_name: Named("retained-draft") }),
+			Ui.text(
+				retained.refreshed.signal().map(
+					|updated| if updated {
+						"Results refreshed"
+					} else {
+						"Results"
+					},
+				),
+				{},
+			),
+			Ui.scroll(
+				{ height: Fixed(100) },
+				Ui.vstack(
+					{ spacing: 0 },
+					[
+						Ui.box({ height: Fixed(50), width: Fill, fill: Blue }, Ui.text("Result A", {})),
+						Ui.box({ height: Fixed(50), width: Fill, fill: Green }, Ui.text("Result B", {})),
+						Ui.box({ height: Fixed(300), width: Fill }, Ui.text("More results", {})),
+					],
+				),
+			),
+		],
+	)
+	Ui.vstack(
+		{ padding: All(16), width: Fill, align: Leading },
+		[
+			Ui.button("Open details", { on_press: Signals.handle(|_| [show_detail]) }),
+			Signals.when(retained.mounted.signal(), overview, Ui.empty),
+			Ui.hstack_s(
+				retained.detail.signal().map(
+					|detail| Ui.HStackProps.{
+						visibility: if detail {
+							Visible
+						} else {
+							Hidden
+						},
+						align: if detail {
+							Top
+						} else {
+							Center
+						},
+						distribution: if detail {
+							EqualSpacing
+						} else {
+							Gravity
+						},
+					},
+				),
+				[
+					Ui.button("Back", { on_press: Signals.handle(|_| [back]) }),
+					Ui.button("Refresh results", { on_press: Signals.does([retained.refreshed.set(Bool.True)]) }),
+				],
+			),
+			Ui.button("Toggle overview mount", { on_press: Signals.does([retained.mounted.update(Bool.not)]) }),
+			Ui.shortcut([Ui.command_key("d")], { on_key: Signals.handle(|_| [show_detail]) }),
+			Ui.shortcut([Ui.command_key("j")], { on_key: Signals.handle(|_| [cells.focus_requests.post(Focus("retained-draft"))]) }),
+			Ui.shortcut([Ui.command_key("k")], { on_key: Signals.handle(|_| [back, cells.focus_requests.post(Focus("retained-draft"))]) }),
+			Ui.shortcut([Ui.plain_key("Escape")], { on_key: Signals.handle(|_| [back]) }),
+		],
+	)
+}
 
 ## Short native scroll areas whose content extends beyond the viewport.
 scroll_gallery : () -> Elem(Signals.StoreRoot(_))

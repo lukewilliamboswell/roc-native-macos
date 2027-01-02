@@ -89,6 +89,11 @@ private func arrowDirection(_ event: NSEvent) -> Bool? {
     }
 }
 
+private struct NumberPress {
+    let event: NSEvent
+    var interrupted = false
+}
+
 @MainActor
 final class InputStepper: NSStepper {
     private(set) var number = WholeControlValue()
@@ -97,9 +102,11 @@ final class InputStepper: NSStepper {
     /// Whether steps wait. The app can refuse them, so a number at its limit
     /// says nothing yet about the next step.
     private var waits = false
-    private var press: NSEvent?
+    private var press: NumberPress?
 
     override var acceptsFirstResponder: Bool { isEnabled }
+    private var acceptsCallback: Bool { !isHiddenOrHasHiddenAncestor && press?.interrupted != true }
+    var acceptsValueInput: Bool { isEnabled && acceptsCallback }
 
     func apply(_ number: WholeControlValue, step: Int64, wraps: Bool, waits: Bool) {
         let previous = self.number.value
@@ -118,14 +125,25 @@ final class InputStepper: NSStepper {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard acceptsValueInput else { return }
         let previous = press
-        press = event
-        defer { press = previous }
+        press = NumberPress(event: event)
+        defer {
+            if press?.interrupted == true { doubleValue = 0 }
+            press = previous
+        }
         super.mouseDown(with: event)
     }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        press?.interrupted = true
+        doubleValue = 0
+    }
+
     override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
-        sendTrackedAction(press, continuous: true) { super.sendAction(action, to: target) }
+        guard acceptsCallback else { doubleValue = 0; return false }
+        return sendTrackedAction(press?.event, continuous: true) { super.sendAction(action, to: target) }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -139,11 +157,14 @@ final class InputStepper: NSStepper {
     override func accessibilityValue() -> Any? { NSNumber(value: number.value) }
     override func accessibilityMinValue() -> Any? { NSNumber(value: number.bounds.lowerBound) }
     override func accessibilityMaxValue() -> Any? { NSNumber(value: number.bounds.upperBound) }
+    override func setAccessibilityValue(_ value: Any?) {
+        if acceptsValueInput { super.setAccessibilityValue(value) }
+    }
     override func accessibilityPerformIncrement() -> Bool { sendStep(up: true) }
     override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
 
     private func sendStep(up: Bool) -> Bool {
-        guard isEnabled, waits || number.moved(up: up, step: step, wraps: wraps) != number.value else { return false }
+        guard acceptsValueInput, waits || number.moved(up: up, step: step, wraps: wraps) != number.value else { return false }
         doubleValue = up ? 1 : -1
         return sendAction(action, to: target)
     }
@@ -152,9 +173,11 @@ final class InputStepper: NSStepper {
 @MainActor
 final class InputLevelIndicator: NSLevelIndicator {
     private(set) var number = WholeControlValue()
-    private var press: NSEvent?
+    private var press: NumberPress?
 
     override var acceptsFirstResponder: Bool { isEditable && isEnabled }
+    private var acceptsCallback: Bool { !isHiddenOrHasHiddenAncestor && press?.interrupted != true }
+    var acceptsValueInput: Bool { isEditable && isEnabled && acceptsCallback }
 
     // Native ranges can use offsets from the lower endpoint.
     private var offsetMaximum: Double?
@@ -225,15 +248,25 @@ final class InputLevelIndicator: NSLevelIndicator {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard isEditable && isEnabled else { return }
+        guard acceptsValueInput else { return }
         let previous = press
-        press = event
-        defer { press = previous }
+        press = NumberPress(event: event)
+        defer {
+            if press?.interrupted == true { restoreValue() }
+            press = previous
+        }
         super.mouseDown(with: event)
     }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        press?.interrupted = true
+        restoreValue()
+    }
+
     override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
-        sendTrackedAction(press, continuous: isContinuous) { super.sendAction(action, to: target) }
+        guard acceptsCallback else { restoreValue(); return false }
+        return sendTrackedAction(press?.event, continuous: isContinuous) { super.sendAction(action, to: target) }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -247,6 +280,9 @@ final class InputLevelIndicator: NSLevelIndicator {
     override func accessibilityValue() -> Any? { NSNumber(value: number.value) }
     override func accessibilityMinValue() -> Any? { NSNumber(value: number.bounds.lowerBound) }
     override func accessibilityMaxValue() -> Any? { NSNumber(value: number.bounds.upperBound) }
+    override func setAccessibilityValue(_ value: Any?) {
+        if acceptsValueInput { super.setAccessibilityValue(value) }
+    }
     override func accessibilityPerformIncrement() -> Bool { sendStep(up: true) }
     override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
 
@@ -337,7 +373,7 @@ extension Host {
     @discardableResult
     func setLevel(_ sender: InputLevelIndicator, _ move: @escaping @MainActor (WholeControlValue) -> Int64) -> Bool {
         sender.restoreValue()
-        guard sender.isEnabled && sender.isEditable, let node = byView[ObjectIdentifier(sender)] else { return false }
+        guard sender.acceptsValueInput, let node = byView[ObjectIdentifier(sender)] else { return false }
         if waits(node) || move(sender.number) != sender.number.value { setWhole(node, move) }
         return true
     }

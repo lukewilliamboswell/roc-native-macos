@@ -13,11 +13,15 @@ expect Grants.check(grants) == Ok({})
 
 main : Tea.Program(Model, Msg)
 main = Tea.program_boot(
-	{ session_keys: ["draft"], env_vars: ["MACOS_FIXTURE_FLAG", "macos_fixture_flag", "MACOS_FIXTURE_é", "MACOS_FIXTURE_e\u(0301)"] },
+	{ storage_keys: ["effects-page"], session_keys: ["draft"], env_vars: ["MACOS_FIXTURE_FLAG", "macos_fixture_flag", "MACOS_FIXTURE_é", "MACOS_FIXTURE_e\u(0301)"] },
 	{ init, update, view, subscriptions: |_| Tea.no_sub() },
 )
 
 Model : {
+	retained_page : Bool,
+	in_detail : Bool,
+	result : Str,
+	notes : Str,
 	draft : Str,
 	mounted : I64,
 	env_upper : Str,
@@ -31,6 +35,9 @@ Model : {
 }
 
 Msg : [
+	ShowDetail(Bool),
+	RefreshResult,
+	EditNotes(Str),
 	ChangeDraft,
 	StartEffects,
 	HttpDone(Try(Http.Response, Http.HttpFailure)),
@@ -47,6 +54,10 @@ env_text = |boot, key| match App.boot_env(boot, key) {
 init : App.Boot -> (Model, Tea.Cmd(Msg))
 init = |boot| (
 	{
+		retained_page: App.boot_storage(boot, "effects-page") == Ok("retained-stacks"),
+		in_detail: Bool.False,
+		result: "First result",
+		notes: "",
 		draft: App.boot_session(boot, "draft") ?? "No draft",
 		mounted: boot.now_ms,
 		env_upper: env_text(boot, "MACOS_FIXTURE_FLAG"),
@@ -63,6 +74,9 @@ init = |boot| (
 
 update : Model, Msg -> (Model, Tea.Cmd(Msg))
 update = |model, msg| match msg {
+	ShowDetail(in_detail) => ({ ..model, in_detail }, Tea.none())
+	RefreshResult => ({ ..model, result: "Refreshed result" }, Tea.none())
+	EditNotes(notes) => ({ ..model, notes }, Tea.none())
 	ChangeDraft => (model, Tea.exec(Storage.set(Session, { key: "draft", value: "Updated draft" })))
 	StartEffects =>
 		if model.started {
@@ -92,7 +106,9 @@ update = |model, msg| match msg {
 }
 
 view : Model -> Tea.View(Msg)
-view = |model|
+view = |model| if model.retained_page {
+	retained_stacks(model)
+} else {
 	Ui.vstack(
 		{},
 		[
@@ -109,3 +125,51 @@ view = |model|
 			Ui.text(model.timer, {}),
 		],
 	)
+}
+
+retained_stacks : Model -> Tea.View(Msg)
+retained_stacks = |model| Ui.vstack(
+	{ align: Leading, width: Fill, padding: All(16) },
+	[
+		Ui.button("Open details", { on_press: ShowDetail(Bool.True) }),
+		Tea.keyed(
+			"overview",
+			Ui.vstack(
+				{
+					align: Fill,
+					width: Fill,
+					visibility: if model.in_detail {
+						Hidden
+					} else {
+						Visible
+					},
+				},
+				[
+					Ui.text_field(model.notes, { label: "Notes", on_input: |notes| EditNotes(notes) }),
+					Ui.text(model.result, {}),
+					Ui.scroll(
+						{ height: Fixed(100) },
+						Ui.box({ height: Fixed(400) }, Ui.text("Results", {})),
+					),
+				],
+			),
+		),
+		Tea.keyed(
+			"detail",
+			Ui.hstack(
+				{
+					visibility: if model.in_detail {
+						Visible
+					} else {
+						Hidden
+					},
+				},
+				[
+					Ui.button("Back", { on_press: ShowDetail(Bool.False) }),
+					Ui.button("Refresh result", { on_press: RefreshResult }),
+				],
+			),
+		),
+		Ui.shortcut([Ui.plain_key("Escape")], { on_key: ShowDetail(Bool.False) }),
+	],
+)

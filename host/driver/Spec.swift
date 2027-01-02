@@ -1263,7 +1263,7 @@ extension Host {
                 let owner = window(of: node)
                 if let item = statusItems[node] {
                     fact = AccessibilityProbe.element(item.place.button)
-                } else if let holder = owner?.popover(node)?.holder {
+                } else if let holder = owner?.popover(node)?.presentedHolder {
                     fact = AccessibilityProbe.element(holder)
                 } else if let owner, ToolbarDelegate.isCommand(node), let item = owner.toolbar.item(node) {
                     fact = AccessibilityProbe.toolbarItem(item, in: owner.window)
@@ -1480,6 +1480,20 @@ extension Host {
 
     func blockedInteraction(at target: Node) -> Performed? {
         guard let window = window(of: target) else { return nil }
+        if let root = window.root {
+            var child: Node?
+            var cursor: Node? = target
+            while let node = cursor {
+                if StackKind.hides(node) { return .failed("the target is in a hidden stack", nil) }
+                if let child, node.name == "ui-popover", child === node.popoverContent,
+                   window.popover(node)?.presentedHolder == nil {
+                    return .failed("the popover is unavailable", nil)
+                }
+                if node === root { break }
+                child = node
+                cursor = node.parent
+            }
+        }
         let owner = window.sheetOwner ?? window
         if window.isHidden, !isBesideWindows(target) { return .failed(hiddenText(owner), nil) }
         if owner.isBehindTab {
@@ -1807,7 +1821,7 @@ extension Host {
     /// A presented popover holds its content. A spec run opens no window for it.
     private func isInHeldPopover(_ view: NSView, of owner: WindowHost) -> Bool {
         owner.popovers.contains { popover in
-            popover.holder.map(view.isDescendant) == true
+            popover.presentedHolder.map(view.isDescendant) == true
         }
     }
 
@@ -2131,7 +2145,7 @@ extension Host {
             walkSpecTree(scope, excluding: excluding) { n in
                 guard n.name == name || (control == "image" && n.view is Picture)
                     || (control == "list" && n.view is ListBox) else { return }
-                if control == "popover", window(of: n)?.popover(n)?.holder == nil { return }
+                if control == "popover", window(of: n)?.popover(n)?.presentedHolder == nil { return }
                 if indexed || text.isEmpty {
                     nodes.append(n)
                 } else {

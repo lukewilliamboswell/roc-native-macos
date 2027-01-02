@@ -23,7 +23,25 @@ final class StackKind: ElementHandler, ElementKind {
         guard let name = n.name else { return nil }
         if name == "ui-row", host.columnList(of: n) != nil { return nil }
         if let (_, root) = host.rowOutline(of: n), (root.parent?.attrs["columns"] ?? "one") != "one" { return nil }
-        return Stack(["ui-hstack", "ui-row", "ui-outline-row"].contains(name) ? .horizontal : .vertical)
+        let stack = Stack(["ui-hstack", "ui-row", "ui-outline-row"].contains(name) ? .horizontal : .vertical)
+        if Self.isStack(n) { stack.isHidden = Self.hidden(n.attrs["visibility"]) }
+        return stack
+    }
+
+    static func isStack(_ n: Node) -> Bool {
+        n.name == "ui-vstack" || n.name == "ui-hstack"
+    }
+
+    static func hides(_ n: Node) -> Bool {
+        isStack(n) && n.attrs["visibility"] == "hidden"
+    }
+
+    private static func hidden(_ value: String?) -> Bool {
+        switch value ?? "visible" {
+        case "visible": false
+        case "hidden": true
+        case let other: fatal("stack visibility \(other) is not visible or hidden")
+        }
     }
 
     /// A held template can start with a tooltip or another viewless wrapper.
@@ -59,8 +77,24 @@ final class StackKind: ElementHandler, ElementKind {
         guard let host else { return false }
         guard let stack = n.view as? Stack else { return false }
         switch name {
-        case "spacing", "padding", "align", "distribution":
+        case "spacing", "padding", "align", "distribution", "placement":
+            guard name != "placement" || Self.isStack(n) else { return false }
             host.configure(stack, n)
+        case "visibility" where Self.isStack(n):
+            guard let item = n.item else { return false }
+            let hidden = Self.hidden(value)
+            guard hidden != item.hidden else { return true }
+            if let owner = host.window(of: n) {
+                if hidden {
+                    host.hideFocus(in: n, view: stack, owner: owner)
+                    owner.leaveHover(n)
+                } else {
+                    owner.loopDirty = true
+                }
+            }
+            item.hidden = hidden
+            stack.isHidden = hidden
+            host.placeChanged(item)
         default: return false
         }
         return true

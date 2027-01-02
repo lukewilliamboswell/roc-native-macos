@@ -165,6 +165,12 @@ final class Flow: NSView {
     var metrics: FlowLayout.Metrics
     /// Where the children are, for dumps and hit testing.
     fileprivate(set) var placement = FlowLayout()
+    private var placedIndices: [Int]?
+
+    fileprivate func placed(_ layout: FlowLayout, indices: [Int]?) {
+        placement = layout
+        placedIndices = indices
+    }
 
     init(_ mode: FlowLayout.Mode) {
         metrics = FlowLayout.Metrics(mode: mode)
@@ -188,8 +194,10 @@ final class Flow: NSView {
         guard !isHidden else { return nil }
         let local = convert(point, from: superview)
         guard local.x >= 0, local.x < bounds.width, local.y >= 0, local.y < bounds.height else { return nil }
-        if let index = placement.child(at: local, fromRight: userInterfaceLayoutDirection == .rightToLeft, width: bounds.width),
-           subviews.indices.contains(index), let hit = subviews[index].hitTest(local) { return hit }
+        if let index = placement.child(at: local, fromRight: userInterfaceLayoutDirection == .rightToLeft, width: bounds.width) {
+            let views = subviews, nativeIndex = placedIndices?[index] ?? index
+            if views.indices.contains(nativeIndex), !views[nativeIndex].isHidden, let hit = views[nativeIndex].hitTest(local) { return hit }
+        }
         return self
     }
 }
@@ -197,7 +205,7 @@ final class Flow: NSView {
 /// The lines of a flow. Its height always follows from its width.
 struct LayoutFlow: LayoutContainer {
     var metrics: FlowLayout.Metrics
-    var placed: (FlowLayout) -> Void = { _ in }
+    var placed: (FlowLayout, [Int]?) -> Void = { _, _ in }
     var wraps: Bool { true }
 
     private func lay(_ children: [LayoutItem], _ width: Double) -> FlowLayout {
@@ -230,15 +238,18 @@ struct LayoutFlow: LayoutContainer {
 
     func place(_ children: [LayoutItem], width: Double, height: Double) -> [LayoutFrame?] {
         let layout = lay(children.filter { !$0.hidden }, width)
-        placed(layout)
+        var indices: [Int]? = layout.frames.count == children.count ? nil : []
         var index = 0
-        return children.map { child in
+        let frames: [LayoutFrame?] = children.enumerated().map { nativeIndex, child in
             guard !child.hidden else { return nil }
+            indices?.append(nativeIndex)
             defer { index += 1 }
             let frame = layout.frames[index]
             child.isWiderThanCell = child.measure(Double(frame.width)).leastWidth > Double(frame.width) + 0.5
             return LayoutFrame(x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), height: Double(frame.height))
         }
+        placed(layout, indices)
+        return frames
     }
 }
 
@@ -277,7 +288,9 @@ extension Host {
             spacingY: Double(Host.points(n.attrs["spacing-y"] ?? "8", "spacing-y")),
             padding: .init(top: padding.top, leading: padding.left, bottom: padding.bottom, trailing: padding.right),
             lineAlign: lineAlign)
-        n.item?.content = .container(LayoutFlow(metrics: flow.metrics) { [weak flow] in flow?.placement = $0 })
+        n.item?.content = .container(LayoutFlow(metrics: flow.metrics) { [weak flow] layout, indices in
+            flow?.placed(layout, indices: indices)
+        })
         sizeChanged(n)
     }
 

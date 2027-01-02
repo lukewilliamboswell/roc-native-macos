@@ -169,7 +169,7 @@ extension WindowHost {
             while let current = cursor, current !== node { cursor = current.parent }
             return cursor != nil
         }
-        guard let host, let first = hovered.firstIndex(where: isInside) else { return }
+        guard let host, let first = hovered.firstIndex(where: { isInside($0) || host.shownNode($0) === node }) else { return }
         let left = hovered[first...]
         hovered.removeSubrange(first...)
         for n in left.reversed() {

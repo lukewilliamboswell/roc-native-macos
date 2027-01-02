@@ -141,6 +141,15 @@ private extension Node {
 /// part that takes the place of the old one, and that part has the same content. Another record in the
 /// same form has other content, and what is typed for one must not come into the other.
 extension Host {
+    /// Hiding is not replacement, but typing already on its way still belongs to this editor.
+    func hideFocus(in node: Node, view: NSView, owner: WindowHost) {
+        owner.focusWillChange(in: view)
+        guard let held = owner.keyFocus.holder(in: owner) as? NSView, !held.isHiddenOrHasHiddenAncestor,
+              held === view || held.isDescendant(of: view),
+              let left = focusLeaving(node, in: owner) else { return }
+        owner.keyFocus.leave(left.view, left.missedKeys)
+    }
+
     /// Called before the node lets go of its parent.
     func leavesPlace(_ node: Node) {
         guard let parent = node.parent else { return }

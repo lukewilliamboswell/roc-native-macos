@@ -96,13 +96,14 @@ package struct LayoutOverlay: LayoutContainer {
     }
 
     package func measure(_ children: [LayoutItem], width: Double?) -> LayoutAnswer {
-        let views = children.filter { !$0.hidden }
-        guard let back = views.first else { return LayoutAnswer() }
-        if sizedByFront { return LayoutFrameContainer(insets: insets).measure(Array(views.dropFirst()), width: width) }
-        var answer = width.map { back.measure(back.width.clamp($0)) } ?? back.measure()
-        guard views.count > 1 else { return answer }
+        guard let back = children.first else { return LayoutAnswer() }
+        let frontSlot = children.dropFirst().first
+        if sizedByFront { return LayoutFrameContainer(insets: insets).measure(frontSlot.map { [$0] } ?? [], width: width) }
+        var answer = LayoutAnswer()
+        if !back.hidden { answer = width.map { back.measure(back.width.clamp($0)) } ?? back.measure() }
+        guard let frontSlot, !frontSlot.hidden else { return answer }
         let firm = (wide: answer.firmWide, tall: answer.firmTall)
-        let front = width.map { views[1].measure(offered: max(0, $0 - insets.across), stretched: across == .fill) } ?? views[1].measure()
+        let front = width.map { frontSlot.measure(offered: max(0, $0 - insets.across), stretched: across == .fill) } ?? frontSlot.measure()
         answer.width = max(answer.width, front.width + insets.across)
         answer.height = max(answer.height, front.height + insets.down)
         answer.leastWidth = max(answer.leastWidth, front.leastWidth + insets.across)
@@ -113,10 +114,8 @@ package struct LayoutOverlay: LayoutContainer {
     }
 
     package func place(_ children: [LayoutItem], width: Double, height: Double) -> [LayoutFrame?] {
-        var index = 0
-        return children.map { child in
+        children.enumerated().map { index, child in
             guard !child.hidden else { return nil }
-            defer { index += 1 }
             if index == 0, sizedByFront { return LayoutFrame(width: width, height: height) }
             if index == 0 { return LayoutFrame(width: child.width.clamp(width), height: child.height.clamp(height)) }
             let room = (across: max(0, width - insets.across), down: max(0, height - insets.down))

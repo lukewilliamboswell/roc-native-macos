@@ -162,7 +162,9 @@ extension Host {
     /// The person clicked a control that is on or off. It turns to the other
     /// state from the one that it has when the click has its turn.
     func flip(_ n: Node) {
-        dispatch("change", at: n, edit: flipping(n))
+        if n.view?.isHiddenOrHasHiddenAncestor == false {
+            dispatch("change", at: n, edit: flipping(n))
+        }
         show(n, "checked")
     }
 

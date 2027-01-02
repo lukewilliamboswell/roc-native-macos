@@ -104,6 +104,7 @@ final class PopoverHost {
     /// Also when AppKit doesn't show the popover.
     private(set) weak var anchorView: NSView?
     private weak var shownWindow: NSWindow?
+    private weak var windowRoot: Node?
     private var content: PopoverContentView?
     var holder: ContentView? { content }
     /// What the content needs, without the room that a filled holder has for the edges.
@@ -126,8 +127,15 @@ final class PopoverHost {
     }
 
     var nativeWindow: NSWindow? { showing ? presenter.window : nil }
+
+    /// A driven presentation can be detached, but a hidden anchor is not presented.
+    var presentedHolder: ContentView? {
+        guard alive, node.popoverPresented, !anchorIsHidden, driven || hasAttachedAnchor else { return nil }
+        return holder
+    }
+
     func canDeliverDismissal(_ id: UInt64) -> Bool {
-        dismissalID == id && alive && node.popoverPresented && (hasAttachedAnchor || driven)
+        dismissalID == id && presentedHolder != nil
     }
 
     private var hasAttachedAnchor: Bool {
@@ -135,9 +143,20 @@ final class PopoverHost {
         return shownAnchor.window === shownWindow && !shownAnchor.bounds.isEmpty
     }
 
+    private var anchorIsHidden: Bool {
+        if anchorView?.isHiddenOrHasHiddenAncestor == true { return true }
+        guard let windowRoot else { return false }
+        var cursor: Node? = node
+        while let ancestor = cursor {
+            if StackKind.hides(ancestor) { return true }
+            if ancestor === windowRoot { break }
+            cursor = ancestor.parent
+        }
+        return false
+    }
+
     func requestDismissal() -> Bool {
-        guard alive, node.popoverPresented, holder != nil, !awaitingAnswer,
-              hasAttachedAnchor || driven else { return false }
+        guard !awaitingAnswer, presentedHolder != nil else { return false }
         Self.nextDismissalID += 1
         let id = Self.nextDismissalID
         dismissalID = id
@@ -154,6 +173,7 @@ final class PopoverHost {
               measure: Bool) {
         self.driven = driven
         anchorView = anchor
+        windowRoot = owner.root
         guard alive, node.popoverPresented, let content = shown else {
             dismissalID = nil
             close()
@@ -161,13 +181,17 @@ final class PopoverHost {
             return
         }
         let targetWindow = anchor?.window
-        let canShow = !driven && targetWindow?.isVisible == true && anchor?.bounds.isEmpty == false
+        let hidden = anchorIsHidden
+        let canShow = !driven && !hidden && targetWindow?.isVisible == true && anchor?.bounds.isEmpty == false
         let behavior = node.popoverBehavior
         let fill = node.popoverFill
         // AppKit decides how far the content reaches when it shows the popover.
         let refilled = self.content.map { ($0.fill == nil) != (fill == nil) } ?? false
         if shownAnchor !== anchor || shownWindow !== targetWindow || !canShow || refilled { close() }
+        if hidden { dismissalID = nil }
         let holder = self.content ?? PopoverContentView(tracksPointer: false)
+        // Nested driven anchors may be in this detached holder, not in the page.
+        if holder.isHidden != hidden { holder.isHidden = hidden }
         holder.fill = fill
         let changed = child !== content.view
         if changed {

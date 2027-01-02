@@ -327,7 +327,9 @@ final class DropProgress: Surface {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    @objc private func pressed(_ sender: NSButton) { stop() }
+    @objc private func pressed(_ sender: NSButton) {
+        if !sender.isHiddenOrHasHiddenAncestor { stop() }
+    }
 
     /// Put it in the middle of the zone, over what the app has there.
     func place(in bounds: NSRect) {

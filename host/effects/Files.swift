@@ -613,7 +613,7 @@ extension Host {
             zone.progress = DropProgress { [weak self, weak target] in
                 if let target { self?.stopDrops(at: target) }
             }
-            announce("Receiving files", in: owner.window)
+            if !zone.isHiddenOrHasHiddenAncestor { announce("Receiving files", in: owner.window) }
         } else if let progress = zone.progress {
             owner.focusWillChange(in: progress)
             zone.progress = nil
@@ -832,7 +832,7 @@ final class DropZoneView: Surface {
     private func contains(sourceOf info: NSDraggingInfo) -> Bool { (info.draggingSource as? NSView)?.isDescendant(of: self) == true }
 
     private func accepts(_ info: NSDraggingInfo) -> Bool {
-        guard info.draggingSourceOperationMask.contains(.copy), !contains(sourceOf: info),
+        guard !isHiddenOrHasHiddenAncestor, info.draggingSourceOperationMask.contains(.copy), !contains(sourceOf: info),
               let attrs = host?.byView[ObjectIdentifier(self)]?.attrs else { return false }
         let board = info.draggingPasteboard
         let hasPromises = board.hasPromises
@@ -900,13 +900,7 @@ final class DropZoneView: Surface {
     }
 
     override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
-        guard info.draggingSourceOperationMask.contains(.copy), !contains(sourceOf: info) else {
-            permittedHover = false
-            targeted = false
-            return []
-        }
-        let allowed = accepts(info)
-        if !allowed {
+        guard accepts(info) else {
             permittedHover = false
             targeted = false
             return []
@@ -923,6 +917,11 @@ final class DropZoneView: Surface {
         permittedHover = false
         targeted = false
         lastDrag = nil
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        draggingExited(nil)
     }
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {

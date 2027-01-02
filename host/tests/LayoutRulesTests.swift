@@ -9,6 +9,8 @@ enum LayoutRulesTests {
         Case("LayoutRulesTests.controlWithoutAWidthTakesTheRoom") { try controlWithoutAWidthTakesTheRoom() },
         Case("LayoutRulesTests.generatedTreesKeepTheRules") { try generatedTreesKeepTheRules() },
         Case("LayoutRulesTests.changesMatchAFreshMeasurement") { try changesMatchAFreshMeasurement() },
+        Case("LayoutRulesTests.visibilitySwapsMatchFreshPlacement") { try visibilitySwapsMatchFreshPlacement() },
+        Case("LayoutRulesTests.hiddenOverlaySlotsKeepTheirRoles") { try hiddenOverlaySlotsKeepTheirRoles() },
         Case("LayoutRulesTests.changeAsksOnlyItsOwnPath") { try changeAsksOnlyItsOwnPath() },
         Case("LayoutRulesTests.changePlacesOnlyWhatMoves") { try changePlacesOnlyWhatMoves() },
         Case("LayoutRulesTests.containersKeepTheRules") { try containersKeepTheRules() },
@@ -20,6 +22,61 @@ enum LayoutRulesTests {
         Case("LayoutRulesTests.wrappingTextKeepsAFloor") { try wrappingTextKeepsAFloor() },
         Case("LayoutRulesTests.wrapsThenAligns") { try wrapsThenAligns() },
     ]
+
+    private static func hiddenOverlaySlotsKeepTheirRoles() throws {
+        let back = LayoutItem(.leaf { _ in LayoutAnswer(width: 80, height: 50) })
+        let front = LayoutItem(.leaf { _ in LayoutAnswer(width: 20, height: 10) })
+        for byFront in [false, true] {
+            var rule = LayoutOverlay(insets: LayoutInsets(top: 5, leading: 7, bottom: 3, trailing: 2), across: .start, down: .start)
+            rule.sizedByFront = byFront
+            back.hidden = true
+            front.hidden = false
+            let size = rule.measure([back, front], width: nil)
+            try check(size.width == 29 && size.height == 18, "The foreground lost its padding when the back hid.")
+            let frames = rule.place([back, front], width: 80, height: 50)
+            try check(frames == [nil, LayoutFrame(x: 7, y: 5, width: 20, height: 10)], "The foreground became the background.")
+
+            back.hidden = false
+            front.hidden = true
+            let other = rule.measure([back, front], width: nil)
+            try check(other.width == (byFront ? 9 : 80) && other.height == (byFront ? 8 : 50),
+                      "Hiding the foreground substituted the background in foreground sizing.")
+            try check(rule.place([back, front], width: 80, height: 50) == [LayoutFrame(width: 80, height: 50), nil],
+                      "A hidden foreground changed which slot fills the overlay.")
+        }
+    }
+
+    private static func visibilitySwapsMatchFreshPlacement() throws {
+        for vertical in [true, false] {
+            let rule = LayoutStack(vertical: vertical, spacing: 7, align: vertical ? .fill : .baseline,
+                                   top: 3, leading: 4, bottom: 5, trailing: 6)
+            let root = LayoutItem(.stack(rule))
+            func section() -> LayoutItem {
+                let section = LayoutItem(.stack(LayoutStack()))
+                section.hold([LayoutItem(.leaf { _ in LayoutAnswer(width: 20, height: 12, baseline: 8) })])
+                section.width.fills = true
+                section.height.fills = true
+                return section
+            }
+            let first = section(), second = section(), neighbor = section()
+            second.hidden = true
+            root.hold([first, second, neighbor])
+            let size = LayoutFrame(width: 180, height: 120)
+            let usual = root.measure()
+            root.place(size, scale: 2, mirrored: false) { _ in }
+            for toggled in [[first, second], [second, neighbor], [first], [first, second, neighbor]] {
+                for item in toggled { item.hidden.toggle() }
+                for top in LayoutItem.changed(toggled + [root]) { top.placeAgain { _ in } }
+                let visible = root.children.filter { !$0.hidden }
+                let fresh = LayoutItem(.stack(rule))
+                fresh.hold(visible.map { _ in section() })
+                fresh.place(size, scale: 2, mirrored: false) { _ in }
+                try check(root.measure() == fresh.measure() && visible.map(\.frame) == fresh.children.map(\.frame),
+                          "A visibility change diverged from a fresh stack of visible items.")
+            }
+            try check(usual.height > rule.top + rule.bottom, "The original stack had no content.")
+        }
+    }
 
     private struct Random {
         var state: UInt64

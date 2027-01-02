@@ -173,6 +173,8 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Outline => outline_rows()
 	Tiles => tile_rows()
 	Breadth => Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])
+	RetainedSiblings => retained_stacks(size, 1)
+	RetainedContent => retained_stacks(4, size)
 	Branches => branches()
 	Depth => nest(size)
 	Readers => readers(size)
@@ -783,6 +785,71 @@ branches = || Ui.vstack(
 		),
 	],
 )
+
+retained_stacks : U64, U64 -> Elem(Signals.StoreRoot(_))
+retained_stacks = |siblings, controls| {
+	shown = cells.page.shown.signal()
+	filter = cells.page.query.signal().map(|query| query.evens)
+	groups = (0.U64).until(siblings).map(
+		|group| {
+			buttons = (0.U64).until(controls).map(
+				|index|
+					command("Group ${group.to_str()}, control ${index.to_str()}", []),
+			).collect()
+			if group == 0 {
+				Ui.vstack({ spacing: 1 }, buttons)
+			} else {
+				Ui.vstack_s(
+					filter.map(
+						|even_only| Ui.VStackProps.{
+							spacing: 1,
+							visibility: if even_only and group % 2 == 1 {
+								Hidden
+							} else {
+								Visible
+							},
+						},
+					),
+					buttons,
+				)
+			}
+		},
+	).collect()
+	Ui.vstack(
+		{ width: Fill, align: Fill },
+		[
+			Ui.vstack_s(
+				shown.map(
+					|visible| Ui.VStackProps.{
+						visibility: if visible {
+							Visible
+						} else {
+							Hidden
+						},
+						width: Fill,
+						align: Fill,
+					},
+				),
+				[
+					Ui.text(cells.page.round.signal().map(|round| "Results ${round.to_str()}"), {}),
+					Ui.scroll({ height: Fixed(320) }, Ui.vstack({ spacing: 1 }, groups)),
+				],
+			),
+			Ui.hstack_s(
+				shown.map(
+					|visible| Ui.HStackProps.{
+						visibility: if visible {
+							Hidden
+						} else {
+							Visible
+						},
+					},
+				),
+				[Ui.text("Details", {})],
+			),
+		],
+	)
+}
 
 ## `depth` stacks, one inside the next. Change one writes the innermost
 ## text, and Change all also writes the text of every level.

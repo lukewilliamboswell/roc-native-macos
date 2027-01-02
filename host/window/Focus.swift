@@ -114,6 +114,7 @@ extension WindowHost: FocusWindow {
 
     private func keyLinks() -> ([NSView], repeated: NSView?) {
         func firstControl(_ view: NSView) -> NSView? {
+            guard !view.isHidden else { return nil }
             if canFocus(view) { return view }
             for child in focusChildren(of: view) {
                 if let first = firstControl(child) { return first }
@@ -141,18 +142,20 @@ extension WindowHost: FocusWindow {
         var rowsByTable: [ObjectIdentifier: [NSView]] = [:]
         var rowControls: Set<ObjectIdentifier> = []
         func collect(_ view: NSView, into stops: inout [NSView]) {
+            guard !view.isHidden else { return }
             if mountedFocusControl(view), rowControls.insert(ObjectIdentifier(view)).inserted {
                 stops.append(view)
             }
             for child in focusChildren(of: view) { collect(child, into: &stops) }
         }
         for view in native {
+            guard let scroll = view.enclosingScrollView, !scroll.isHiddenOrHasHiddenAncestor else { continue }
             let cells: [NSView]
-            if let list = view.enclosingScrollView as? ListBox, view === list.table {
+            if let list = scroll as? ListBox, view === list.table {
                 cells = list.visibleCells()
-            } else if let outline = view.enclosingScrollView as? OutlineBox, view === outline.table {
+            } else if let outline = scroll as? OutlineBox, view === outline.table {
                 cells = outline.visibleCells()
-            } else if let tiles = view.enclosingScrollView as? TilesBox, view === tiles.collection {
+            } else if let tiles = scroll as? TilesBox, view === tiles.collection {
                 cells = tiles.visibleCells()
             } else {
                 continue
@@ -179,7 +182,7 @@ extension WindowHost: FocusWindow {
     }
 
     @discardableResult func setFocus(_ view: NSView?) -> Bool {
-        guard attachedSheet == nil else { return false }
+        guard attachedSheet == nil, view?.isHiddenOrHasHiddenAncestor != true else { return false }
         if let field = view as? EditableLabel, !field.standalone, let target = focusNode(field) {
             var row = target
             while let parent = row.parent {
@@ -222,9 +225,12 @@ extension WindowHost: FocusWindow {
     private func revealedFocusView(_ node: Node) -> NSView? {
         guard attachedSheet == nil, node.attrs["enabled"] != "false" else { return nil }
         var ancestor = node
-        while ancestor !== root, let parent = ancestor.parent {
+        var reveal: (() -> Void)?
+        while true {
+            if StackKind.hides(ancestor) { return nil }
+            guard ancestor !== root, let parent = ancestor.parent else { break }
             // An offscreen template row may not have views yet. Inspect
-            // the split's logical children before scrolling it into view.
+            // logical visibility all the way to the root before scrolling.
             if parent.name == "ui-split" {
                 let state = parent.attrs["collapsed"]
                 if state == "first" || state == "second" {
@@ -232,23 +238,22 @@ extension WindowHost: FocusWindow {
                     if (first === ancestor) == (state == "first") { return nil }
                 }
             }
-            if let list = parent.view as? ListBox {
-                guard list.window === window, !list.isHiddenOrHasHiddenAncestor else { return nil }
-                list.reveal(ancestor, containing: node.name == "ui-editable-text" ? node : nil)
-                break
-            }
-            if let outline = parent.view as? OutlineBox {
-                guard outline.window === window, !outline.isHiddenOrHasHiddenAncestor else { return nil }
-                outline.reveal(ancestor)
-                break
-            }
-            if let tiles = parent.view as? TilesBox {
-                guard tiles.window === window, !tiles.isHiddenOrHasHiddenAncestor else { return nil }
-                tiles.reveal(ancestor)
-                break
+            if reveal == nil {
+                let row = ancestor
+                if let list = parent.view as? ListBox {
+                    guard list.window === window, !list.isHiddenOrHasHiddenAncestor else { return nil }
+                    reveal = { list.reveal(row, containing: node.name == "ui-editable-text" ? node : nil) }
+                } else if let outline = parent.view as? OutlineBox {
+                    guard outline.window === window, !outline.isHiddenOrHasHiddenAncestor else { return nil }
+                    reveal = { outline.reveal(row) }
+                } else if let tiles = parent.view as? TilesBox {
+                    guard tiles.window === window, !tiles.isHiddenOrHasHiddenAncestor else { return nil }
+                    reveal = { tiles.reveal(row) }
+                }
             }
             ancestor = parent
         }
+        reveal?()
         return focusView(node)
     }
 

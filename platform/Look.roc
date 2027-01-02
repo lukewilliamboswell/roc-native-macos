@@ -353,10 +353,10 @@ Look := [].{
 
 	# --- Containers ---
 
+	## Hide a stack from layout and interaction without removing its children.
+	StackVisibility : [Visible, Hidden]
+
 	## A vertical stack leaves 8 points between children by default, with no
-
-	# --- Containers ---
-
 	## padding and children aligned to the leading edge.
 	VStackProps := {
 		spacing : U32 ?? 8,
@@ -366,10 +366,10 @@ Look := [].{
 		width : Length ?? Auto,
 		height : Length ?? Auto,
 		squeeze : Squeeze ?? Standard,
+		visibility : StackVisibility ?? Visible,
 	}
 
-	## Children laid out top to bottom: `Ui.vstack({ spacing: 12, align: Fill }, kids)`,
-
+	## A horizontal stack leaves 8 points between children by default, with no
 	## padding and children centred vertically.
 	HStackProps := {
 		spacing : U32 ?? 8,
@@ -379,6 +379,7 @@ Look := [].{
 		width : Length ?? Auto,
 		height : Length ?? Auto,
 		squeeze : Squeeze ?? Standard,
+		visibility : StackVisibility ?? Visible,
 	}
 
 	## Alignment of children along each wrapped line.
@@ -1335,27 +1336,52 @@ Look := [].{
 		Assertive => "assertive"
 	}
 
+	stack_visibility_word : StackVisibility -> Str
+	stack_visibility_word = |visibility| match visibility {
+		Visible => usual.stack_visibility
+		Hidden => "hidden"
+	}
+
+	stack_visibility_value : StackVisibility -> [Absent, Present(Str)]
+	stack_visibility_value = |visibility| match visibility {
+		Visible => Absent
+		Hidden => Present(stack_visibility_word(Hidden))
+	}
+
 	vstack_values : VStackProps -> List([Absent, Present(Str)])
 	vstack_values = |p| [
 		Present(p.spacing.to_str()),
 		Present(insets_word(p.padding)),
-		Present(horizontal_align_word(p.align)),
-		Present(distribution_word(p.distribution)),
+		stack_placement_value(Across(p.align), p.distribution),
 		Present(length_word(p.width)),
 		Present(length_word(p.height)),
 		Present(squeeze_word(p.squeeze)),
+		stack_visibility_value(p.visibility),
 	]
 
 	hstack_values : HStackProps -> List([Absent, Present(Str)])
 	hstack_values = |p| [
 		Present(p.spacing.to_str()),
 		Present(insets_word(p.padding)),
-		Present(vertical_align_word(p.align)),
-		Present(distribution_word(p.distribution)),
+		stack_placement_value(Down(p.align), p.distribution),
 		Present(length_word(p.width)),
 		Present(length_word(p.height)),
 		Present(squeeze_word(p.squeeze)),
+		stack_visibility_value(p.visibility),
 	]
+
+	stack_placement_value : [Across(HorizontalAlign), Down(VerticalAlign)], Distribution -> [Absent, Present(Str)]
+	stack_placement_value = |align, distribution| {
+		(word, default_align) = match align {
+			Across(across) => (horizontal_align_word(across), usual.align_down)
+			Down(down) => (vertical_align_word(down), usual.align_across)
+		}
+		if word == default_align and distribution == Gravity {
+			Absent
+		} else {
+			Present("${word} ${distribution_word(distribution)}")
+		}
+	}
 
 	box_values : BoxProps -> List([Absent, Present(Str)])
 	box_values = |p| [
@@ -1420,6 +1446,7 @@ Look := [].{
 		pane_background: "standard",
 		length: "auto",
 		squeeze: "standard",
+		stack_visibility: "visible",
 		spacing: "8",
 		padding: "0 0 0 0",
 		align_down: "leading",
@@ -2612,6 +2639,24 @@ expect {
 		\\4 0 0 0
 		\\0 1 0 3
 	actual == expected
+}
+
+expect {
+	varied = Look.VStackProps.{ align: Trailing, distribution: FillEqually, visibility: Hidden }
+	(Look.vstack_values(varied), Look.vstack_values({}))
+		== (
+			[Present("8"), Present("0 0 0 0"), Present("trailing fill-equally"), Present("auto"), Present("auto"), Present("standard"), Present("hidden")],
+			[Present("8"), Present("0 0 0 0"), Absent, Present("auto"), Present("auto"), Present("standard"), Absent],
+		)
+}
+
+expect {
+	varied = Look.HStackProps.{ align: FirstBaseline, distribution: EqualSpacing, visibility: Hidden }
+	(Look.hstack_values(varied), Look.hstack_values({}))
+		== (
+			[Present("8"), Present("0 0 0 0"), Present("first-baseline equal-spacing"), Present("auto"), Present("auto"), Present("standard"), Present("hidden")],
+			[Present("8"), Present("0 0 0 0"), Absent, Present("auto"), Present("auto"), Present("standard"), Absent],
+		)
 }
 
 ## Colours: semantic words, and adaptive pairs as six hex digits each.

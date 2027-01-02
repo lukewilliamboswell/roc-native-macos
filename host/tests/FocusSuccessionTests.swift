@@ -101,6 +101,92 @@ enum FocusSuccessionTests {
     }
 
     static let cases: [Case] = [
+        Case("FocusSuccessionTests.heldTypingForAHiddenStackIsRecoveredWithoutRetargeting") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                let owner = host.primaryWindow, window = owner.window
+                owner.sheetPresenter = QueuedSheets()
+                let stack = AlertTests.elem("ui-vstack", part, in: 0)
+                host.apply([0] + stack + control("ui-text-field", field, "Draft", "Harbour")
+                    + control("ui-text-field", behind, "Outside", "Outside", in: 0))
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                try check(owner.focus(host.node(field)), "The field did not take focus.")
+                // Settling earlier input at the press must not release this gesture.
+                host.requests.begin(901, kind: 0, handler: nil, allowsUpdates: false)
+                let loads = Set(host.requests.open(since: 0))
+                host.loads[field] = loads
+                let gesture = try hold(host)
+                let view = try require(host.node(field).view, "No field.")
+                let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+                let down = try require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                                                          timestamp: now(), windowNumber: window.windowNumber,
+                                                          context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "Missing press.")
+                try check(down.window === window, "The press does not name the fixture window.")
+                let press = try require(host.beginPress(down), "The press did not wait for the gesture.")
+                try text(window).setSelectedRange(NSRange(location: 0, length: 0))
+                host.endPress(press)
+                try check(owner.presses.contains { $0 === press } && press.place?.view === host.node(field).view,
+                          "The queued press did not capture the field it will try to restore.")
+                for letter in ["x", "y"] { try type(letter, host, window) }
+                host.apply([0] + AlertTests.attr("visibility", "hidden", at: part))
+                try check(has(host, behind), "Hiding did not move focus outside.")
+                for request in loads { host.requests.finish(request) }
+                try letGo(gesture, host)
+                try check(AlertTests.events.isEmpty && host.lostEdits.map(\.draft.text) == ["xyHarbour"],
+                          "A held key was lost or sent to the fallback instead of the original draft.")
+            }
+        },
+        Case("FocusSuccessionTests.hidingAStackMovesFocusWithoutReplacingTheField") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-vstack", part, in: 0) + control("ui-text-field", field, "Draft", "Tea")
+                    + control("ui-text-field", behind, "Outside", in: 0))
+                let owner = host.primaryWindow, window = owner.window
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                let input = try require(host.node(field).view as? NSTextField, "Missing draft field.")
+                try check(owner.focus(host.node(field)), "The retained field never got focus.")
+                AlertTests.answer = { event in
+                    guard event.node == field else { return [] }
+                    return [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: field)
+                }
+                let editor = try text(window)
+                editor.insertText("!", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+                let draft = editor.string
+                let hidden = AlertTests.attr("visibility", "hidden", at: part)
+                let shown = AlertTests.attr("visibility", "visible", at: part)
+                host.apply([0] + hidden)
+                try check(has(host, behind) && !owner.keyViewLoop().contains(input), "Focus or a Tab stop stayed in the hidden stack.")
+                try check(host.node(field).view === input && input.stringValue == draft, "Hiding replaced the field or lost the typed draft.")
+                host.apply([0] + focus(field))
+                host.apply([0] + shown)
+                try check(has(host, behind) && owner.keyViewLoop().contains(input), "A hidden focus request took effect on reveal.")
+                host.apply([0] + hidden)
+                host.apply([0] + focus(field) + shown)
+                let returned = try text(window).string
+                try check(has(host, field) && returned == draft, "Same-turn reveal and focus did not restore editing.")
+            }
+        },
+        Case("FocusSuccessionTests.hiddenDefaultButtonDoesNotHandleReturn") {
+            try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+                host.apply([0] + AlertTests.elem("ui-vstack", part, in: 0)
+                    + button(field, "Inside", ["role": "default"]))
+                let window = host.primaryWindow.window
+                window.makeKeyAndOrderFront(nil)
+                defer { window.orderOut(nil) }
+                let enter = try event("\r", at: 0, in: window)
+                let view = try require(host.node(field).view as? InputButton, "Missing default button.")
+                try check(window.performKeyEquivalent(with: enter) && AlertTests.events.map(\.node) == [field],
+                          "The default button did not handle Return before hiding.")
+                AlertTests.events.removeAll()
+                host.apply([0] + AlertTests.attr("visibility", "hidden", at: part))
+                try check(!window.performKeyEquivalent(with: enter) && !view.performKeyEquivalent(with: enter)
+                          && !view.sendAction(view.action, to: view.target)
+                          && AlertTests.events.isEmpty, "A hidden button handled Return or sent an action.")
+                host.apply([0] + AlertTests.attr("visibility", "visible", at: part))
+                try check(window.performKeyEquivalent(with: enter) && AlertTests.events.map(\.node) == [field],
+                          "The visible default button did not handle Return.")
+            }
+        },
         Case("FocusSuccessionTests.typingGoesOnInAnotherLook") {
             for kind in ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-text-area"] {
                 try rebuild(control(kind, field, "Name", "Harbour"), before: { try text($1).setSelectedRange(NSRange(location: 3, length: 2)) },

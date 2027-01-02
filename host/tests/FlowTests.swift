@@ -7,6 +7,7 @@ import AppKit
 enum FlowTests {
     static let cases: [Case] = [
         Case("FlowTests.wrapPlacement") { try randomized(grid: false) },
+        Case("FlowTests.hitsFollowVisibleChildrenAcrossWraps") { try hitsFollowVisibleChildrenAcrossWraps() },
         Case("FlowTests.gridPlacement") { try randomized(grid: true) },
         Case("FlowTests.widthChangesMeasureNativeChildren") { try widthChangesMeasureNativeChildren() },
         Case("FlowTests.wrapMeasuresWidthDependentChildren") { try wrapMeasuresWidthDependentChildren() },
@@ -54,6 +55,43 @@ enum FlowTests {
 
     static func apply(_ host: Host, _ commands: [UInt8]...) {
         host.apply([0] + commands.flatMap { $0 })
+    }
+
+    private static func hitsFollowVisibleChildrenAcrossWraps() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let ids: [UInt32] = [2, 3, 4, 5]
+        apply(host, element("ui-wrap", 1), attr("width", "fixed:60", at: 1), attr("height", "fixed:120", at: 1),
+              ids.flatMap { element("ui-hstack", $0, in: 1) + attr("width", "fixed:25", at: $0) + attr("height", "fixed:20", at: $0) })
+        let flow = try require(host.node(1).view as? Flow, "Missing wrap.")
+        let item = try require(host.node(1).item, "Missing wrap layout item.")
+        let children = try ids.map { try require(host.node($0).view, "Missing item.") }
+        func verify(_ visible: [Int]) throws {
+            let directions: [NSUserInterfaceLayoutDirection] = [.leftToRight, .rightToLeft]
+            for direction in directions {
+                flow.userInterfaceLayoutDirection = direction
+                item.place(LayoutFrame(width: 60, height: 120), scale: 2, mirrored: direction == .rightToLeft, visit: Host.applyFrame)
+                try check(flow.placement.frames.count == visible.count, "The wrap placed hidden items.")
+                for index in visible {
+                    let view = children[index], point = NSPoint(x: view.frame.midX, y: view.frame.midY)
+                    try check(flow.hitTest(flow.convert(point, to: flow.superview)) === view, "The native hit missed item \(index).")
+                }
+                let gap = NSPoint(x: 30, y: 10)
+                try check(flow.hitTest(flow.convert(gap, to: flow.superview)) === flow, "A gap hit a wrap child.")
+            }
+        }
+        try verify([0, 1, 2, 3])
+        apply(host, attr("visibility", "hidden", at: 2), attr("visibility", "hidden", at: 4))
+        try verify([1, 3])
+        var move: [UInt8] = [4]
+        Wire.putU32(&move, 5)
+        Wire.putU32(&move, 2)
+        apply(host, move)
+        try verify([3, 1])
+        apply(host, AlertTests.remove(3), attr("visibility", "hidden", at: 5))
+        try verify([])
+        apply(host, attr("visibility", "visible", at: 4))
+        try verify([2])
     }
 
     private static func alertAppearsOnlyAtWindowLevel() throws {

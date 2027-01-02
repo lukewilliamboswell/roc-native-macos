@@ -393,8 +393,8 @@ extension Host {
             let covered = place.window.flatMap(owner.sheet(over:)) != nil
             let focus = covered ? owner.focusBeforePresses.first { $0.window === place.window } : place
             owner.focusBeforePresses.removeAll { $0.window === place.window }
-            focus?.show()
-            if !covered { owner.keyFocus.choose() }
+            let restored = focus?.show() == true
+            if !covered, restored { owner.keyFocus.choose() }
             place.endHeldEdit()
         }, in: ObjectIdentifier(owner)))
         return press
@@ -598,23 +598,25 @@ struct KeptFocus {
         self.selection = NSRange(location: start, length: max(start, end) - start)
     }
 
-    func show() {
-        guard let window else { return }
+    @discardableResult func show() -> Bool {
+        guard let window else { return false }
         if isNowhere {
             if window.focusResponder != nil { window.makeFirstResponder(nil) }
-            return
+            return window.focusResponder == nil
         }
-        guard let view, view.window === window else { return }
+        guard let view, view.window === window, !view.isHiddenOrHasHiddenAncestor else { return false }
         if editsLabel, let label = view as? EditableLabel, label.editor == nil {
             if let draft { label.afterMoving(draft) }
             if label.editor == nil { label.begin(in: list) }
         }
         if window.focusResponder !== view { window.makeFirstResponder(view) }
-        guard var selection, let text = Self.text(in: window) else { return }
+        guard window.focusResponder === view else { return false }
+        guard var selection, let text = Self.text(in: window) else { return true }
         let length = text.string.utf16.count
         selection.location = min(selection.location, length)
         selection.length = min(selection.length, length - selection.location)
         text.setSelectedRange(selection)
+        return true
     }
 
     /// The focus goes back for an older key. AppKit takes the editor of a label away

@@ -64,6 +64,19 @@ enum ElementKindTests {
         cases.append(Case("ElementKindTests.stackKeepsReadingOrder") { try stackKeepsReadingOrder() })
         cases.append(Case("ElementKindTests.fixedAndMeasuredChildrenShareAStack") { try fixedAndMeasuredChildrenShareAStack() })
         cases.append(Case("ElementKindTests.stackReorderKeepsTheFieldBeingEdited") { try stackReorderKeepsTheFieldBeingEdited() })
+        cases.append(Case("ElementKindTests.stackPlacement") { try stackPlacement() })
+        cases.append(Case("ElementKindTests.stackPlacementArity", fatalMessage: "stack placement trailing needs an alignment and a distribution") {
+            try invalidStackPlacement("trailing")
+        })
+        cases.append(Case("ElementKindTests.stackPlacementAlign", fatalMessage: "vertical stack align bottom is not leading, center, trailing or fill") {
+            try invalidStackPlacement("bottom gravity")
+        })
+        cases.append(Case("ElementKindTests.stackPlacementDistribution", fatalMessage: "distribution stretch is not in the grammar") {
+            try invalidStackPlacement("trailing stretch")
+        })
+        cases.append(Case("ElementKindTests.hiddenStacksAreRetained") { try hiddenStacksAreRetained() })
+        cases.append(Case("ElementKindTests.hiddenStackKeepsScrollOrigin") { try hiddenStackKeepsScrollOrigin() })
+        cases.append(Case("ElementKindTests.stackHitsFollowVisiblePlacement") { try stackHitsFollowVisiblePlacement() })
         cases.append(Case("ElementKindTests.registryCoversUiBuilders") {
             let host = HostSplitTests.makeHost()
             let secondHost = HostSplitTests.makeHost()
@@ -134,6 +147,7 @@ enum ElementKindTests {
     private static func usualKey(_ element: String, _ attribute: String) -> String? {
         switch (element, attribute) {
         case (_, "width"), (_, "height"): "length"
+        case ("ui-vstack", "visibility"), ("ui-hstack", "visibility"): "stack_visibility"
         case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "align_across"
         case ("ui-vstack", "align"), ("ui-form", "align"), ("ui-wrap", "align"): "align_down"
         case ("ui-split", "divider-tint"): "tint"
@@ -301,6 +315,137 @@ enum ElementKindTests {
                           "VoiceOver would not read the children in the order \(order).")
             }
         }
+    }
+
+    private static func stackPlacement() throws {
+        try AlertTests.withHost { host in
+            let down: UInt32 = 1, across: UInt32 = 2, legacyDown: UInt32 = 3, legacyAcross: UInt32 = 4
+            var mount = [0] + AlertTests.elem("ui-vstack", down, in: 0) + AlertTests.attr("placement", "trailing fill-equally", at: down)
+            mount += AlertTests.elem("ui-hstack", across, in: 0) + AlertTests.attr("placement", "first-baseline equal-spacing", at: across)
+            mount += AlertTests.elem("ui-vstack", legacyDown, in: 0) + AlertTests.attr("align", "trailing", at: legacyDown)
+            mount += AlertTests.attr("distribution", "fill-equally", at: legacyDown)
+            mount += AlertTests.elem("ui-hstack", legacyAcross, in: 0) + AlertTests.attr("align", "first-baseline", at: legacyAcross)
+            mount += AlertTests.attr("distribution", "equal-spacing", at: legacyAcross)
+            host.apply(mount)
+            let vertical = try require(host.node(down).item, "Missing vertical stack item.")
+            let horizontal = try require(host.node(across).item, "Missing horizontal stack item.")
+            try check(vertical.stack == LayoutStack(align: .end, distribution: .equal) && vertical.stack == host.node(legacyDown).item?.stack,
+                      "Packed and static vertical placement differ.")
+            try check(horizontal.stack == LayoutStack(vertical: false, align: .baseline, distribution: .spacing) && horizontal.stack == host.node(legacyAcross).item?.stack,
+                      "Packed and static horizontal placement differ.")
+            host.apply([0] + AlertTests.attr("visibility", "hidden", at: across) + AlertTests.attr("placement", "bottom equal-centering", at: across))
+            try check(horizontal.hidden && horizontal.stack == LayoutStack(vertical: false, align: .end, distribution: .centering),
+                      "A placement update did not reach both modes on the hidden stack.")
+            host.setAttr(host.node(across), "visibility", nil)
+            try check(!horizontal.hidden && horizontal.stack == LayoutStack(vertical: false, align: .end, distribution: .centering),
+                      "Revealing the stack reset its placement.")
+            host.setAttr(host.node(down), "placement", nil)
+            host.setAttr(host.node(across), "placement", nil)
+            try check(vertical.stack == LayoutStack() && horizontal.stack == LayoutStack(vertical: false, align: .center),
+                      "Removing placement did not restore the defaults for both axes.")
+        }
+    }
+
+    private static func invalidStackPlacement(_ word: String) throws {
+        try AlertTests.withHost { host in
+            host.apply([0] + AlertTests.elem("ui-vstack", 1, in: 0) + AlertTests.attr("placement", word, at: 1))
+        }
+    }
+
+    private static func hiddenStacksAreRetained() throws {
+        try AlertTests.withHost { host in
+            let outer: UInt32 = 1, inner: UInt32 = 2, field: UInt32 = 3, sibling: UInt32 = 4
+            var mount = [0] + AlertTests.elem("ui-vstack", outer, in: 0) + AlertTests.attr("visibility", "hidden", at: outer)
+            mount += AlertTests.elem("ui-hstack", inner, in: outer) + AlertTests.elem("ui-text-field", field, in: inner)
+            mount += AlertTests.elem("ui-box", sibling, in: 0)
+            host.apply(mount)
+            let stack = try require(host.node(outer).view, "Missing initially hidden stack.")
+            let nested = try require(host.node(inner).view, "Missing nested stack.")
+            let input = try require(host.node(field).view as? NSTextField, "Missing retained input.")
+            let item = try require(host.node(outer).item, "Missing hidden stack layout item.")
+            let box = try require(host.node(sibling).view, "Missing sibling.")
+            let compactY = box.frame.minY
+            try check(stack.isHidden && item.hidden && item.measure(300) == LayoutAnswer(),
+                      "An initially hidden stack contributes size when measured directly.")
+            try check(!nested.isHidden && input.isHiddenOrHasHiddenAncestor && input.superview === nested,
+                      "The hidden stack did not mount its content with independent local visibility.")
+            host.apply([0] + AlertTests.attr("visibility", "visible", at: outer))
+            try check(box.frame.minY > compactY && !input.isHiddenOrHasHiddenAncestor, "The stack did not rejoin layout.")
+            let lastFrame = stack.frame
+            host.apply([0] + AlertTests.attr("visibility", "hidden", at: outer) + AlertTests.attr("visibility", "hidden", at: inner)
+                + AlertTests.attr("value", "Updated while hidden", at: field))
+            try check(box.frame.minY == compactY && stack.frame == lastFrame, "Hiding did not collapse layout while retaining the frame.")
+            host.setAttr(host.node(outer), "visibility", nil)
+            host.syncWindows()
+            try check(!stack.isHidden && nested.isHidden && input.isHiddenOrHasHiddenAncestor, "Reveal overwrote a child's local visibility.")
+            host.setAttr(host.node(inner), "visibility", nil)
+            host.syncWindows()
+            try check(!input.isHiddenOrHasHiddenAncestor && host.node(field).view === input && input.stringValue == "Updated while hidden",
+                      "Removing visibility did not reveal the original, updated view.")
+        }
+    }
+
+    private static func stackHitsFollowVisiblePlacement() throws {
+        for (kind, count, mirrored) in [("ui-vstack", 32, false), ("ui-vstack", 33, false), ("ui-hstack", 41, false), ("ui-hstack", 41, true)] {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let ids = (0..<count).map { UInt32($0 + 2) }
+            var mount: [UInt8] = [0] + AlertTests.elem(kind, 1, in: 0)
+            for (name, value) in [("spacing", "2"), ("width", "fixed:520"), ("height", "fixed:520")] {
+                mount += AlertTests.attr(name, value, at: 1)
+            }
+            for id in ids {
+                mount += AlertTests.elem("ui-vstack", id, in: 1)
+                mount += AlertTests.attr("width", "fixed:10", at: id) + AlertTests.attr("height", "fixed:10", at: id)
+            }
+            host.apply(mount)
+            let stack = try require(host.node(1).view as? Stack, "Missing stack.")
+            let item = try require(host.node(1).item, "Missing stack layout item.")
+            let children = try ids.map { try require(host.node($0).view, "Missing hit target.") }
+            if mirrored { stack.userInterfaceLayoutDirection = .rightToLeft }
+            let size = LayoutFrame(width: 520, height: 520)
+            func verify() throws {
+                item.place(size, scale: 2, mirrored: mirrored, visit: Host.applyFrame)
+                for offset in 0..<520 {
+                    let along = CGFloat(offset) + 0.5
+                    let p = stack.orientation == .vertical ? NSPoint(x: 5, y: along) : NSPoint(x: along, y: 260)
+                    let expected = children.first { !$0.isHidden && $0.superview === stack && $0.frame.contains(p) } ?? stack
+                    try check(stack.hitTest(stack.convert(p, to: stack.superview)) === expected,
+                              "\(kind) with \(count) children missed at \(p).")
+                }
+            }
+            try verify()
+            let hidden = [ids[0], ids[16], ids[22], ids[23]]
+            host.apply([0] + hidden.flatMap { AlertTests.attr("visibility", "hidden", at: $0) })
+            try verify()
+            var move: [UInt8] = [4]
+            Wire.putU32(&move, ids.last!)
+            Wire.putU32(&move, ids[1])
+            host.apply([0] + move + AlertTests.remove(ids[5]))
+            try verify()
+            host.apply([0] + ids.filter { $0 != ids[5] }.flatMap { AlertTests.attr("visibility", "hidden", at: $0) })
+            try verify()
+            host.apply([0] + AlertTests.attr("visibility", "visible", at: ids[16]))
+            try verify()
+        }
+    }
+
+    private static func hiddenStackKeepsScrollOrigin() throws {
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        var mount = [0] + AlertTests.elem("ui-vstack", 1, in: 0) + AlertTests.elem("ui-scroll", 2, in: 1)
+        mount += AlertTests.attr("height", "fixed:100", at: 2) + AlertTests.attr("width", "fixed:220", at: 2)
+        mount += AlertTests.elem("ui-box", 3, in: 2) + AlertTests.attr("height", "fixed:600", at: 3)
+        host.apply(mount)
+        let scroll = try require(host.node(2).view as? ScrollBox, "Missing scroll view.")
+        let document = scroll.document
+        try check(scroll.scrollDocument(to: NSPoint(x: 0, y: 120)), "The document did not scroll.")
+        let origin = scroll.contentView.bounds.origin
+        host.apply([0] + AlertTests.attr("visibility", "hidden", at: 1))
+        host.primaryWindow.window.setContentSize(NSSize(width: 350, height: 300))
+        host.apply([0] + AlertTests.attr("visibility", "visible", at: 1))
+        try check(host.node(2).view === scroll && scroll.documentView === document && scroll.contentView.bounds.origin == origin,
+                  "The original scroller did not keep its clip origin on return.")
     }
 
     private static func stackReorderKeepsTheFieldBeingEdited() throws {
@@ -537,6 +682,7 @@ enum ElementKindTests {
         case ("ui-list", "sort"): "ascending:name"
         case ("ui-toolbar", "display"): "icon-only"
         case ("ui-hstack", "align"), ("ui-row", "align"), ("ui-outline-row", "align"): "top"
+        case ("ui-vstack", "visibility"), ("ui-hstack", "visibility"): "hidden"
         case ("ui-overlay", "vertical"): "top"
         case ("ui-overlay", "sized-by"): "foreground"
         case ("ui-surface", "pacing"): "display"
@@ -967,7 +1113,8 @@ enum ElementKindTests {
                                               ("distribution", "fill-equally")]
 
     private static func stack(_ name: String, _ orientation: NSUserInterfaceLayoutOrientation, model: Words = []) -> Fixture {
-        Fixture(name, Stack.self, layout: stackLayout, model: model) { host, node, view in
+        let visibility: Words = name == "vstack" || name == "hstack" ? [("visibility", "visible")] : []
+        return Fixture(name, Stack.self, layout: stackLayout + visibility, model: model) { host, node, view in
             let child = text(host, "Stack child", in: node)
             host.refresh(node)
             let rule = node.item?.stack

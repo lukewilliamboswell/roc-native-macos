@@ -4,6 +4,7 @@ import HostCore
 @MainActor
 class InputButton: NSButton {
     private var press: NSEvent?
+    private var pressInterrupted = false
     private var displayObserver: DisplayOptionsObserver?
 
     /// The colour of a checkbox or radio button that is on. AppKit draws the title of a tinted
@@ -60,14 +61,24 @@ class InputButton: NSButton {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let previous = press
-        press = event
-        defer { press = previous }
+        let previous = (press, pressInterrupted)
+        (press, pressInterrupted) = (event, false)
+        defer { (press, pressInterrupted) = previous }
         super.mouseDown(with: event)
     }
 
+    override func viewDidHide() {
+        super.viewDidHide()
+        if press != nil { pressInterrupted = true }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        !isHiddenOrHasHiddenAncestor && super.performKeyEquivalent(with: event)
+    }
+
     override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
-        sendTrackedAction(press, continuous: false) { super.sendAction(action, to: target) }
+        guard !pressInterrupted, !isHiddenOrHasHiddenAncestor else { return false }
+        return sendTrackedAction(press, continuous: false) { super.sendAction(action, to: target) }
     }
 }
 
@@ -97,7 +108,7 @@ final class ButtonKind: ElementHandler, ElementKind {
     func detach(_ n: Node) { detachControl(n) }
 
     @objc func pressed(_ sender: NSButton) {
-        guard let host else { return }
+        guard let host, !sender.isHiddenOrHasHiddenAncestor else { return }
         guard let n = host.byView[ObjectIdentifier(sender)] else { return }
         if n.attrs["submit"] != nil {
             host.submit(from: n)

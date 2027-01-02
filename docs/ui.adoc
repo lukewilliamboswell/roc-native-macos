@@ -435,8 +435,9 @@ the table gives a different default. Sizes are in points.
 |===
 | Props | Fields and defaults
 
-| `VStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading, distribution : Distribution ?? Gravity`, frame
-| `HStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center, distribution : Distribution ?? Gravity`, frame
+| `VStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : HorizontalAlign ?? Leading, distribution : Distribution ?? Gravity, visibility : StackVisibility ?? Visible`, frame
+| `HStackProps` | `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center, distribution : Distribution ?? Gravity, visibility : StackVisibility ?? Visible`, frame
+| `StackVisibility` | `[Visible, Hidden]`. See <<retained-stacks,Hide a stack without removing it>>.
 | `WrapAlign` | `[Leading, Center, Trailing]`
 | `LineAlign` | `[Top, Center, Bottom, FirstBaseline]`
 | `WrapProps` | `spacing_x : U32 ?? 8, spacing_y : U32 ?? 8, padding : Insets ?? Zero, align : WrapAlign ?? Leading, line_align : LineAlign ?? Top, width : Length ?? Fill`
@@ -562,6 +563,68 @@ padding. Every child stays mounted, so layout and memory scale with the full
 child list.
 The host keeps children in reading order for accessibility and keyboard
 navigation.
+
+[#retained-stacks]
+=== Hide a stack without removing it
+
+Put a Show Advanced Settings checkbox outside the stack it controls. In
+Signals, pass the changing props to `vstack_s` (or `hstack_s`):
+
+[source,roc]
+----
+Ui.vstack_s(show_advanced.map(|shown| Ui.VStackProps.{
+    visibility: if shown { Visible } else { Hidden },
+}), settings)
+----
+
+In TEA, pass the current value in the ordinary props:
+
+[source,roc]
+----
+Ui.vstack({ visibility: if model.show_advanced { Visible } else { Hidden } }, settings)
+----
+
+A hidden stack takes no space or gap among stack siblings, even when it
+has a fixed size or `Fill`. An enclosing box, grid track, row, split pane
+or window still keeps its own layout rules. The children stay mounted,
+including on an initially hidden stack. Hiding a parent does not change
+whether any nested stack is itself hidden.
+
+For an overview and detail, keep both stacks in stable positions and
+derive opposite visibility values from the same selection. If TEA siblings
+need keys, use `Tea.keyed` with stable keys, not keys derived from visibility:
+
+[source,roc]
+----
+Ui.vstack({ align: Fill, height: Fill }, [
+    Tea.keyed("overview", Ui.vstack({
+        height: Fill,
+        visibility: if model.in_detail { Hidden } else { Visible },
+    }, [Ui.scroll({ height: Fill }, results)])),
+    Tea.keyed("detail", Ui.vstack({
+        height: Fill,
+        visibility: if model.in_detail { Visible } else { Hidden },
+    }, detail)),
+])
+----
+
+Put the overview's scroll view *inside* the retained stack. If you hide
+only the document inside a shared scroller, it can shrink and clamp the
+offset. Returning from detail, cancelling it, or returning after a load
+failure keeps the overview's scroll position within its current bounds.
+
+Hidden controls aren't available to VoiceOver, Tab, pointer input or new
+drops. If focus was inside, it moves to the usual eligible successor or
+clears if none is available. Hiding ends editing normally; it does not
+keep a live field editor or unfinished input-method composition.
+Showing the stack does not take focus back, and a focus request while
+hidden is ignored rather than saved for later.
+
+Values, persistent selection and scroll state remain subject to ordinary
+updates and resizing. Subscriptions, timers, requests and accepted file
+drops keep running. Both sections cost memory even when one is hidden;
+omit the subtree (or use a conditional, disclosure or tab) to dispose of
+it, and gate expensive work separately if it should stop while hidden.
 
 [#drawing]
 == Drawing
