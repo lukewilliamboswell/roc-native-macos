@@ -608,7 +608,7 @@ private extension AudioService {
         guard let engine = running?.engine else { return }
         engine.stop()
         guard notice else { return }
-        nonisolated(unsafe) let sender = engine
+        nonisolated(unsafe) let sender: AnyObject = engine
         DispatchQueue.global().async {
             NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: sender)
         }

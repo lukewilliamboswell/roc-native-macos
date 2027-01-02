@@ -362,7 +362,7 @@ final class Pictures {
     private func work(_ key: Key, _ request: FileJob, _ file: PictureFile?, in range: FileRange? = nil,
                       _ make: @escaping @Sendable () -> PictureDecoder.Outcome) -> @Sendable () -> Void {
         let recording = Observe.current
-        return {
+        return { [self] in
             guard !request.isCancelled else { return }
             let start = recording?.now()
             let outcome = make()

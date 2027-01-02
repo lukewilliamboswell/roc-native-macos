@@ -116,7 +116,7 @@ final class WorkspaceService: ServiceHandler {
         observation?.step(.startWork)
         let pending = context.requests.claimWork()
         context.requests.holdPending(request)
-        jobs.add(FileJob(counting: work)) { job in
+        jobs.add(FileJob(counting: work)) { [self] job in
             let begun = observation?.begin()
             body(job) { [weak self] outcome in
                 // The work ends when macOS has answered.

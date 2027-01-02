@@ -220,7 +220,7 @@ final class QuickLookService: ServiceHandler {
         // One place in the app takes the panel from another.
         if let before { answerClosed(before.request) }
         let work = context.requests[id]?.work, claim = context.requests.claimWork()
-        finding.add(FileJob(counting: work)) { _ in
+        finding.add(FileJob(counting: work)) { [self] _ in
             let file = PreviewFile(entry)
             MainActorFIFO.shared.post { [weak self] in
                 work?.count(.mainWake)

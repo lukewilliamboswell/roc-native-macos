@@ -215,7 +215,7 @@ final class SurfacePicture {
         let job = PictureJob(), make = make, recording = Observe.current
         self.job = job
         PictureJobs.shared.begin(job)
-        PictureJobs.queue.async {
+        PictureJobs.queue.async { [self] in
             let start = recording?.now()
             let image = job.goes ? make(drawing, job) : nil
             if let start, case .some = image { recording?.record(.pictureDraw, from: start, arg: Int64(drawing.steps.count)) }

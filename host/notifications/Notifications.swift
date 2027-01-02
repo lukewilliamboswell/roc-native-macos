@@ -419,7 +419,7 @@ final class NotificationService: ServiceHandler {
         }
         context.requests.holdPending(request)
         let notifications = notifications, work = context.requests.claimWork(), postAnswer = context.postAnswer
-        notifications.inOrder { done in
+        notifications.inOrder { [self] done in
             Self.perform(kind, changes, notifications) { tag, body, outcome in
                 // Without its page this doesn't run, and the claim ends with it.
                 postAnswer { [weak self] in self?.answer(request, tag, body, outcome, claim) }

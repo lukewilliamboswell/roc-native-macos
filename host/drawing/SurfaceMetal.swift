@@ -1397,7 +1397,7 @@ final class MetalSurface {
             // frames appear, and AVTiming's record.
             let aimed = aim
             outlet.pending.insert(number)
-            show = {
+            show = { [self] in
                 image.show(after: commands) { @Sendable [weak self] arrival in
                     frame?.step(.presentedPosted)
                     MainActorFIFO.shared.post { [weak self] in

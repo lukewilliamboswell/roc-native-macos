@@ -352,7 +352,7 @@ final class PrintService: ServiceHandler {
         }
         let reading = FileJob(counting: work)
         asked.stop = { [preparing] in if preparing.cancel(reading) { done() } }
-        preparing.add(reading) { reading in
+        preparing.add(reading) { [self] reading in
             let document = (built.map { Self.contents(of: $0, for: reading) } ?? bytes).map { PrintDocument($0, for: reading) }
             MainActorFIFO.shared.post { [weak self] in
                 work?.count(.mainWake)

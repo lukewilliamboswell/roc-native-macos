@@ -10,6 +10,10 @@ enum FrameRecordsModelTests {
         Case("FrameRecordsModelTests.threadedCapture") { try threadedCapture() },
     ]
 
+    @MainActor private final class Delivery {
+        var delivered = false
+    }
+
     private struct Flight {
         var completion = FrameRecords.Completion()
         var surface = 0
@@ -190,18 +194,18 @@ enum FrameRecordsModelTests {
     private static func cross(_ recording: Observe, _ threadName: String, post: @escaping @Sendable () -> Void,
                               deliver: @escaping @MainActor @Sendable () -> Void) throws {
         let posted = DispatchSemaphore(value: 0)
-        var delivered = false
+        let delivery = Delivery()
         Thread {
             recording.registerThread(threadName)
             post()
             MainActorFIFO.shared.post {
                 deliver()
-                delivered = true
+                delivery.delivered = true
             }
             recording.threadExit()
             posted.signal()
         }.start()
         try check(posted.wait(timeout: .now() + 5) == .success, "The \(threadName) producer did not finish.")
-        try MainLoop.wait { delivered }
+        try MainLoop.wait { delivery.delivered }
     }
 }

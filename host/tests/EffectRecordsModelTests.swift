@@ -10,6 +10,11 @@ enum EffectRecordsModelTests {
         Case("EffectRecordsModelTests.threadedCapture") { try threadedCapture() },
     ]
 
+    @MainActor private final class Completion {
+        var delivered = false
+        var startedAsExpected = false
+    }
+
     private struct Flight {
         var records = EffectRecords()
         var rows: [ItfValue] = []
@@ -113,7 +118,7 @@ enum EffectRecordsModelTests {
 
         let posted = DispatchSemaphore(value: 0)
         let producerDone = DispatchGroup()
-        var delivered = false, startedAsExpected = false
+        let completion = Completion()
         producerDone.enter()
         Thread {
             recording.registerThread("capture-file")
@@ -121,7 +126,7 @@ enum EffectRecordsModelTests {
             let late = dropped.begin()?.finish(.ok)
             let result = accepted.begin()?.finish(.failed)
             MainActorHop.post {
-                startedAsExpected = neverStarted && late != nil
+                completion.startedAsExpected = neverStarted && late != nil
                 if let result { accepted.accept(result) }
                 let payload = Wire.serviceAnswer(tag: 13, [], handleCount: 0, last: true)
                 accepted.answered(.last(.failed), bytes: payload.count)
@@ -130,7 +135,7 @@ enum EffectRecordsModelTests {
                 let event = QueuedEvent(node: Wire.effectNode, handler: 0, payload: payload,
                                         service: ServiceDelivery(request: ServiceRequest(id: 2), .last(.failed), handles: [], timer: false))
                 tick.finishTurn(answer, engineDone: recording.now(), event: event, handles: false, answers: 1, bytes: 0, layout: false)
-                delivered = true
+                completion.delivered = true
             }
             recording.threadExit()
             posted.signal()
@@ -138,10 +143,10 @@ enum EffectRecordsModelTests {
         }.start()
         posted.wait()
         dropped.step(.cancelEffect, outcome: .cancelled)
-        try MainLoop.wait { delivered }
+        try MainLoop.wait { completion.delivered }
         producerDone.wait()
         tick.finish()
-        try check(startedAsExpected, "A cancelled request started, or one that ran did not.")
+        try check(completion.startedAsExpected, "A cancelled request started, or one that ran did not.")
         try check(recording.writer.stop() == .complete, "Effect capture did not finish.")
 
         let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)

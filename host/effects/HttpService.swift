@@ -95,7 +95,7 @@ final class HttpService: ServiceHandler {
             flight.freezing = job
             // URLSession reports only once it sends, and a copy can take long.
             if let progress, progress.slot.put(ProgressReport(.sending, done: 0, total: part.length)) == .first { hasProgress(id: id, task: nil) }
-            Self.freezing.add(job) { job in
+            Self.freezing.add(job) { [self] job in
                 let copy = TempFile.frozen(file, part.start, part.length, job)
                 MainActorFIFO.shared.post { [weak self] in
                     work?.count(.mainWake)

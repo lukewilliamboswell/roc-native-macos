@@ -847,7 +847,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         guard let graph, let id = graph.deviceID, id != graph.device?.id, id != asked else { return }
         asked = id
         let owner = ObjectIdentifier(graph)
-        GraphStart.run {
+        GraphStart.run { [self] in
             let device = OutputDevice(id)
             MainActorFIFO.shared.post { [weak self] in
                 guard let self, self.context.canTurn() else { return }
