@@ -884,8 +884,11 @@ TeaUi := [].{
 
 	EditingMode : Look.EditingMode
 
+	InlineEditExit : Look.InlineEditExit
+
 	EditableTextProps(msg) := {
 		on_commit : Str -> msg,
+		validation : [Unchecked, Validate({ invalid : Bool, on_exit : InlineEditExit -> msg })] ?? Unchecked,
 		label : Str ?? "",
 		editing : EditingMode ?? Editable,
 		style : TextStyle ?? Body,
@@ -901,21 +904,35 @@ TeaUi := [].{
 		squeeze : Squeeze ?? Standard,
 	}
 
-	## Inline editable label.
+	## Inline editable label. With `Validate`, every Return calls `on_commit`.
+	## A true `invalid` in the resulting view keeps the editor open. Leaving
+	## reports `Departed(draft)` and Escape reports `Cancelled` via `on_exit`.
 	editable_text : Str, EditableTextProps(msg) -> View(msg)
-	editable_text = |value, props|
+	editable_text = |value, props| {
+		attrs = [attr("value", value)]
+		listeners = [on_text("commit", props.on_commit)]
+		(checked_attrs, checked_listeners) = match props.validation {
+			Unchecked => (attrs, listeners)
+			Validate({ invalid, on_exit }) => (
+				attrs.append(attr("invalid", Look.bool_word(invalid))),
+				listeners
+					.append(on_text("edit-departure", |draft| on_exit(Departed(draft))))
+					.append(on_text("edit-cancel", |_| on_exit(Cancelled))),
+			)
+		}
 		elem(
 			"ui-editable-text",
-			[attr("value", value)]
+			checked_attrs
 				|> UiAttrs.add_set(attr, "label", props.label, "")
 				|> UiAttrs.add_set(attr, "editing", ListWords.editing_mode_word(props.editing), Look.usual.editing)
 				|> UiAttrs.add_set(attr, "color", Look.color_word(props.color), Look.usual.color)
 				|> UiAttrs.editable_text_static(attr, props),
 			[],
-			[on_text("commit", props.on_commit)],
+			checked_listeners,
 			Unnamed,
 			[],
 		)
+	}
 
 	Announcement : Look.Announcement
 	Politeness : Look.Politeness

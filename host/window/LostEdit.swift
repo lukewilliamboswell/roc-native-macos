@@ -137,7 +137,10 @@ extension Host {
     /// that leaves with `node`. The label of a row from a template has no
     /// engine id, and that of a tile out of sight has no view.
     func committedLabel(of event: QueuedEvent, under node: Node) -> Node? {
-        if node.name == "ui-editable-text", node.listeners["commit"]?.handler == event.handler { return node }
+        if node.name == "ui-editable-text",
+           node.listeners["commit"]?.handler == event.handler || node.listeners["edit-departure"]?.handler == event.handler {
+            return node
+        }
         for child in node.children where child.id == nil {
             if let label = committedLabel(of: event, under: child) { return label }
         }

@@ -624,6 +624,9 @@ Look := [].{
 	## Whether a label can be edited in place.
 	EditingMode : [Editable, Locked]
 
+	## How a validated inline edit ended without an accepted Return.
+	InlineEditExit : [Departed(Str), Cancelled]
+
 	# --- Text ---
 
 	## Text defaults to the system's `Body` style and `Label` colour. It shows

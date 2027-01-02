@@ -1044,7 +1044,7 @@ package final class Host: NSObject {
     /// open section only show something else. Not all of it has a turn as an action, so it
     /// takes back an answer to a quit here too.
     func noteEdit(_ type: String, at node: Node, in owner: WindowHost?) {
-        guard let owner, ["input", "change", "commit", "typing", "drop", "paste"].contains(type),
+        guard let owner, ["input", "change", "commit", "edit-departure", "typing", "drop", "paste"].contains(type),
               node.name != "ui-disclosure", node.attrs["tabs"] == nil else { return }
         if owner.sheetID != nil { owner.wasEdited = true }
         lifecycle.changed((owner.sheetOwner ?? owner).windowID)
@@ -1055,7 +1055,7 @@ package final class Host: NSObject {
     /// nearest node at or above that element with an engine id.
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false, size: (UInt32, UInt32) = (0, 0),
                   input: InputSource = .native, textInput: TextInput? = nil, edit: ControlEdit? = nil,
-                  event kind: EventKind = .action, order: EventOrder = .immediate) {
+                  recordsEdit: Bool = true, event kind: EventKind = .action, order: EventOrder = .immediate) {
         if !lostEdits.isEmpty, answersLostEdit(type, at: target, text: text) { return }
         if target.id == nil, drivenQuitAlert?.answers(target) == true { return }
         guard let owner = window(of: target) else {
@@ -1069,7 +1069,7 @@ package final class Host: NSObject {
         while let node = cursor, window(of: node) === owner {
             if let listener = node.listeners[type] {
                 guard let id = route(node) else { return ignore(type, .elementLeft, in: owner) }
-                noteEdit(type, at: node, in: owner)
+                if recordsEdit { noteEdit(type, at: node, in: owner) }
                 let payload: [UInt8]
                 switch listener.kind {
                 case 10: payload = [0, 0]  // Click: no modifiers, not a link

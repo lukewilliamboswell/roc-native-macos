@@ -140,7 +140,7 @@ extension Host {
     // MARK: Keys behind a gesture
 
     func holdsKeys(of owner: WindowHost) -> Bool {
-        canTurn() && (owner.keptKeys > 0 || turnQueue.holds(ObjectIdentifier(owner)))
+        canTurn() && (owner.keptKeys > 0 || owner.pendingInlineReturns > 0 || turnQueue.holds(ObjectIdentifier(owner)))
     }
 
     /// The one answer to which window gets a key or a command, now that all before

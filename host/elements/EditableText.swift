@@ -15,6 +15,8 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
     private weak var node: Node?
     private(set) weak var list: ListBox?
     private var baseline: String?
+    private(set) var editNumber = 0
+    private var returnAttempt: ReturnAttempt?
     /// Whether the last edit was in a row of a list.
     private(set) var editedInRow = false
     private(set) var moving = false
@@ -24,6 +26,16 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
     var ground: NSColor? { didSet { showGround() } }
     /// The person has gone on, and the edit ends when what is before that has run.
     var endsInOrder = false
+
+    @MainActor private final class ReturnAttempt {
+        enum State { case waiting, delivering, rejected, accepted }
+        let draft: String
+        var state = State.waiting
+
+        init(_ draft: String) { self.draft = draft }
+
+        func covers(_ text: String) -> Bool { draft.utf8.elementsEqual(text.utf8) }
+    }
 
     struct DraftSnapshot {
         let text: String
@@ -186,6 +198,7 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
         self.list = list
         editedInRow = LostEdit.isInRow(node)
         baseline = value
+        editNumber += 1
         host?.openEditors.append(self)
         isEditable = true
         isSelectable = true
@@ -234,7 +247,8 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
     /// The page removes the label, so no handler can take the text.
     func leave() {
         if let baseline, let draft = editor.map({ DraftSnapshot($0) }) ?? held, !draft.text.utf8.elementsEqual(baseline.utf8) {
-            host?.lostEdit(draft, inRow: editedInRow, from: window, at: node)
+            let heard = returnAttempt.map { $0.state == .delivering && $0.covers(draft.text) } == true
+            if !heard { host?.lostEdit(draft, inRow: editedInRow, from: window, at: node) }
         }
         end(cancelled: true)
     }
@@ -245,7 +259,9 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
         endsInOrder = false
         guard let baseline else { return }
         let activeEditor = editor
+        if validates, !cancelled { host?.commitComposedText(in: activeEditor) }
         let draft = activeEditor?.string ?? stringValue
+        let attempt = returnAttempt
         let list = self.list
         let advance = tab.flatMap { list?.tabAfterEdit(self, direction: $0) }
         let window = self.window
@@ -254,19 +270,21 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
         _ = abortEditing()
         restoreLabel()
         if wasFocused { window?.makeFirstResponder(list?.table ?? (keyboardFocusable ? self : nil)) }
-        complete(draft, baseline: baseline, cancelled: cancelled, advance: advance)
+        if !cancelled { depart(draft, baseline: baseline, attempt: attempt, advance: advance) }
     }
 
     func controlTextDidEndEditing(_ note: Notification) {
         guard !moving, let baseline else { return }
         let draft = stringValue
+        let attempt = returnAttempt
         restoreLabel()
-        complete(draft, baseline: baseline, cancelled: false, advance: nil)
+        depart(draft, baseline: baseline, attempt: attempt, advance: nil)
     }
 
     private func restoreLabel() {
         baseline = nil
         endsInOrder = false
+        returnAttempt = nil
         host?.openEditors.removeAll { $0 === self }
         list?.endedEdit(self)
         list = nil
@@ -276,21 +294,93 @@ final class EditableLabel: Label, NSTextFieldDelegate, EditorTinted, TypedField 
         stringValue = value
     }
 
-    private func complete(_ draft: String, baseline: String, cancelled: Bool,
-                          advance: (@MainActor @Sendable () -> Void)?) {
-        guard !cancelled, let host, let node else { return }
+    var validates: Bool { node?.listeners["edit-departure"] != nil }
+
+    private func submit(_ draft: String) {
+        guard let baseline, let host, let node, let owner = host.window(for: window), host.canTurn() else { return }
+        let changed = !draft.utf8.elementsEqual(baseline.utf8)
+        let attempt = ReturnAttempt(draft)
+        returnAttempt = attempt
+        owner.pendingInlineReturns += 1
+        // Run validation outside the delegate callback. The handler may reorder
+        // or remove this view. The batch has applied before we read its answer.
+        host.afterInput(at: node) { [weak host, weak node, weak self, weak owner] in
+            defer { owner?.pendingInlineReturns -= 1 }
+            guard let host, let node, host.route(node) != nil else {
+                attempt.state = .rejected
+                return
+            }
+            attempt.state = .delivering
+            host.dispatch("commit", at: node, text: draft, recordsEdit: changed, event: .passing)
+            let accepted = host.route(node) == nil || node.attrs["invalid"] != "true"
+            attempt.state = accepted ? .accepted : .rejected
+            guard let self, self.returnAttempt === attempt else { return }
+            self.returnAttempt = nil
+            if accepted { self.end(cancelled: true) }
+        }
+    }
+
+    private func cancel() {
+        if validates, let host, let node {
+            host.dispatch("edit-cancel", at: node, event: .passing, order: .nextTurn)
+        }
+        end(cancelled: true)
+    }
+
+    private func depart(_ draft: String, baseline: String, attempt: ReturnAttempt?,
+                        advance: (@MainActor @Sendable () -> Void)?) {
+        guard let host, let node else { return }
         let changed = !draft.utf8.elementsEqual(baseline.utf8)
         // A commit can move or delete this cell. Leave AppKit's delegate or
         // layout callback before its turn runs.
-        if changed { host.dispatch("commit", at: node, text: draft, order: .nextTurn) }
+        if validates {
+            if let attempt, attempt.state == .waiting || attempt.state == .delivering {
+                // Focus may leave before the answer, including in the Return
+                // handler's own batch. Wait for its answer before reporting.
+                let window = self.window, inRow = editedInRow
+                host.afterInput(at: node) { [weak host, weak window] in
+                    guard let host, attempt.state != .accepted || !attempt.covers(draft) else { return }
+                    if host.route(node) != nil {
+                        host.dispatch("edit-departure", at: node, text: draft, recordsEdit: changed, event: .passing, order: .nextTurn)
+                    } else if changed {
+                        host.lostEdit(.init(finished: draft), inRow: inRow, from: window)
+                        host.sync()
+                    }
+                }
+            } else {
+                host.dispatch("edit-departure", at: node, text: draft, recordsEdit: changed, event: .passing, order: .nextTurn)
+            }
+        } else if changed {
+            host.dispatch("commit", at: node, text: draft, order: .nextTurn)
+        }
         if let advance { host.afterInput(at: node, advance) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard editing, !textView.hasMarkedText() else { return false }
+        guard editing else { return false }
+        let marked = textView.hasMarkedText()
+        if validates, marked || (window as? HostWindow)?.composingKey == true {
+            // The input context gets the key before the delegate. If it sends
+            // an exit command instead, resolve only the composition, not the
+            // rename. AppKit's default command would end the entire edit.
+            switch command {
+            case #selector(NSResponder.cancelOperation(_:)):
+                if marked {
+                    textView.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: textView.markedRange())
+                    textView.inputContext?.discardMarkedText()
+                }
+                return true
+            case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+                if marked { host?.commitComposedText(in: textView) }
+                return true
+            default: return false
+            }
+        }
+        guard !marked else { return false }
         switch command {
-        case #selector(NSResponder.cancelOperation(_:)): end(cancelled: true)
-        case #selector(NSResponder.insertNewline(_:)): end()
+        case #selector(NSResponder.cancelOperation(_:)): cancel()
+        case #selector(NSResponder.insertNewline(_:)):
+            if validates { submit(textView.string) } else { end() }
         case #selector(NSResponder.insertTab(_:)):
             guard list != nil else { return false }
             end(tab: 1)
@@ -339,7 +429,10 @@ extension Host {
             }
             // What the person typed in it waits, so the end of the edit does too.
             field.endsInOrder = true
-            turnQueue.place(QueuedEvent(InputStep { [weak field] in field?.end() }, in: ObjectIdentifier(owner)))
+            let edit = field.editNumber
+            turnQueue.place(QueuedEvent(InputStep { [weak field] in
+                if let field, field.editNumber == edit { field.end() }
+            }, in: ObjectIdentifier(owner)))
         }
         for owner in windows where endsEdits(in: owner) {
             for control in owner.typedIn where !control.isTelling {

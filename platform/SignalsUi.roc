@@ -1438,9 +1438,12 @@ SignalsUi := [].{
 	## Whether a label can be edited in place.
 	EditingMode : Look.EditingMode
 
+	InlineEditExit : Look.InlineEditExit
+
 	## A label with the same style and sizing options as ordinary list text.
 	EditableTextProps(ctx) := {
 		on_commit : HandlerOf(ctx, Str),
+		validation : [Unchecked, Validate({ invalid : Signal(ctx, Bool), on_exit : HandlerOf(ctx, InlineEditExit) })] ?? Unchecked,
 		label : Signal(ctx, Str) ?? Signals.const(""),
 		editing : Signal(ctx, EditingMode) ?? Signals.const(Editable),
 		style : TextStyle ?? Body,
@@ -1460,19 +1463,32 @@ SignalsUi := [].{
 	## In a list, press Return on the selected row. Return, Tab or leaving
 	## the field sends the changed text once. Escape discards the draft.
 	## The label then shows the app's value, even if it refused the edit.
+	## With `Validate`, `on_commit` gets every Return. If `invalid` is true
+	## after its turn, editing continues. Leaving reports `Departed(draft)`
+	## instead of committing; Escape reports `Cancelled`.
 	## `background` is behind the text only during an edit. A `tint` is the colour of the
 	## caret and, in a pale form, of the selected text.
 	editable_text : Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)
-	editable_text = |value, props|
+	editable_text = |value, props| {
+		base = [Signals.attr_s("value", value), Signals.on("commit", props.on_commit)]
+		attrs = match props.validation {
+			Unchecked => base
+			Validate({ invalid, on_exit }) => base.concat([
+				Signals.attr_s("invalid", invalid.map(Look.bool_word)),
+				Signals.on("edit-departure", on_exit.from_payload_by(Signals.const({}), |_, draft| Departed(draft))),
+				Signals.on("edit-cancel", on_exit.from_payload_by(Signals.const({}), |_, _| Cancelled)),
+			])
+		}
 		Signals.element(
 			"ui-editable-text",
-			[Signals.attr_s("value", value), Signals.on("commit", props.on_commit)]
+			attrs
 				|> add_set_s("label", props.label, "")
 				|> add_set_s("editing", props.editing.map(ListWords.editing_mode_word), Look.usual.editing)
 				|> add_set_s("color", props.color.map(Look.color_word), Look.usual.color)
 				|> UiAttrs.editable_text_static(Signals.attr, props),
 			[],
 		)
+	}
 
 	## Text whose look follows a signal:
 	## `SignalsUi.text_s(total, over.map(|o| if (o) { color: Red } else {}))`.

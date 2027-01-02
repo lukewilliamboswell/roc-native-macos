@@ -480,7 +480,7 @@ the table gives a different default. Sizes are in points.
 | `RowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Signals.const(Item)`, `selected : Signal(ctx, RowSelection)` and `on_select : Handler(ctx)` (both required), `on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored`, `spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
 | `FontProps(ctx)` | `design : Signal(ctx, Design) ?? Signals.const(Inherited)`
 | `EditingMode` | `[Editable, Locked]`
-| `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `label : Signal(ctx, Str) ?? Signals.const(""), editing : Signal(ctx, EditingMode) ?? Signals.const(Editable), style : TextStyle ?? Body, color : Signal(ctx, Color) ?? Signals.const(Label), background : Color ?? TextBackground, tint : Tint ?? Standard, substitutions : Substitutions ?? Automatic, design : Design ?? Inherited, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
+| `EditableTextProps(ctx)` | `on_commit : HandlerOf(ctx, Str)` (required), `validation : [Unchecked, Validate({ invalid : Signal(ctx, Bool), on_exit : HandlerOf(ctx, InlineEditExit) })] ?? Unchecked`, `label : Signal(ctx, Str) ?? Signals.const(""), editing : Signal(ctx, EditingMode) ?? Signals.const(Editable), style : TextStyle ?? Body, color : Signal(ctx, Color) ?? Signals.const(Label), background : Color ?? TextBackground, tint : Tint ?? Standard, substitutions : Substitutions ?? Automatic, design : Design ?? Inherited, digits : Digits ?? Standard, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural, width : Length ?? Fill, squeeze : Squeeze ?? Standard`
 | `TextProps` | `label : Str ?? "", style : TextStyle ?? Body, size : FontSize ?? Standard, weight : Weight ?? Standard, design : Design ?? Inherited, digits : Digits ?? Standard, font : TextFont ?? SystemFont, color : Color ?? Label, overflow : TextOverflow ?? TruncateTail, align : TextAlign ?? Natural`, frame
 | `ButtonProps(ctx)` | `on_press : HandlerOf(ctx, Look.Click)` (required), `enabled : Signal(ctx, Bool) ?? Signals.const(Bool.True), bezel : Bezel ?? Push, role : ButtonRole ?? Normal, tint : Tint ?? Standard, icon : Icon ?? NoIcon, title_display : TitleDisplay ?? Visible, size : ControlSize ?? Regular`, frame, `focus_name : FocusName(ctx) ?? Unnamed`
 | `LinkProps(ctx)` | `on_press : HandlerOf(ctx, Look.Click)` (required), `enabled : Signal(ctx, Bool) ?? Signals.const(Bool.True), tint : Tint ?? Standard, size : ControlSize ?? Regular, width : Length ?? Auto, squeeze : Squeeze ?? Standard, focus_name : FocusName(ctx) ?? Unnamed`
@@ -1610,7 +1610,8 @@ endif::[]
 | `split` (`on_collapse`) | `collapse` | the requested `SplitCollapse` after a user hides or restores a pane
 | `button` (`on_press`) | `click` | a `Look.Click`
 | `text_field, text_area` (`on_input`) | `input` | the whole text on each committed edit
-| `editable_text` (`on_commit`) | `commit` | the full changed text once the edit ends
+| `editable_text` (`on_commit`) | `commit` | the full changed text once the edit ends with `Unchecked`, or every Return attempt with `Validate`
+| `editable_text` (`on_exit` in `Validate`) | `edit-departure`, `edit-cancel` | `Departed(draft)` when leaving the editor without an accepted Return, or `Cancelled` on Escape
 | `caret_field` (`on_edit`) | `edit` | the whole text and selection after typing, deleting, pasting, dropping, undoing or committing composed text
 | `caret_field` (`on_select`) | `select` | a selection change without a text edit
 | `secure_field, search_field, toolbar_search, combo_box` (`on_input`) | `input` | the full text after an edit, including `""` when cleared or the chosen suggestion
@@ -2791,7 +2792,7 @@ the label. Return on the
 selected row opens its first editable label. A double-click still
 activates the row. A `Locked` label stays read-only.
 
-Return, Tab and leaving the editor send `on_commit` once if the text
+With the default `Unchecked` validation, Return, Tab and leaving the editor send `on_commit` once if the text
 changed. Escape discards the draft. While an input method has marked
 text, it handles Return, Escape and Tab first. In a list, Tab and
 Shift-Tab move between editable cells in display order, skipping locked
@@ -2816,6 +2817,36 @@ point and the undo steps stay when it changes during an edit.
 With the colour of what the label lies on, or with `Clear`, the edit goes on in place,
 without a box around the text. A label that is not
 edited has no background.
+
+==== Validate a rename
+
+Set `validation: Validate({ invalid, on_exit })` when an app should let a
+person correct a refused rename in place. For Signals, `invalid` is a
+`Signal(ctx, Bool)` and `on_exit` is a `HandlerOf(ctx, InlineEditExit)`.
+For Tea, use the model's `Bool` and an `InlineEditExit -> msg` function.
+
+* Return sends `on_commit` with the full draft, even if it hasn't changed
+  since the last attempt. Set `invalid` in that handler's turn. If it is true,
+  the editor stays open with its text, selection and undo history intact;
+  otherwise it closes and shows the app's `value`.
+* Tab, Shift-Tab and other departures close the editor and report
+  `Departed(draft)` through `on_exit`, not `on_commit`. They move on even
+  with an invalid draft. The handler can accept the draft or keep it in
+  `value` to show and resume later without changing the saved name.
+  If a Return handler refuses the draft but locks or moves focus away from
+  the label, the departure still reports the draft.
+* Escape closes the editor and reports `Cancelled` through `on_exit`.
+  Restore the saved name as `value` and clear any error. An accepted Return
+  does not send an exit event.
+
+Keep the saved name separate from the displayed value if they can differ.
+For example, after a refused rename, show a nearby `status_text` such as
+“Enter a different name.” It makes the error visible and announces it
+without moving focus. Clear it on success or cancellation. Keep the editor
+mounted while offering correction. Removing the label or its row in the
+Return handler consumes that draft: there is no editor left to keep open and
+no second event for text already delivered to the handler. Removal before
+the app hears the draft still uses xref:ui.adoc#lost-text[draft recovery].
 
 [#lost-text]
 === Text in a control that the app removes

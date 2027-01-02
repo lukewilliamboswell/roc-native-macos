@@ -27,7 +27,7 @@ final class HostWindow: NSWindow {
     override var isMainWindow: Bool { pictured?.isMain ?? super.isMainWindow }
 
     private var hasMarkedText: Bool { (firstResponder as? NSTextView)?.hasMarkedText() == true }
-    private var composingKey: Bool { dispatchingKey?.composing == true || hasMarkedText }
+    var composingKey: Bool { dispatchingKey?.composing == true || hasMarkedText }
 
     // The View menu changes AppKit's chrome without an engine mutation.
     // Recompute the native frame limits before the next user resize.
@@ -76,11 +76,13 @@ final class HostWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if composingKey { return false }
-        // A populated search field gets Escape to clear its query before
-        // a Cancel button can claim the key as an equivalent.
+        // A search or inline draft gets Escape before a Cancel button can
+        // claim the key as an equivalent.
         if event.keyCode == 53, Menus.keyFlags(event.modifierFlags) == 0,
-           let editor = firstResponder as? NSTextView, editor.isFieldEditor,
-           editor.delegate is NSSearchField, !editor.string.isEmpty { return false }
+           let editor = firstResponder as? NSTextView, editor.isFieldEditor {
+            if editor.delegate is NSSearchField, !editor.string.isEmpty { return false }
+            if let label = focusResponder as? EditableLabel, label.validates { return false }
+        }
         if super.performKeyEquivalent(with: event) { return true }
         guard let sheetCancel else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])

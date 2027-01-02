@@ -15,6 +15,7 @@ enum WaitingInputTests {
         Case("WaitingInputTests.keyOfAWindowThatClosed") { try keyOfAWindowThatClosed() },
         Case("WaitingInputTests.keyBeforeAnAlertThatThePersonUses") { try withWorld { try $0.useAnAlert() } },
         Case("WaitingInputTests.keyThatRemovesAnOpenLabel") { try withWorld { try $0.removeAnOpenLabel() } },
+        Case("WaitingInputTests.keysAfterInlineValidation") { try withWorld { try $0.validateAnOpenLabel() } },
         Case("WaitingInputTests.partsThatTakeTheFocusInAList") { try compareFocus(in: .list) },
         Case("WaitingInputTests.partsThatTakeTheFocusInAnOutline") { try compareFocus(in: .outline) },
         Case("WaitingInputTests.partsThatTakeTheFocusInTiles") { try compareFocus(in: .tiles) },
@@ -741,6 +742,35 @@ enum WaitingInputTests {
             try check(host.lostEdits.first?.draft.text == "AxBC", "The dictated text is lost.")
         }
 
+        /// Both Returns and the letter between them arrive before input is
+        /// released. The second Return must see the letter in the editor.
+        func validateAnOpenLabel() throws {
+            try begin(late: true)
+            let node = id(Text.label)
+            let field = try require(host.node(node).view as? EditableLabel, "Missing inline field.")
+            host.apply([0] + listen("edit-departure", 13, at: node))
+            let editor = try edit(.label)
+            editor.selectedRange = NSRange(location: 3, length: 0)
+            let list = try require(host.node(id(List.first)).view as? ListBox, "Missing the list that waits.")
+            let wait = try require(host.keepPlace(of: list, {}), "Input did not wait.")
+            defer {
+                load(List.allCases)
+                if wait.waits { host.release(wait) }
+            }
+            try key("\r", 36)
+            try check(wait.waits, "The wait ended after the first Return.")
+            try key("x")
+            try check(wait.waits, "The wait ended after the letter.")
+            try key("\r", 36)
+            try check(wait.waits, "The wait ended after the second Return.")
+            try check(heard[0]?.isEmpty != false, "An event overtook the wait.")
+            load(List.allCases)
+            host.release(wait)
+            try settle()
+            try check(heard[0] == ["commit \(node) ABC", "commit \(node) ABCx"], "Unexpected turns: \(heard[0] ?? []).")
+            try check(field.editor == nil && field.stringValue == "ABCx", "The accepted edit did not close.")
+        }
+
         /// Close what the steps opened.
         func clear() throws {
             for id in [Self.sheet] + Self.alerts where host.nodes[id] != nil { host.apply([0] + AlertTests.remove(id)) }
@@ -837,7 +867,12 @@ enum WaitingInputTests {
             let name = [1: "select", 2: "activate", 3: "deselect", 4: "click", 8: "input", 9: "backspace", 10: "tokens", 11: "typing", 12: "commit"][event.handler] ?? "handler \(event.handler)"
             heard[window, default: []].append("\(name) \(node) \(payload)")
             switch event.handler {
-            case 12: return [0] + AlertTests.attr("value", payload, at: node)
+            case 12:
+                if host.nodes[node]?.listeners["edit-departure"] != nil {
+                    if payload == "ABC" { return [0] + AlertTests.attr("invalid", "true", at: node) }
+                    return [0] + AlertTests.attr("invalid", "false", at: node) + AlertTests.attr("value", payload, at: node)
+                }
+                return [0] + AlertTests.attr("value", payload, at: node)
             case 10: return [0] + AlertTests.attr("tokens", payload, at: node)
             case 8:
                 guard payload.contains("1") else { return [0] + AlertTests.attr("value", payload, at: node) }

@@ -79,6 +79,9 @@ main = Signals.program_store(
 		"popover-background" => popover_background()
 		"list-fill" => list_fill()
 		"list-edit" => list_edit()
+		"inline-validation" => inline_validation(Standalone)
+		"inline-validation-list" => inline_validation(InList)
+		"inline-validation-sheet" => inline_validation(InSheet)
 		"sorted-edit" => sorted_edit()
 		"lost-edit" => lost_edit()
 		"outline" => outline_gallery(Bool.False)
@@ -2177,6 +2180,104 @@ list_edit = ||
 				Ui.shortcut([Ui.command_key("l")], { on_key: state.update(|s| { ..s, present: Bool.False }) }),
 			],
 		),
+	)
+
+## Rename in place. A refused draft is visible but is not the saved name.
+inline_validation : [Standalone, InList, InSheet] -> Elem(Signals.StoreRoot(_))
+inline_validation = |placement|
+	Signals.state(
+		{ saved: "Ada", shown: "Ada", problem: "", returns: 0.U64, departures: 0.U64, cancels: 0.U64, present: Bool.True, locked: Bool.False, sheet_open: Bool.True },
+		|state| {
+			apply = |s, draft| {
+				if draft.trim().is_empty() or draft.starts_with("/") {
+					{ ..s, shown: draft, problem: "Enter a name that does not start with a slash." }
+				} else {
+					{ ..s, saved: draft, shown: draft, problem: "", present: draft != "Archive" }
+				}
+			}
+			name = Ui.editable_text(
+				state.signal().map(|s| s.shown),
+				{
+					label: "Name",
+					substitutions: Off,
+					editing: state.signal().map(|s| if (s.locked) Locked else Editable),
+					on_commit: state.set_value(
+						|s, draft| {
+							next = { ..s, returns: s.returns + 1 }
+							# Exercise a refused Return whose handler locks the label without retaining the draft.
+							if draft == "/lock" {
+								{ ..next, locked: Bool.True, problem: "This name was locked." }
+							} else {
+								apply(next, draft)
+							}
+						},
+					),
+					validation: Validate({
+						invalid: state.signal().map(|s| !s.problem.is_empty()),
+						on_exit: state.set_value(
+							|s, exit| match exit {
+								Departed(draft) => apply({ ..s, departures: s.departures + 1 }, draft)
+								Cancelled => { ..s, shown: s.saved, problem: "", cancels: s.cancels + 1 }
+							},
+						),
+					}),
+				},
+			)
+			content = if placement == InList {
+				Ui.list(
+					{
+						label: "Names",
+						columns: Columns([{ key: "name", heading: "Name", width: Points(140) }, { key: "role", heading: "Role", width: Points(140) }]),
+						width: Fixed(340),
+						height: Fixed(120),
+					},
+					Signals.when(
+						state.signal().map(|s| s.present),
+						|| Ui.row(
+							{ selected: Signals.const(Selected), on_select: Signals.does([]) },
+							[name, Ui.editable_text("Writer", { on_commit: Signals.handle(|_| []) })],
+						),
+						|| Ui.empty(),
+					),
+				)
+			} else {
+				name
+			}
+			rename = Ui.vstack(
+				{ spacing: 8, padding: All(20), width: AtLeast(360) },
+				[
+					Ui.text_field("", { label: "Before", on_input: Signals.does([]) }),
+					content,
+					Ui.status_text(state.signal().map(|s| s.problem), { text: { style: Caption1 } }),
+					Ui.text(state.signal().map(|s| "Saved: ${s.saved}"), {}),
+					Ui.text(state.signal().map(|s| "Return ${s.returns.to_str()} · Departure ${s.departures.to_str()} · Cancel ${s.cancels.to_str()}"), {}),
+					Ui.text_field("", { label: "After", on_input: Signals.does([]) }),
+					Ui.button("Save", { role: Default, on_press: state.update(|s| { ..s, saved: "Window saved" }) }),
+					Ui.button("Close", { role: Cancel, on_press: state.update(|s| { ..s, saved: "Window cancelled" }) }),
+				],
+			)
+			if placement == InSheet {
+				Ui.window(
+					{},
+					Ui.vstack(
+						{},
+						[
+							Ui.text("Names", {}),
+							Ui.sheet(
+								{
+									label: "Rename",
+									presentation: state.signal().map(|s| if (s.sheet_open) Presented else Dismissed),
+									on_cancel: state.set_value(|s, _| { ..s, sheet_open: Bool.False }),
+								},
+								rename,
+							),
+						],
+					),
+				)
+			} else {
+				rename
+			}
+		},
 	)
 
 ## The table is sorted by the length of the text that its cells edit, so a

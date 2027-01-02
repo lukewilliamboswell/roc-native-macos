@@ -51,6 +51,9 @@ final class WindowHost {
     /// The keys and commands that wait behind a gesture here, in their order.
     var pendingKeys: [PendingKey] = []
     var keptKeys: Int { pendingKeys.count }
+    /// Return has asked the app whether to finish an inline edit. Later keys
+    /// wait for that answer before AppKit chooses their responder.
+    var pendingInlineReturns = 0
     /// What the person typed for controls that have gone since, until a sheet shows it.
     var missedKeys: [MissedKeys] = []
     /// The presses that wait there, in the window itself and in its popovers.

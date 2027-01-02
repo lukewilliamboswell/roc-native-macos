@@ -432,6 +432,11 @@ UiParity := [].{
 			|| TeaUi.editable_text("Title", { on_commit: |_| Noop, style: Headline, design: Rounded, color: Label, align: Center, substitutions: Off, width: Fill, squeeze: Resist }),
 			|| SigUi.editable_text("Title", { on_commit: Signals.handle(|_| []), style: Headline, design: Rounded, color: Signals.const(Label), align: Center, substitutions: Off, width: Fill, squeeze: Resist }),
 		),
+		case(
+			"editable_text validation",
+			|| TeaUi.editable_text("Title", { on_commit: |_| Noop, validation: Validate({ invalid: Bool.True, on_exit: |_| Noop }) }),
+			|| SigUi.editable_text("Title", { on_commit: Signals.handle(|_| []), validation: Validate({ invalid: Signals.const(Bool.True), on_exit: Signals.handle(|_| []) }) }),
+		),
 		case("status_text default", || TeaUi.status_text("Saved", {}), || SigUi.status_text("Saved", {})),
 		case(
 			"status_text customized",
