@@ -641,6 +641,10 @@ apply to the system font.
 `text-align`::
 `natural, leading, center, trailing, justified`. AppKit: `NSTextField.alignment`.
 
+`selectable` (`ui-text`)::
+`selectable_text` emits the fixed attribute `true` to enable read-only text
+selection. `text` and `text_s` omit it.
+
 `color`, `fill`::
 `label, secondary-label`, … `clear`, or `adaptive:RRGGBB:RRGGBB`. AppKit: `NSColor.labelColor, .secondaryLabelColor`, `.controlAccentColor, .systemRed`, …; `adaptive` is `NSColor(name:dynamicProvider:)` choosing between two sRGB colours by `bestMatch(from: [.aqua, .darkAqua])`.
 

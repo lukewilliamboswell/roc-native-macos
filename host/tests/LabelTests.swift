@@ -166,6 +166,42 @@ enum LabelTests {
             let same = laidOut { label.show(text) }
             try check(same == 0, "An equal text laid out \(same) characters.")
         },
+        Case("LabelTests.focusedSelectableLabelStillMeasuresInParts") {
+            let wasInstalled = LayoutCounts.installed
+            defer { if !wasInstalled { LayoutCounts.remove() } }
+            LayoutCounts.install()
+            try AlertTests.withHost(deferredWindow: false) { host in
+                let source = (0..<170).map { "\(latin) \($0)" }.joined(separator: "\n")
+                var batch = [UInt8(0)] + AlertTests.elem("ui-text", 1, in: 0)
+                batch += AlertTests.attr("width", "fixed:170", at: 1)
+                batch += AlertTests.attr("overflow", "wrap:3", at: 1)
+                batch += AlertTests.attr("selectable", "true", at: 1)
+                batch += AlertTests.text(source, 2, in: 1)
+                host.apply(batch)
+                let owner = host.primaryWindow, window = owner.window
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                let node = host.node(1)
+                let label = try require(node.view as? Label, "The label did not mount.")
+                try check(owner.focus(node), "The label took no focus.")
+                let editor = try require(label.currentEditor() as? NSTextView, "The label has no field editor.")
+                try check(window.firstResponder === editor && !editor.isEditable, "The read-only editor is not active.")
+
+                let start = owner.work.textLayout
+                label.prepareWrapping(width: 247)
+                let size = label.intrinsicContentSize
+                let laidOut = owner.work.textLayout - start
+                try check(laidOut > 0 && laidOut < 200, "Measuring three focused lines laid out \(laidOut) characters.")
+                let measured = owner.work.textLayout
+                try check(label.intrinsicContentSize == size && owner.work.textLayout == measured,
+                          "The focused label did not reuse its paragraph measurement.")
+                try check(label.show("Short"), "The focused label ignored a text change.")
+                let short = label.intrinsicContentSize
+                try check(short.height < size.height, "The focused label measured its old text after a change.")
+                try check(window.makeFirstResponder(nil) && label.currentEditor() == nil, "The field editor did not end.")
+                try check(label.intrinsicContentSize == short, "Losing focus changed the measurement of the new text.")
+            }
+        },
         Case("LabelTests.longTextDrawsAsAppKitDrawsIt") {
             let host = HostSplitTests.makeHost(deferredWindow: true)
             defer { host.stop() }

@@ -882,6 +882,11 @@ TeaUi := [].{
 	text = |content, props|
 		elem("ui-text", UiAttrs.add_text_look([], attr, props), [], [], Unnamed, [TeaRuntime.text(content)])
 
+	## Read-only label text that people can focus, select, and copy.
+	selectable_text : Str, TextProps -> View(msg)
+	selectable_text = |content, props|
+		elem("ui-text", UiAttrs.add_text_look([attr("selectable", "true")], attr, props), [], [], Unnamed, [TeaRuntime.text(content)])
+
 	EditingMode : Look.EditingMode
 
 	EditableTextProps(msg) := {

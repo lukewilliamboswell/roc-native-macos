@@ -820,6 +820,25 @@ fragment_splice_ok = |initial_ops, next_ops| {
 		and delta_counter(wn0, wn1, ctr_moves) == delta_counter(wf0, wf1, ctr_moves)
 }
 
+expect {
+	tea = Tea.program({
+		init: || ({}, Tea.none()),
+		update: |m, _| (m, Tea.none()),
+		view: |_| TeaUi.selectable_text("Reference", { weight: Bold }),
+	})
+	signals = ProgramCore.program(|| SignalsUi.selectable_text("Reference", { weight: Bold }))
+	(_, tea_cmds, _) = (Program.driver(tea).init)([])
+	(_, signals_cmds, _) = (Program.driver(signals).init)([])
+	label = ServiceWire.put_str([0, 8, 1, 0, 0, 0].concat(List.repeat(0, 13)), "ui-text").append(0)
+	text_node = ServiceWire.put_str([10, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], "Reference")
+	expected = |ns| {
+		attr = |name, value| ServiceWire.put_str(ServiceWire.put_str([9, 1, 0, 0, 0, ns, 0, 0, 0, 0], name).append(1), value)
+		label.concat(attr("selectable", "true")).concat(attr("weight", "bold")).concat(text_node)
+	}
+	# Tea uses the HTML marker; Signals uses the no-namespace marker.
+	(tea_cmds, signals_cmds) == (expected(0), expected(3))
+}
+
 # --- 5. tea-shortcut-wire-parity ---
 
 shortcut_parity_ok : List(U8) -> Bool

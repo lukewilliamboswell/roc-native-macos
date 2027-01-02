@@ -8,11 +8,15 @@ import HostCore
 class Label: NSTextField, LayoutMeasuring {
     var wraps: Bool { maximumNumberOfLines != 1 }
 
+    override var acceptsFirstResponder: Bool {
+        super.acceptsFirstResponder || (isSelectable && isEnabled)
+    }
+
     /// The text that AppKit is asked about in parts, or nil if it is short.
     private var long: LabelText?
     /// The look in which AppKit last measured a short `text` whole.
     private var counted: LabelText.Look?
-    /// The value that `long` was last decided for, its text and paragraphs.
+    /// The cell value and the text and paragraphs measured for it.
     private var known: AnyObject?
     private var text: NSString?
     private var paragraphs: [Int]?
@@ -85,9 +89,14 @@ class Label: NSTextField, LayoutMeasuring {
 
     /// Whether the text is laid out in parts. This lays out nothing.
     private var isLong: Bool {
-        guard let cell, currentEditor() == nil else { return false }
+        guard let cell else { return false }
+        if currentEditor() != nil {
+            guard isSelectable, !isEditable else { return false }
+            // AppKit gives this value a new identity on each read. show(_:) invalidates it when the text changes.
+            if text != nil { return paragraphs != nil }
+        }
         let value = cell.objectValue as AnyObject?
-        if value !== known {
+        if text == nil || value !== known {
             known = value
             let new = stringValue as NSString
             text = new
@@ -113,6 +122,11 @@ class Label: NSTextField, LayoutMeasuring {
     @discardableResult
     func show(_ text: String) -> Bool {
         if (stringValue as NSString).isEqual(to: text) { return false }
+        if isSelectable, let editor = currentEditor() {
+            editor.string = text
+            editor.selectedRange = NSRange(location: 0, length: 0)
+        }
+        self.text = nil
         stringValue = text
         updateAccessibility()
         return true
@@ -169,7 +183,7 @@ class Label: NSTextField, LayoutMeasuring {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let cell = cell as? NSTextFieldCell else { return super.draw(dirtyRect) }
+        guard currentEditor() == nil, let cell = cell as? NSTextFieldCell else { return super.draw(dirtyRect) }
         let text = longText(width: bounds.width), isMarked = isOnSelection(cell)
         guard text != nil || isMarked else { return super.draw(dirtyRect) }
         let copy = copy(of: cell)
@@ -188,7 +202,7 @@ class Label: NSTextField, LayoutMeasuring {
     /// Whether the text could be lost in the colour of the selected row that it is on. In
     /// a box with a fill, a gradient or a material of its own, it is on that.
     private func isOnSelection(_ cell: NSTextFieldCell) -> Bool {
-        guard hasOwnColor, cell.backgroundStyle == .emphasized, currentEditor() == nil else { return false }
+        guard hasOwnColor, cell.backgroundStyle == .emphasized else { return false }
         var view = superview
         while let next = view, !(next is NSTableRowView) {
             if let box = next as? Surface, box.backing != nil || box.shownFill.alphaComponent > 0.5 { return false }
@@ -264,7 +278,7 @@ final class TextKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "color", "enabled", "label": return true
+        case "color", "enabled", "label", "selectable": return true
         default: return false
         }
     }
@@ -278,6 +292,20 @@ final class TextKind: ElementHandler, ElementKind {
             _ = host.applyTextLook(label, n, "color", n.attrs["color"])
             // The title of a control that can't be used is as faint as AppKit's own titles then.
             if !host.controlEnabled(n.attrs["enabled"]) { label.textColor = Host.fadedTitle(Host.color(n.attrs["color"] ?? "label")) }
+        case "selectable":
+            let selectable = value == "true"
+            guard label.isSelectable != selectable else { return true }
+            let window = host.controlWindow(of: n)
+            if selectable {
+                window.loopDirty = true
+            } else {
+                window.focusWillChange(in: label)
+                if let editor = label.currentEditor() {
+                    editor.selectedRange = NSRange(location: 0, length: 0)
+                    label.window?.makeFirstResponder(nil)
+                }
+            }
+            label.isSelectable = selectable
         default: return host.applyTextLook(label, n, name, value)
         }
         return true

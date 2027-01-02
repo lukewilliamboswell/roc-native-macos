@@ -120,6 +120,7 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
 | https://lukewilliamboswell.github.io/roc-native-macos/api/SignalsUi/#SignalsUi.table_row[`table_row`] | `TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)` | one row of a `table_list` or an `ordered_list`, whose list says whether it is selected
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/SignalsUi/#SignalsUi.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
+| https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.selectable_text[`selectable_text`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | read-only `NSTextField` label that can receive focus and select text
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.editable_text[`editable_text`] | `Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)` | a label with a native text editor for changing its value in place
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.status_text[`status_text`] | `Signal(ctx, Str), StatusTextProps -> Elem(ctx)` | static text with optional VoiceOver announcements
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.announce[`announce`] | `Signal(ctx, AnnouncementEvent) -> Elem(ctx)` | speaks without taking space or receiving focus
@@ -186,6 +187,13 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.spacer[`spacer`] | `() -> Elem(ctx)` | empty space that grows; spacers in one stack share it equally
 | https://lukewilliamboswell.github.io/roc-native-macos/api/TeaUi/#TeaUi.empty[`empty`] | `() -> Elem(ctx)` | takes no room in a stack. `box, group_box, overlay`, and `hover` skip it.
 |===
+
+Ordinary labels are read-only and Tab skips them. Use
+`Ui.selectable_text("Reference number", {})` when people need to select and
+copy a value without editing it. Tab reaches it, Command-A selects its text,
+and Command-C or Edit > Copy copies the selection. VoiceOver reads it as
+static text. In Signals the content can follow a signal, just as in `text`;
+when the content changes, the selection is cleared.
 
 A `Ui.Choice` has a `key : Str` and a `label : Str`. The control shows
 the label and gives the handler the key. Use

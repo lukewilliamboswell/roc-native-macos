@@ -50,6 +50,7 @@ main = Signals.program_store(
 		"unlike-rows" => unlike_rows()
 		"panels" => panels()
 		"announcements" => announcements()
+		"selectable-text" => selectable_text()
 		"color-wells" => color_wells()
 		"number-controls" => number_controls()
 		"slider-marks" => slider_marks()
@@ -214,6 +215,34 @@ cells = store.cells()
 ## What moves the focus, for as long as the app runs.
 focus_sender : Signals.StoreSender(_)
 focus_sender = cells.focus_requests.sent_by(Signals.on_post(|request| [Signals.command(request)], Signals.ignore({})))
+
+selectable_text : () -> Elem(Signals.StoreRoot(_))
+selectable_text = || Signals.state(
+	{ bold: Bool.False, updated: Bool.False, present: Bool.True },
+	|state| {
+		reference = state.signal().map(|s| if (s.updated) "Reference 43" else "Reference 42")
+		Ui.vstack(
+			{ padding: All(12) },
+			[
+				Ui.button("Before", { on_press: Signals.does([]) }),
+				Ui.text("Ordinary text", {}),
+				Signals.when(
+					state.signal().map(|s| s.present),
+					|| Signals.when(
+						state.signal().map(|s| s.bold),
+						|| Ui.selectable_text(reference, { weight: Bold }),
+						|| Ui.selectable_text(reference, {}),
+					),
+					|| Ui.empty(),
+				),
+				Ui.button("After", { on_press: Signals.does([]) }),
+				Ui.shortcut([Ui.command_key("j")], { on_key: state.update(|s| { ..s, bold: !s.bold }) }),
+				Ui.shortcut([Ui.command_key("k")], { on_key: state.update(|s| { ..s, updated: Bool.True }) }),
+				Ui.shortcut([Ui.command_key("l")], { on_key: state.update(|s| { ..s, present: Bool.False }) }),
+			],
+		)
+	},
+)
 
 toggles : () -> Elem(Signals.StoreRoot(_))
 toggles = || {

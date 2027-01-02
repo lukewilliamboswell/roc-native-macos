@@ -1,0 +1,27 @@
+(test "selectable read-only text"
+  (setup (local-storage "gallery-page" "selectable-text"))
+  (steps
+    (expect-accessible (text "Ordinary text") :role static-text :value "Ordinary text")
+    (expect-accessible (text "Reference 42") :role static-text :value "Reference 42")
+    (expect-tab-order (button "Before") (text "Reference 42") (button "After"))
+    (focus (button "Before"))
+    (press "Tab")
+    (expect-focused (text "Reference 42"))
+    (press "cmd+a")
+    (press "x")
+    (expect-accessible (text "Reference 42") :role static-text :value "Reference 42")
+    (press "cmd+j" :heard true)
+    (expect-focused (text "Reference 42"))
+    (press "cmd+k" :heard true)
+    (expect-absent (text "Reference 42"))
+    (expect-focused (text "Reference 43"))
+    (expect-accessibility (window "builders"
+                            (scroll-area
+                              (button "Before")
+                              (static-text :value "Ordinary text")
+                              (static-text :value "Reference 43" :focused #t)
+                              (button "After"))))
+    (press "cmd+l" :heard true)
+    (expect-absent (text "Reference 43"))
+    (expect-focused (button "After"))
+    (expect-tab-order (button "Before") (button "After"))))

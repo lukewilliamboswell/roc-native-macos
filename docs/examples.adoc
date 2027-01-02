@@ -104,6 +104,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.image_s` | `tests/apps/builders` | The reactive-props fixture checks live Signals symbol image styling updates.
 | `Ui.label_attr_word` | `tests/apps/builders` | The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces.
 | `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
+| `Ui.selectable_text` | `tests/apps/builders` | The selectable text fixture checks selection, a look rebuild, text changes and removal.
 | `Ui.table_list` | `tests/apps/builders` | The list fixtures check Signals windowed table_list sorting, filtering and selection.
 | `Ui.table_tiles` | `tests/apps/builders` | The large tile grid checks that scrolling materialises only the visible window of rows.
 | `Ui.toolbar_space` | `tests/apps/menus` | The menus fixture checks that two adjacent fixed spaces keep distinct positions.

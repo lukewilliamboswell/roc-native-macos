@@ -422,6 +422,12 @@ UiParity := [].{
 			|| TeaUi.text("Hello", { label: "Greeting", style: Title2, size: Fixed(18), weight: Bold, design: Monospaced, digits: Monospaced, color: SecondaryLabel, align: Center, overflow: TruncateMiddle, width: Fill, squeeze: Resist }),
 			|| SigUi.text("Hello", { label: "Greeting", style: Title2, size: Fixed(18), weight: Bold, design: Monospaced, digits: Monospaced, color: SecondaryLabel, align: Center, overflow: TruncateMiddle, width: Fill, squeeze: Resist }),
 		),
+		case("selectable_text default", || TeaUi.selectable_text("Text", {}), || SigUi.selectable_text("Text", {})),
+		case(
+			"selectable_text customized",
+			|| TeaUi.selectable_text("Hello", { label: "Greeting", style: Title2, size: Fixed(18), weight: Bold, design: Monospaced, digits: Monospaced, color: SecondaryLabel, align: Center, overflow: TruncateMiddle, width: Fill, squeeze: Resist }),
+			|| SigUi.selectable_text("Hello", { label: "Greeting", style: Title2, size: Fixed(18), weight: Bold, design: Monospaced, digits: Monospaced, color: SecondaryLabel, align: Center, overflow: TruncateMiddle, width: Fill, squeeze: Resist }),
+		),
 		case(
 			"editable_text default",
 			|| TeaUi.editable_text("Text", { on_commit: |_| Noop }),

@@ -76,6 +76,7 @@ TeaBuilderCost := [].{
 		case("font", (6, 1641, 47), || Ui.font({}, Ui.empty())),
 		case("font design", (7, 1798, 79), || Ui.font({ design: Rounded }, Ui.empty())),
 		case("text", (6, 1641, 51), || Ui.text("Text", {})),
+		case("selectable_text", (2, 1367, 84), || Ui.selectable_text("Text", {})),
 		case("text weight", (7, 1798, 80), || Ui.text("Text", { weight: Bold })),
 		case("editable_text", (11, 2190, 119), || Ui.editable_text("Text", { on_commit: |_| Noop })),
 		case("editable_text align", (11, 2615, 154), || Ui.editable_text("Text", { on_commit: |_| Noop, align: Center })),
@@ -218,6 +219,7 @@ TeaBuilderCost := [].{
 	diffs : List(Diff)
 	diffs = [
 		diff("text", (3, 1273, 0), (3, 1310, 13), |m| Ui.text(if (m % 2 == 0) "Text" else "Next", {})),
+		diff("selectable_text value", (2, 1136, 0), (2, 1169, 13), |m| Ui.selectable_text(if (m % 2 == 0) "Text" else "Next", {})),
 		diff("vstack spacing", (2, 870, 0), (4, 1235, 28), |m| Ui.vstack({ spacing: if (m % 2 == 0) 12 else 16 }, [])),
 		diff("button size", (5, 1443, 0), (7, 1808, 28), |m| Ui.button("Button", { on_press: Noop, size: if (m % 2 == 0) Small else Large })),
 		diff("text_field value", (3, 1129, 0), (5, 1495, 25), |m| Ui.text_field(if (m % 2 == 0) "a" else "b", { label: "Field", on_input: |_| Noop })),

@@ -45,6 +45,7 @@ extension WindowHost: FocusWindow {
         if view is NSControl, let field = focusNode(view)?.view as? NSSearchField, field !== view { return false }
         switch view {
         case let field as EditableLabel: return field.keyboardFocusable
+        case let label as Label: return label.isSelectable && label.isEnabled
         case let text as NSTextField: return text.isEditable && text.isEnabled
         case let text as NSTextView: return text.isEditable && !text.isFieldEditor
         case is NSTableView, is NSCollectionView, is SplitBox: return true

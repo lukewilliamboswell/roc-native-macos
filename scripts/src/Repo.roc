@@ -707,6 +707,7 @@ Repo := [].{
 		{ name: "Ui.image_s", fixture: "builders", reason: "The reactive-props fixture checks live Signals symbol image styling updates." },
 		{ name: "Ui.label_attr_word", fixture: "builders", reason: "The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces." },
 		{ name: "Ui.regions_text", fixture: "surface", reason: "The chart checks how its key, spoken value and bar rectangle travel together when the week changes." },
+		{ name: "Ui.selectable_text", fixture: "builders", reason: "The selectable text fixture checks selection, a look rebuild, text changes and removal." },
 		{ name: "Ui.table_list", fixture: "builders", reason: "The list fixtures check Signals windowed table_list sorting, filtering and selection." },
 		{ name: "Ui.table_tiles", fixture: "builders", reason: "The large tile grid checks that scrolling materialises only the visible window of rows." },
 		{ name: "Ui.toolbar_space", fixture: "menus", reason: "The menus fixture checks that two adjacent fixed spaces keep distinct positions." },

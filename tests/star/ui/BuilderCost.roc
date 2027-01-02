@@ -88,6 +88,7 @@ BuilderCost := [].{
 		case("font", (3, 689, 47), || Ui.font({}, Ui.empty())),
 		case("font design", (4, 853, 79), || Ui.font({ design: Signals.const(Rounded) }, Ui.empty())),
 		case("text", (4, 809, 51), || Ui.text("Text", {})),
+		case("selectable_text", (3, 959, 84), || Ui.selectable_text("Text", {})),
 		case("text weight", (7, 1149, 80), || Ui.text("Text", { weight: Bold })),
 		case("text_s", (4, 809, 51), || Ui.text_s("Text", Signals.const({}))),
 		case("editable_text", (12, 2059, 119), || Ui.editable_text("Text", { on_commit: Signals.handle(|_| []) })),
@@ -235,6 +236,7 @@ BuilderCost := [].{
 		change("hstack_s spacing", (3, 3030, 28), |n| Ui.hstack_s(n.map(|k| { spacing: k.to_u32_wrap() }), [])),
 		change("box_s radius", (3, 4878, 27), |n| Ui.box_s(n.map(|k| { radius: k.to_u32_wrap() }), Ui.empty())),
 		change("text_s size", (3, 5326, 30), |n| Ui.text_s("Text", n.map(|k| { size: Fixed(k.to_u32_wrap()) }))),
+		change("selectable_text value", (1, 625, 13), |n| Ui.selectable_text(n.map(|k| if (k % 2 == 0) "Text" else "Next"), {})),
 		change("image_s width", (3, 3009, 32), |n| Ui.image_s("star.fill", n.map(|k| { width: Fixed(k.to_u32_wrap()) }))),
 		change("asset_image_s width", (3, 2593, 32), |n| Ui.asset_image_s("a.png", n.map(|k| { description: Decorative, width: Fixed(k.to_u32_wrap()) }))),
 	]

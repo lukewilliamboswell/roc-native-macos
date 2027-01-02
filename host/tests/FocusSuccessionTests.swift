@@ -101,6 +101,24 @@ enum FocusSuccessionTests {
     }
 
     static let cases: [Case] = [
+        Case("FocusSuccessionTests.selectableTextKeepsOnlyAnExactSelection") {
+            let original = "\u{00E9}clair", equivalent = "e\u{0301}clair"
+            let selection = NSRange(location: 0, length: 1)
+            for (value, labelled) in [(original, false), (equivalent, false), (equivalent, true)] {
+                @MainActor func label(_ id: UInt32, _ content: String) -> [UInt8] {
+                    var commands = AlertTests.elem("ui-text", id, in: part) + AlertTests.attr("selectable", "true", at: id)
+                    if labelled { commands += AlertTests.attr("label", "Dessert", at: id) }
+                    return commands + AlertTests.text(content, id + 1, in: id)
+                }
+                try rebuild(label(field, original), before: { try text($1).setSelectedRange(selection) }, label(other, value)) { host, window in
+                    try check(has(host, other), "Selectable text lost focus during the rebuild.")
+                    let editor = try text(window)
+                    let expected = original.utf8.elementsEqual(value.utf8) ? selection : NSRange(location: value.utf16.count, length: 0)
+                    try check(editor.string.utf8.elementsEqual(value.utf8) && editor.selectedRange() == expected,
+                              "Selectable text rebuilt with the wrong text or selection \(editor.selectedRange()).")
+                }
+            }
+        },
         Case("FocusSuccessionTests.typingGoesOnInAnotherLook") {
             for kind in ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-text-area"] {
                 try rebuild(control(kind, field, "Name", "Harbour"), before: { try text($1).setSelectedRange(NSRange(location: 3, length: 2)) },
@@ -209,13 +227,16 @@ enum FocusSuccessionTests {
         },
         Case("FocusSuccessionTests.keysDuringALongTurn") {
             // The person typed them before the page changed, and no gesture holds them.
-            for (kind, shown) in [("ui-text-field", "Harbourxy"), ("ui-text-area", "Harbourxy"), ("ui-secure-field", nil), ("ui-button", nil)] as [(String, String?)] {
+            for (kind, shown) in [("ui-text-field", "Harbourxy"), ("ui-text-area", "Harbourxy"), ("ui-secure-field", nil), ("ui-button", nil), ("ui-text", nil)] as [(String, String?)] {
                 let isButton = kind == "ui-button"
+                let isLabel = kind == "ui-text"
+                let label = AlertTests.elem("ui-text", field, in: part) + AlertTests.attr("selectable", "true", at: field)
+                    + AlertTests.text("Harbour", field + 1, in: field)
                 var early = 0.0
-                try rebuild(isButton ? button(field, "Next") : control(kind, field, "Name", "Harbour"), before: { host, window in
+                try rebuild(isButton ? button(field, "Next") : isLabel ? label : control(kind, field, "Name", "Harbour"), before: { host, window in
                     early = now()
                     if !isButton { try text(window).setSelectedRange(NSRange(location: 7, length: 0)) }
-                }, isButton ? button(other, "Other") : control(kind, field, "Name", "Quay")) { host, window in
+                }, isButton ? button(other, "Other") : isLabel ? [] : control(kind, field, "Name", "Quay")) { host, window in
                     let ignored = host.primaryWindow.work.inputIgnored
                     for letter in ["x", "y"] { try press(letter, at: early, host, window) }
                     try MainLoop.wait { host.pending.posted == 0 }

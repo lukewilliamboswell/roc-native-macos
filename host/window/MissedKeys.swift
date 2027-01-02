@@ -20,9 +20,9 @@ final class MissedKeys: NSObject, NSTextViewDelegate {
         isText = editor != nil
         hasLines = control.name == "ui-text-area"
         inRow = LostEdit.isInRow(control)
-        // Nobody may read what stands in a secure field, and the names in a token field are the app's already.
+        // Secure text cannot be read, selectable labels cannot be edited, and token names are the app's already.
         switch control.name {
-        case "ui-secure-field": old = nil
+        case "ui-secure-field", "ui-text": old = nil
         case "ui-token-field": old = .init(finished: "")
         default: old = editor.map { .init($0) }
         }

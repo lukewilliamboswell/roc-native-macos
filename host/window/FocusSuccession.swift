@@ -106,7 +106,7 @@ private struct PartContent {
         }
         if Menus.elementNames.contains(name) { return }
         var beside: String?
-        if Host.controls.contains(name) || Self.others.contains(name) || node.attrs["label"] != nil {
+        if Host.controls.contains(name) || Self.others.contains(name) || node.isSelectableLabel || node.attrs["label"] != nil {
             let state = ["value", "checked", "tokens", "choices", "range"].map { node.attrs[$0] ?? "" }
             let label = label ?? node.attrs["label"] ?? node.attrs["title"] ?? node.textContent
             controls.append((node, Control(job: node.focusJob, label: label, state: state)))
@@ -133,7 +133,11 @@ private extension Node {
     /// Without a name, a control that destroys something is never taken for another one.
     var isDestructive: Bool { attrs["role"] == "destructive" }
 
-    var ownText: String { attrs["value"] ?? "" }
+    var isSelectableLabel: Bool {
+        name == "ui-text" && attrs["selectable"] == "true"
+    }
+
+    var ownText: String { isSelectableLabel ? textContent : attrs["value"] ?? "" }
 }
 
 /// The page can remove a control and build it again in one batch, as with another theme. The person

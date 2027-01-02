@@ -55,7 +55,7 @@ import time.GregorianDate
 ## | `scroll` | `ui-scroll` | `NSScrollView` around a stack |
 ## | `tiles`, `table_tiles`, `tile` | `ui-tiles`, `ui-tile` | `NSCollectionView` with fixed-size items |
 ## | `list`, `table_list`, `ordered_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
-## | `text`, `text_s` | `ui-text` | `NSTextField` label |
+## | `text`, `text_s`, `selectable_text` | `ui-text` | `NSTextField` label |
 ## | `status_text` | `ui-status-text` | `NSTextField` label with optional announcements |
 ## | `announce` | `ui-announce` | none: a VoiceOver announcement |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
@@ -1434,6 +1434,10 @@ SignalsUi := [].{
 	## `"${count} left"` or a mapped signal follows its value.
 	text : Signal(ctx, Str), TextProps -> Elem(ctx)
 	text = |content, props| Signals.element("ui-text", UiAttrs.add_text_look([], Signals.attr, props), [Signals.text_s(content)])
+
+	## Read-only label text that people can focus, select, and copy.
+	selectable_text : Signal(ctx, Str), TextProps -> Elem(ctx)
+	selectable_text = |content, props| Signals.element("ui-text", UiAttrs.add_text_look([Signals.attr("selectable", "true")], Signals.attr, props), [Signals.text_s(content)])
 
 	## Whether a label can be edited in place.
 	EditingMode : Look.EditingMode

@@ -17,6 +17,56 @@ enum NativeFieldsTests {
     private static let combo: UInt32 = 4
 
     static let cases: [Case] = [
+        Case("NativeFieldsTests.selectableLabelKeepsAndClearsSelection") {
+            try AlertTests.withHost(deferredWindow: false) { host in
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-vstack", 3, in: 0)
+                batch += AlertTests.elem("ui-text", 1, in: 3)
+                batch += AlertTests.text("\u{00E9}clair", 2, in: 1)
+                host.apply(batch)
+                let node = host.node(1)
+                let label = try require(node.view as? Label, "Missing the label.")
+                let window = host.primaryWindow.window
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                try check(!label.isSelectable && !label.isEditable, "Ordinary text must remain a label.")
+                host.setAttr(node, "selectable", "true")
+                try check(label.isSelectable && !label.isEditable && label.acceptsFirstResponder && label.canBecomeKeyView,
+                          "Selectable text must remain read-only and accept keyboard focus.")
+                host.primaryWindow.syncFocus()
+                try check(host.primaryWindow.keyViewLoop().contains { $0 === label }, "Selectable text is absent from the key loop.")
+                try check(host.primaryWindow.focus(node), "Selectable text did not accept focus.")
+                let editor = try require(label.currentEditor() as? NSTextView, "Missing the field editor.")
+                try check(!editor.isEditable, "The field editor must be read-only.")
+                editor.setSelectedRange(NSRange(location: 0, length: 1))
+                let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+                let cut = NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+                try check(Menus.target(of: copy, in: window) === editor, "Copy did not target the active field editor.")
+                try check(Menus.isAvailable(copy, in: window) && !Menus.isAvailable(cut, in: window),
+                          "A selection must enable Copy but not Cut.")
+                let board = Clipboard.ownBoard()
+                defer { board.releaseGlobally() }
+                try check(editor.writeSelection(to: board, types: editor.writablePasteboardTypes),
+                          "The editor did not export its selection.")
+                let exported = try require(board.string(forType: .string), "The selection has no plain text.")
+                try check(Array(exported.utf16) == Array("\u{00E9}".utf16), "The exported selection differs.")
+                editor.selectAll(nil)
+                try check(editor.selectedRange() == NSRange(location: 0, length: editor.string.utf16.count),
+                          "Select All must select the entire text.")
+                editor.setSelectedRange(NSRange(location: 0, length: 1))
+                host.setAttr(node, "color", "red")
+                _ = label.show("\u{00E9}clair")
+                try check(editor.selectedRange() == NSRange(location: 0, length: 1), "Equal text lost its selection.")
+                _ = label.show("e\u{0301}clair")
+                try check(Array(editor.string.utf16) == Array("e\u{0301}clair".utf16)
+                          && editor.selectedRange().length == 0 && window.firstResponder === editor,
+                          "A changed Unicode representation must clear the selection without moving focus.")
+                editor.setSelectedRange(NSRange(location: 0, length: 2))
+                host.setAttr(node, "selectable", nil)
+                try check(!label.isSelectable && label.currentEditor() == nil,
+                          "Disabling selection must end the field editor.")
+            }
+        },
         Case("NativeFieldsTests.secureFieldRedactsWhileEditing") {
             try withFields { host in
                 let node = host.node(secure)
