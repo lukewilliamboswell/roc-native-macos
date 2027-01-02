@@ -38,7 +38,7 @@ that is. The rules and refusals are in xref:services.adoc#grants[Grants].
 | `Grants.cmd` | Start the listed programs with any arguments. They run as the person and reach what the person can reach.
 | `Grants.open_files` | Open files that the app holds in other apps, and with a script <<what-opening-a-file-can-do,start any program>>.
 | `Grants.clipboard` | Replace what is on the clipboard. No module reads it: `Ui.paste_files` and `Ui.paste_text` get what the person pastes, when they paste it.
-| `Grants.sqlite` | Read and change the app's own databases. With `Grants.files`, also read one that the person picked.
+| `Grants.sqlite` | Read and change the app's own databases and learn their intended paths, which can reveal information such as a user name. With `Grants.files`, also read one that the person picked.
 | `Grants.notifications` | Show the person any text under the app's name, once they have allowed notifications.
 | `Grants.print` | Open the print panel with any document. The person decides there.
 | `Grants.workers`, `Grants.audio` | Run jobs beside the page, and play sound. Neither reaches anything outside the app by itself.

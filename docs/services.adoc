@@ -34,7 +34,7 @@ the app at startup. The host also checks each job.
 grant stops the app with a message naming the grant.
 | `Grants.sqlite`
 | Permits <<sqlite,SQLite databases>> in worker jobs, so list `Grants.workers` too.
-Without this grant every open answers `NotGranted`.
+Without this grant every open and `app_db_path!` answer `NotGranted`.
 | `Grants.tcp({ endpoints: list })`
 | Permits <<tcp,TCP connections>> of worker jobs to the endpoints listed, so list
 `Grants.workers` too. An empty list admits none. Any other connect answers
@@ -1629,6 +1629,15 @@ SQLite] has the steps.
 | Opens the app's database of this name and creates it when it is not there. A
 name is 1 to 64 lowercase ASCII letters, digits, `-` and `_`. Write it as text,
 and the compiler checks it. `Sqlite.DbName.from_str` checks one at run time.
+| `Sqlite.app_db_path!({ name })`
+| Returns the intended path as text for the same `DbName`, without opening or
+creating the database or its folder. It does not say the file exists or can be
+opened. A page or preparation gets `WrongContext`; a job without the SQLite
+grant gets `NotGranted`. Storage settings, including ephemeral spec storage,
+determine the path. It grants no ability to open arbitrary paths.
+Send the job's successful answer to the page and use `Clipboard.copy_text(path)`
+with `Grants.clipboard` if the person asks to copy it. A path can include a
+user name or other private information; do not share it without their intent.
 | `Sqlite.open_readonly_file!(file)`
 | Opens a whole file that a person picked or dropped, to read it. A range of a
 file, and a file that a job or a response made, answer `InvalidFile`. See

@@ -132,6 +132,12 @@ limits = Worker.task({
 		for _ in (0.U64).until(4) {
 			$open = $open.append(Sqlite.open_memory!() ? |problem| Open(problem))
 		}
+		path = Sqlite.app_db_path!({ name: "visits" }) ? |problem| Open(problem)
+		again_path = Sqlite.app_db_path!({ name: "visits" }) ? |problem| Open(problem)
+		other_path = Sqlite.app_db_path!({ name: "other" }) ? |problem| Open(problem)
+		if path == "" or path != again_path or path == other_path {
+			crash "SQLite app database paths are not stable and distinct"
+		}
 		fifth = Sqlite.open_memory!().map_ok(|_| {})
 		for db in $open.take_first(1) {
 			_ = db.close!()

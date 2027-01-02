@@ -30,7 +30,7 @@ final class SqliteService: ServiceHandler {
         case "database" where line.k == 0:
             guard f.count == 2, AppDatabases.isName(f[0]) else { return .failed("database needs a name and a file", nil) }
             guard Settings.current.storage == .ephemeral else { return .failed("database needs the spec's own storage, which ROC_STORAGE_SUITE replaces", nil) }
-            do { try AppDatabases.copy(f[1], to: AppDatabases.path(f[0])) } catch { return .failed("could not copy \(SpecSteps.quote(f[1])) to the database \(f[0]): \(error.localizedDescription)", nil) }
+            do { try AppDatabases.copy(f[1], to: AppDatabases.openPath(f[0])) } catch { return .failed("could not copy \(SpecSteps.quote(f[1])) to the database \(f[0]): \(error.localizedDescription)", nil) }
             return .next
         case "database-pages":
             guard f.count == 2, AppDatabases.isName(f[0]), let pages = Int(f[1]), pages > 0 else { return .failed("database-pages needs a name and a positive number", nil) }
@@ -70,7 +70,7 @@ enum AppDatabases {
     }
 
     static func directory(for storage: Settings.Storage) -> String {
-        storage.folder.map { $0 + "/databases" } ?? ephemeral
+        storage.folder.map { $0 + "/databases" } ?? TemporaryPath.of("databases")
     }
 
     /// The path of a database. `Sqlite.DbName` checked the name, so another one
@@ -78,6 +78,11 @@ enum AppDatabases {
     static func path(_ name: String) -> String {
         guard isName(name) else { fatal("a SQLite request names a database that no DbName allows") }
         return directory(for: Settings.current.storage) + "/" + name + ".db"
+    }
+
+    static func openPath(_ name: String) -> String {
+        if Settings.current.storage == .ephemeral { _ = ephemeral }
+        return path(name)
     }
 
     /// The path of a database that goes with this run of the app. It is in a folder that
@@ -338,13 +343,18 @@ struct JobDatabases {
         var wait = DatabasePlaces.Wait(input.u64()).now
         let now = zl_clock(), told = input.u64(), since = wait == .notYet ? now : told
         if HostClock.elapsed(from: since, to: now) >= DatabasePlaces.longest { wait = .over }
+        let kind = input.u8()
+        if kind == 4 {
+            let name = String(decoding: input.text(), as: UTF8.self)
+            return [0] + Array(AppDatabases.path(name).utf8)
+        }
         guard table.free(of: .database) > 0 else { return noPlace(wait, since) }
         let database: SqliteDatabase
         do throws(SqliteDatabase.Failure) {
-            switch input.u8() {
+            switch kind {
             case 0: database = try connect(":memory:", readOnly: false)
             case 1:
-                let name = String(decoding: input.text(), as: UTF8.self), path = AppDatabases.path(name)
+                let name = String(decoding: input.text(), as: UTF8.self), path = AppDatabases.openPath(name)
                 do { try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true) } catch {
                     // SQLite then says why it cannot open the file.
                 }

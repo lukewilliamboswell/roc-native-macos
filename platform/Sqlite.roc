@@ -183,6 +183,14 @@ Sqlite := [].{
 	open_app_db! : { name : DbName } => Try(Db, OpenError)
 	open_app_db! = |{ name }| open!(ServiceWire.put_str([1], name.to_str()))
 
+	## The intended path of the app's database, whether or not it exists. This
+	## neither opens nor creates it. A path can reveal information about the user.
+	app_db_path! : { name : DbName } => Try(Str, [NotGranted, WrongContext])
+	app_db_path! = |{ name }| {
+		request = List.repeat(0.U8, 16).concat(ServiceWire.put_str([4], name.to_str()))
+		path_answer(SqliteHost.open!(request))
+	}
+
 	## A database of this name for this run of the app, created if it is not there.
 	## Several jobs can have it open at the same time, and it stays while none has.
 	## It goes when the app ends or crashes, and another running copy of the app has
@@ -406,6 +414,14 @@ unpack = |bytes| {
 
 name_byte : U8 -> Bool
 name_byte = |b| (b >= 'a' and b <= 'z') or (b >= '0' and b <= '9') or b == '-' or b == '_'
+
+path_answer : List(U8) -> Try(Str, [NotGranted, WrongContext])
+path_answer = |bytes| match bytes {
+	[0, .. as path] => Ok(Str.from_utf8(path) ?? crash "contract: invalid SQLite path")
+	[253] => Err(NotGranted)
+	[254] => Err(WrongContext)
+	_ => crash "contract: unknown SQLite path answer"
+}
 
 open! : List(U8) => Try(Sqlite.Db, Sqlite.OpenError)
 open! = |request| {
@@ -731,6 +747,10 @@ expect {
 
 ## Each answer an open can give.
 expect opened([0] |> ServiceWire.put_u64(7)) == Ok(7)
+
+expect path_answer([0].concat("/tmp/é.db".to_utf8())) == Ok("/tmp/é.db")
+
+expect [253, 254].map(|status| path_answer([status])) == [Err(NotGranted), Err(WrongContext)]
 
 expect opened([218] |> ServiceWire.put_u64(16)) == Err(TooManyDatabases({ limit: 16 }))
 

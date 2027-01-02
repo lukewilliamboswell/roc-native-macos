@@ -272,6 +272,45 @@ enum SqliteDatabaseTests {
             let answer = inMemory.withUnsafeBytes { JobDatabases(table: table, askPage: { _ in }).open($0) }
             try check(answer == [SqliteAnswer.notGranted] && table.free(of: .database) == free, "A database opened without Grants.sqlite: \(answer)")
         },
+        Case("SqliteDatabaseTests.appPathNeedsTheGrant") {
+            let wasGranted = SqliteService.isGranted.exchange(false, ordering: .relaxed)
+            defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
+            var request = [UInt8](repeating: 0, count: 16) + [4]
+            Wire.putStr(&request, "book")
+            let databases = JobDatabases(table: HandleTable(), askPage: { _ in })
+            try check(request.withUnsafeBytes(databases.open) == [SqliteAnswer.notGranted], "A path was given without Grants.sqlite.")
+        },
+        Case("SqliteDatabaseTests.appPathNeedsAJob") {
+            var request = [UInt8](repeating: 0, count: 16) + [4]
+            Wire.putStr(&request, "book")
+            let answer = RocHosted.sqliteHostOpen(.ownedBytes(request))
+            defer { answer.releaseBytes() }
+            try check(answer.bytes == [SqliteAnswer.wrongContext], "A path was given outside a job.")
+        },
+        Case("SqliteDatabaseTests.appPathDoesNotCreateStorageAndNamesTheOpenedFile", process: OwnProcess(directory: "TMPDIR")) {
+            let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
+            defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
+            try check(Settings.current.storage == .ephemeral, "The test needs ephemeral storage.")
+            let folder = TemporaryPath.of("databases"), expected = folder + "/book.db"
+            let files = FileManager.default
+            try check(!files.fileExists(atPath: folder), "The fresh database folder already exists.")
+            let table = HandleTable(), databases = JobDatabases(table: table, askPage: { _ in })
+            func request(_ kind: UInt8) -> [UInt8] {
+                var bytes = [UInt8](repeating: 0, count: 16) + [kind]
+                Wire.putStr(&bytes, "book")
+                return bytes
+            }
+            let answer = request(4).withUnsafeBytes(databases.open)
+            try check(answer == [0] + Array(expected.utf8), "The path did not name the intended database.")
+            try check(!files.fileExists(atPath: folder) && !files.fileExists(atPath: expected), "Looking up a path created storage.")
+            let opened = request(1).withUnsafeBytes(databases.open)
+            try check(opened.first == 0 && opened.count == 9, "The named database did not open: \(opened)")
+            let token = opened.dropFirst().reversed().reduce(0) { $0 << 8 | UInt64($1) }
+            let exists = files.fileExists(atPath: expected)
+            table.close(token)
+            try Closes.wait()
+            try check(exists, "The open did not create the previously returned path.")
+        },
         // Looking for a name that is a link to itself fails, as in the App Sandbox.
         Case("SqliteDatabaseTests.aJournalOutOfReachRefusesThePickedFile") {
             let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
